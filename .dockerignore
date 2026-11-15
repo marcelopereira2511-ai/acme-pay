@@ -1,0 +1,12 @@
+.git
+.github
+docs
+infra
+**/node_modules
+**/dist
+**/.next
+**/.venv
+**/coverage
+**/.env
+**/.env.*
+services/agents

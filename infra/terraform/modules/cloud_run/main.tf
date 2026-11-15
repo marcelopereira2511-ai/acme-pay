@@ -1,0 +1,158 @@
+variable "name" {
+  type = string
+}
+
+variable "region" {
+  type = string
+}
+
+variable "image" {
+  type = string
+}
+
+variable "args" {
+  description = "Overrides the image command. Empty keeps the image default."
+  type        = list(string)
+  default     = []
+}
+
+variable "port" {
+  type = number
+}
+
+variable "public" {
+  description = "Whether anyone on the internet may call the service. Private services require an IAM-authenticated caller."
+  type        = bool
+}
+
+variable "service_account_email" {
+  type = string
+}
+
+variable "network_id" {
+  type = string
+}
+
+variable "subnetwork_id" {
+  type = string
+}
+
+variable "min_instances" {
+  type = number
+}
+
+variable "max_instances" {
+  type = number
+}
+
+variable "memory" {
+  type    = string
+  default = "512Mi"
+}
+
+variable "env" {
+  description = "Plain environment variables."
+  type        = map(string)
+  default     = {}
+}
+
+variable "secret_env" {
+  description = "Environment variable name => Secret Manager secret id."
+  type        = map(string)
+  default     = {}
+}
+
+resource "google_cloud_run_v2_service" "this" {
+  name                = var.name
+  location            = var.region
+  ingress             = "INGRESS_TRAFFIC_ALL"
+  deletion_protection = false
+
+  template {
+    service_account = var.service_account_email
+    timeout         = "30s"
+
+    scaling {
+      min_instance_count = var.min_instances
+      max_instance_count = var.max_instances
+    }
+
+    # Direct VPC egress: only private ranges (the database) go through the VPC.
+    vpc_access {
+      egress = "PRIVATE_RANGES_ONLY"
+
+      network_interfaces {
+        network    = var.network_id
+        subnetwork = var.subnetwork_id
+      }
+    }
+
+    containers {
+      image = var.image
+      args  = length(var.args) > 0 ? var.args : null
+
+      ports {
+        container_port = var.port
+      }
+
+      resources {
+        cpu_idle = true
+        limits = {
+          cpu    = "1"
+          memory = var.memory
+        }
+      }
+
+      startup_probe {
+        http_get {
+          path = "/healthz"
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.secret_env
+        content {
+          name = env.key
+          value_source {
+            secret_key_ref {
+              secret  = env.value
+              version = "latest"
+            }
+          }
+        }
+      }
+    }
+  }
+
+  # After the first apply the pipeline owns the image and the traffic split
+  # (10% canary, then 100%), so Terraform must not revert them.
+  lifecycle {
+    ignore_changes = [
+      client,
+      client_version,
+      template[0].containers[0].image,
+      traffic,
+    ]
+  }
+}
+
+resource "google_cloud_run_v2_service_iam_member" "public" {
+  count = var.public ? 1 : 0
+
+  name     = google_cloud_run_v2_service.this.name
+  location = google_cloud_run_v2_service.this.location
+  role     = "roles/run.invoker"
+  member   = "allUsers"
+}
+
+output "url" {
+  value = google_cloud_run_v2_service.this.uri
+}

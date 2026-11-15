@@ -1,0 +1,135 @@
+# The whole stack on a laptop: `docker compose up --build --wait`.
+# Every port binds to 127.0.0.1 only. Credentials here are local-only defaults;
+# nothing in this file is used in the cloud.
+
+name: acme-pay
+
+x-backend: &backend
+  image: acme-pay/backend:local
+  build:
+    context: .
+    dockerfile: services/backend/Dockerfile
+  environment: &backend-env
+    NODE_ENV: production
+    PORT: "8080"
+    LOG_LEVEL: info
+    DATABASE_URL: postgres://acme:${POSTGRES_PASSWORD:-acme_local_only}@postgres:5432/acme_pay
+    REDIS_URL: redis://redis:6379
+    PUBSUB_EMULATOR_HOST: pubsub:8085
+    PUBSUB_PROJECT_ID: acme-pay-local
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+    pubsub:
+      condition: service_started
+  healthcheck:
+    test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: acme
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-acme_local_only}
+      POSTGRES_DB: acme_pay
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acme -d acme_pay"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Stands in for Upstash Redis (rate limits and cache).
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Stands in for Google Cloud Pub/Sub.
+  pubsub:
+    image: gcr.io/google.com/cloudsdktool/google-cloud-cli:emulators
+    command:
+      [
+        "gcloud",
+        "beta",
+        "emulators",
+        "pubsub",
+        "start",
+        "--host-port=0.0.0.0:8085",
+        "--project=acme-pay-local",
+      ]
+    ports:
+      - "127.0.0.1:8085:8085"
+
+  api:
+    <<: *backend
+    command: ["node", "dist/api/main.js"]
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  webhooks:
+    <<: *backend
+    command: ["node", "dist/webhooks/main.js"]
+    ports:
+      - "127.0.0.1:8081:8080"
+
+  worker:
+    <<: *backend
+    command: ["node", "dist/worker/main.js"]
+    ports:
+      - "127.0.0.1:8082:8080"
+
+  agents:
+    image: acme-pay/agents:local
+    build:
+      context: services/agents
+    ports:
+      - "127.0.0.1:8090:8090"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/healthz', timeout=2)",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  web:
+    image: acme-pay/web:local
+    build:
+      context: .
+      dockerfile: services/web/Dockerfile
+    environment:
+      API_URL: http://api:8080
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3000:3000"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+volumes:
+  postgres-data:

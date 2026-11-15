@@ -1,0 +1,84 @@
+import type { FastifyInstance } from "fastify";
+import { afterEach, describe, expect, test } from "vitest";
+import { buildApiServer } from "../src/api/server.ts";
+import { type Config, loadConfig } from "../src/shared/config.ts";
+import { BODY_LIMIT_BYTES, buildServer } from "../src/shared/server.ts";
+import { buildWebhooksServer } from "../src/webhooks/server.ts";
+import { buildWorkerServer } from "../src/worker/server.ts";
+
+const testConfig: Config = loadConfig({ NODE_ENV: "test" });
+const TRACE_ID_PATTERN = /^req_[0-9a-f-]{36}$/;
+
+let app: FastifyInstance | undefined;
+
+afterEach(async () => {
+  await app?.close();
+  app = undefined;
+});
+
+describe.each([
+  ["api", buildApiServer],
+  ["webhooks", buildWebhooksServer],
+  ["worker", buildWorkerServer],
+] as const)("%s service", (serviceName, build) => {
+  test("answers the health check with its own name", async () => {
+    app = build(testConfig);
+
+    const response = await app.inject({ method: "GET", url: "/healthz" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ status: "ok", service: serviceName });
+  });
+});
+
+describe("shared error format", () => {
+  test("returns not_found with a trace id for an unknown route", async () => {
+    app = buildServer("api", testConfig);
+
+    const response = await app.inject({ method: "GET", url: "/does-not-exist" });
+
+    expect(response.statusCode).toBe(404);
+    const body = response.json();
+    expect(body.error.code).toBe("not_found");
+    expect(body.error.trace_id).toMatch(TRACE_ID_PATTERN);
+  });
+
+  test("rejects a body over the size limit using the same format", async () => {
+    app = buildServer("api", testConfig);
+    app.post("/echo", async (request) => request.body);
+    const oversizedPayload = JSON.stringify({ filler: "x".repeat(BODY_LIMIT_BYTES) });
+
+    const response = await app.inject({
+      method: "POST",
+      url: "/echo",
+      headers: { "content-type": "application/json" },
+      payload: oversizedPayload,
+    });
+
+    expect(response.statusCode).toBe(413);
+    expect(response.json().error.trace_id).toMatch(TRACE_ID_PATTERN);
+  });
+
+  test("hides the details of an unexpected failure", async () => {
+    app = buildServer("api", testConfig);
+    const internalDetail = "connection string leaked";
+    app.get("/boom", async () => {
+      throw new Error(internalDetail);
+    });
+
+    const response = await app.inject({ method: "GET", url: "/boom" });
+
+    expect(response.statusCode).toBe(500);
+    expect(response.json().error.code).toBe("internal_error");
+    expect(response.body).not.toContain(internalDetail);
+  });
+
+  test("gives every request a different trace id", async () => {
+    app = buildServer("api", testConfig);
+
+    const first = await app.inject({ method: "GET", url: "/missing" });
+    const second = await app.inject({ method: "GET", url: "/missing" });
+
+    expect(first.json().error.trace_id).not.toBe(second.json().error.trace_id);
+  });
+});

@@ -1,0 +1,72 @@
+variable "project_id" {
+  description = "Google Cloud project id."
+  type        = string
+}
+
+variable "project_number" {
+  description = "Google Cloud project number. Passed in, not looked up, so that planning needs no API call."
+  type        = string
+}
+
+variable "billing_account" {
+  description = "Billing account id the budget alert is attached to."
+  type        = string
+}
+
+variable "region" {
+  description = "Region for every resource. Data stays in the EU."
+  type        = string
+  default     = "europe-west4"
+}
+
+variable "name" {
+  description = "Prefix for resource names."
+  type        = string
+  default     = "acme-pay"
+}
+
+variable "image_tag" {
+  description = "Container image tag deployed on first apply. Later deploys are done by the pipeline."
+  type        = string
+  default     = "latest"
+}
+
+variable "github_repository" {
+  description = "owner/name of the GitHub repository allowed to deploy."
+  type        = string
+}
+
+variable "alert_email" {
+  description = "Address that receives monitoring and budget alerts."
+  type        = string
+}
+
+variable "budget_usd" {
+  description = "Monthly budget that triggers alerts. An alert, not a hard cap."
+  type        = number
+  default     = 50
+}
+
+variable "max_instances" {
+  description = "Upper bound of instances per Cloud Run service. A cost brake."
+  type        = number
+  default     = 2
+}
+
+variable "min_instances" {
+  description = "Lower bound of instances per Cloud Run service. Zero outside demos and load tests."
+  type        = number
+  default     = 0
+}
+
+variable "sql_tier" {
+  description = "Cloud SQL machine tier. Raise it for the load test and record the value used."
+  type        = string
+  default     = "db-f1-micro"
+}
+
+variable "sql_deletion_protection" {
+  description = "Blocks accidental deletion of the database instance."
+  type        = bool
+  default     = true
+}
