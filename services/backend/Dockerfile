@@ -19,6 +19,10 @@ RUN npm ci --workspace @acme-pay/backend --omit=dev
 
 FROM node:24-alpine
 ENV NODE_ENV=production
+# The running service only needs `node`. Removing the package managers that
+# ship with the base image removes their vulnerabilities from the image too.
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+    /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 COPY --from=deps /repo /repo
 COPY --from=build /repo/services/backend/dist /repo/services/backend/dist
 WORKDIR /repo/services/backend
