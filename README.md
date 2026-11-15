@@ -21,7 +21,7 @@ Phase 0 of 11 (foundations). There is no payment logic yet.
 - Verified on the author's machine: lint, type check, unit tests and builds for the three TypeScript services and the Python service.
 - Verified on the author's machine: `terraform fmt`, `terraform validate` and `terraform plan` with placeholder values (63 resources to add, Terraform 1.17.1).
 - Verified on the author's machine: `docker compose up --build --wait` brings up all eight containers and the five services answer `/healthz` (Docker 29.9.3 on Windows with WSL 2).
-- Not yet verified: the CI workflow on GitHub.
+- Verified on GitHub Actions: all five CI jobs pass, including the stack smoke test and the image scan with no HIGH or CRITICAL findings that have a fix.
 
 No performance number has been measured. When one is, it will be listed here with how to reproduce it.
 
