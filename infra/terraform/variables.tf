@@ -36,6 +36,11 @@ variable "github_repository" {
   type        = string
 }
 
+variable "auth_issuer" {
+  description = "Supabase Auth issuer, https://<project-ref>.supabase.co/auth/v1. Public value; the API only verifies tokens."
+  type        = string
+}
+
 variable "alert_email" {
   description = "Address that receives monitoring and budget alerts."
   type        = string

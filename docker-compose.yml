@@ -13,13 +13,15 @@ x-backend: &backend
     NODE_ENV: production
     PORT: "8080"
     LOG_LEVEL: info
-    DATABASE_URL: postgres://acme:${POSTGRES_PASSWORD:-acme_local_only}@postgres:5432/acme_pay
+    # The services connect as the application role, which cannot bypass
+    # row-level security. Only the migrate job uses the owner role.
+    DATABASE_URL: postgres://acme_app:${APP_DATABASE_PASSWORD:-acme_app_local_only}@postgres:5432/acme_pay
     REDIS_URL: redis://redis:6379
     PUBSUB_EMULATOR_HOST: pubsub:8085
     PUBSUB_PROJECT_ID: acme-pay-local
   depends_on:
-    postgres:
-      condition: service_healthy
+    migrate:
+      condition: service_completed_successfully
     redis:
       condition: service_healthy
     pubsub:
@@ -47,6 +49,25 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  # Runs once and exits: applies migrations as the schema owner, lets the
+  # application role log in and makes sure the demo merchant exists.
+  migrate:
+    image: acme-pay/backend:local
+    build:
+      context: .
+      dockerfile: services/backend/Dockerfile
+    command: ["node", "dist/db/migrate.js"]
+    environment:
+      MIGRATION_DATABASE_URL: postgres://acme:${POSTGRES_PASSWORD:-acme_local_only}@postgres:5432/acme_pay
+      APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:-acme_app_local_only}
+      SEED_DEMO_MERCHANT: "true"
+      # The migrate job refuses the default password above unless told it is local.
+      ALLOW_LOCAL_DEFAULT_PASSWORDS: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
 
   # Stands in for Upstash Redis (rate limits and cache).
   redis:
@@ -78,6 +99,12 @@ services:
   api:
     <<: *backend
     command: ["node", "dist/api/main.js"]
+    environment:
+      <<: *backend-env
+      # Point these at your Supabase project in .env to sign in for real.
+      # With the placeholders the API starts and answers 401 to every token.
+      AUTH_ISSUER: ${AUTH_ISSUER:-https://auth.invalid/auth/v1}
+      AUTH_JWKS_URL: ${AUTH_JWKS_URL:-https://auth.invalid/auth/v1/.well-known/jwks.json}
     ports:
       - "127.0.0.1:8080:8080"
 

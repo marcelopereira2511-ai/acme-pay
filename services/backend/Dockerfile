@@ -26,6 +26,7 @@ RUN apk upgrade --no-cache && rm -rf /usr/local/lib/node_modules /usr/local/bin/
     /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 COPY --from=deps /repo /repo
 COPY --from=build /repo/services/backend/dist /repo/services/backend/dist
+COPY services/backend/migrations /repo/services/backend/migrations
 WORKDIR /repo/services/backend
 USER node
 EXPOSE 8080

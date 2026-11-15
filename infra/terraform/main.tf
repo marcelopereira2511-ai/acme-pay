@@ -46,6 +46,14 @@ locals {
     }
   }
 
+  # Plain (non-secret) settings that only some services read.
+  service_env = {
+    api = {
+      AUTH_ISSUER   = var.auth_issuer
+      AUTH_JWKS_URL = "${var.auth_issuer}/.well-known/jwks.json"
+    }
+  }
+
   # Which services may read each secret, derived from the map above.
   secret_names = toset(flatten([for service in values(local.services) : values(service.secret_env)]))
   secret_accessors = {
@@ -158,9 +166,10 @@ module "service" {
   min_instances         = var.min_instances
   max_instances         = var.max_instances
   secret_env            = { for env_name, secret in each.value.secret_env : env_name => module.secrets.secret_ids[secret] }
-  env = {
-    PUBSUB_PROJECT_ID = var.project_id
-  }
+  env = merge(
+    { PUBSUB_PROJECT_ID = var.project_id },
+    try(local.service_env[each.key], {}),
+  )
 }
 
 module "bigquery" {

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { type Config, loadConfig } from "./config.ts";
+import type { Config } from "./config.ts";
 
 const SHUTDOWN_SIGNALS = ["SIGTERM", "SIGINT"] as const;
 
@@ -18,9 +18,12 @@ function shutDown(app: FastifyInstance, signal: string): void {
  * Process entrypoint shared by the three services: load config, listen, and
  * drain in-flight requests when Cloud Run (or Docker) sends SIGTERM.
  */
-export async function runService(build: (config: Config) => FastifyInstance): Promise<void> {
+export async function runService<ServiceConfig extends Config>(
+  load: () => ServiceConfig,
+  build: (config: ServiceConfig) => FastifyInstance,
+): Promise<void> {
   try {
-    const config = loadConfig();
+    const config = load();
     const app = build(config);
     await app.listen({ host: config.HOST, port: config.PORT });
     for (const signal of SHUTDOWN_SIGNALS) {

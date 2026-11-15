@@ -28,6 +28,9 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # Real Postgres in a container: isolation between merchants, the
+      # connection-pool test and step-up.
+      - run: npm run test:integration --workspace @acme-pay/backend
       - run: npm run build
 
   agents:

@@ -1,0 +1,140 @@
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { canChangeRole, hasPermission, ROLES, type Role } from "../../auth/roles.ts";
+import { assertRecentSecondFactor } from "../../auth/step-up.ts";
+import { forbidden, notFound } from "../../shared/errors.ts";
+import { parseInput } from "../../shared/validation.ts";
+import { type MerchantContext, withMerchantContext } from "../context.ts";
+import type { ApiDependencies } from "../dependencies.ts";
+
+const DEFAULT_PAGE_SIZE = 50;
+const MAX_PAGE_SIZE = 100;
+
+const listQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+  cursor: z.uuid().optional(),
+});
+
+const memberParamsSchema = z.strictObject({ userId: z.uuid() });
+
+// Strict: a body that also carries `merchant_id` is rejected, not ignored.
+const changeRoleSchema = z.strictObject({ role: z.enum(ROLES) });
+
+interface MemberRow {
+  user_id: string;
+  role: Role;
+  created_at: Date;
+}
+
+interface LockedPair {
+  /** The caller's membership as it is now, which may differ from when the request started. */
+  readonly actor: MemberRow;
+  readonly target: MemberRow;
+}
+
+/**
+ * Locks the caller's and the target's memberships and reads both after the
+ * lock is held. Without this, two owners demoting each other at the same time
+ * would each still see themselves as owner and both would succeed, leaving
+ * the merchant with no owner. Locking in a fixed order (by user id) means the
+ * two requests queue instead of deadlocking, and the second one sees the role
+ * it has just lost.
+ */
+async function lockActorAndTarget(
+  context: MerchantContext,
+  targetUserId: string,
+): Promise<LockedPair> {
+  const actorUserId = context.identity.userId;
+  const result = await context.client.query<MemberRow>(
+    `SELECT user_id, role, created_at FROM memberships
+     WHERE merchant_id = $1 AND user_id = ANY($2::uuid[])
+     ORDER BY user_id
+     FOR UPDATE`,
+    [context.merchantId, [actorUserId, targetUserId]],
+  );
+  const actor = result.rows.find((row) => row.user_id === actorUserId);
+  const target = result.rows.find((row) => row.user_id === targetUserId);
+  if (actor === undefined) {
+    // The caller was removed from the merchant while the request was in flight.
+    throw forbidden();
+  }
+  if (target === undefined) {
+    throw notFound();
+  }
+  return { actor, target };
+}
+
+async function changeRole(
+  context: MerchantContext,
+  target: MemberRow,
+  newRole: Role,
+): Promise<MemberRow> {
+  const updated = await context.client.query<MemberRow>(
+    `UPDATE memberships SET role = $3
+     WHERE merchant_id = $1 AND user_id = $2
+     RETURNING user_id, role, created_at`,
+    [context.merchantId, target.user_id, newRole],
+  );
+  // Written in the same transaction: there is no role change without its audit record.
+  await context.client.query(
+    `INSERT INTO audit_log (merchant_id, actor_user_id, action, target, detail, trace_id)
+     VALUES ($1, $2, 'team.role_changed', $3, $4, $5)`,
+    [
+      context.merchantId,
+      context.identity.userId,
+      target.user_id,
+      JSON.stringify({ from: target.role, to: newRole }),
+      context.traceId,
+    ],
+  );
+  const member = updated.rows[0];
+  if (member === undefined) {
+    throw notFound();
+  }
+  return member;
+}
+
+export function registerTeamRoutes(app: FastifyInstance, deps: ApiDependencies): void {
+  app.get("/team", async (request) => {
+    const query = parseInput(listQuerySchema, request.query);
+    return withMerchantContext(deps.pool, request, "team:read", async (context) => {
+      // Keyset pagination: one extra row tells whether there is a next page.
+      const result = await context.client.query<MemberRow>(
+        `SELECT user_id, role, created_at FROM memberships
+         WHERE merchant_id = $1 AND ($2::uuid IS NULL OR user_id > $2::uuid)
+         ORDER BY user_id
+         LIMIT $3`,
+        [context.merchantId, query.cursor ?? null, query.limit + 1],
+      );
+      const page = result.rows.slice(0, query.limit);
+      const hasMore = result.rows.length > query.limit;
+      return { data: page, next_cursor: hasMore ? (page.at(-1)?.user_id ?? null) : null };
+    });
+  });
+
+  app.patch("/team/:userId", async (request) => {
+    const params = parseInput(memberParamsSchema, request.params);
+    const body = parseInput(changeRoleSchema, request.body);
+    return withMerchantContext(deps.pool, request, "team:manage", async (context) => {
+      if (context.isDemo) {
+        throw forbidden("demo_read_only", "The demo merchant is read-only for this action");
+      }
+      assertRecentSecondFactor(context.identity, deps.now(), deps.stepUpMaxAgeSeconds);
+
+      const { actor, target } = await lockActorAndTarget(context, params.userId);
+      // Decided on the roles read under the lock, not on the ones the request started with.
+      const isAllowed =
+        hasPermission(actor.role, "team:manage") &&
+        canChangeRole({
+          actorRole: actor.role,
+          isSelf: target.user_id === actor.user_id,
+          currentRole: target.role,
+          newRole: body.role,
+        });
+      if (!isAllowed) {
+        throw forbidden();
+      }
+      return { data: await changeRole(context, target, body.role) };
+    });
+  });
+}

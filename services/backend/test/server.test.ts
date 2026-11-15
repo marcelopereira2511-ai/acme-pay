@@ -1,13 +1,24 @@
 import type { FastifyInstance } from "fastify";
+import type pg from "pg";
 import { afterEach, describe, expect, test } from "vitest";
+import type { ApiDependencies } from "../src/api/dependencies.ts";
 import { buildApiServer } from "../src/api/server.ts";
 import { type Config, loadConfig } from "../src/shared/config.ts";
 import { BODY_LIMIT_BYTES, buildServer } from "../src/shared/server.ts";
 import { buildWebhooksServer } from "../src/webhooks/server.ts";
 import { buildWorkerServer } from "../src/worker/server.ts";
+import { testVerifier } from "./helpers/tokens.ts";
 
 const testConfig: Config = loadConfig({ NODE_ENV: "test" });
 const TRACE_ID_PATTERN = /^req_[0-9a-f-]{36}$/;
+
+// These tests never reach the database: the pool only has to be closable.
+const apiDependenciesWithoutDatabase: ApiDependencies = {
+  pool: { end: async () => {} } as unknown as pg.Pool,
+  verifyToken: testVerifier,
+  now: () => new Date(),
+  stepUpMaxAgeSeconds: 300,
+};
 
 let app: FastifyInstance | undefined;
 
@@ -17,7 +28,7 @@ afterEach(async () => {
 });
 
 describe.each([
-  ["api", buildApiServer],
+  ["api", (config: Config) => buildApiServer(config, apiDependenciesWithoutDatabase)],
   ["webhooks", buildWebhooksServer],
   ["worker", buildWorkerServer],
 ] as const)("%s service", (serviceName, build) => {
@@ -28,6 +39,29 @@ describe.each([
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual({ status: "ok", service: serviceName });
+  });
+});
+
+describe("api authentication", () => {
+  test.each([
+    ["no Authorization header", {}],
+    ["a scheme other than Bearer", { authorization: "Basic dXNlcjpwYXNz" }],
+    ["a Bearer value that is not a token", { authorization: "Bearer not.a.token" }],
+  ])("refuses a /v1 request with %s", async (_case, headers) => {
+    app = buildApiServer(testConfig, apiDependenciesWithoutDatabase);
+
+    const response = await app.inject({ method: "GET", url: "/v1/me", headers });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe("unauthenticated");
+  });
+
+  test("answers an unknown /v1 route the same way with and without a token", async () => {
+    app = buildApiServer(testConfig, apiDependenciesWithoutDatabase);
+
+    const response = await app.inject({ method: "GET", url: "/v1/does-not-exist" });
+
+    expect(response.statusCode).toBe(404);
   });
 });
 

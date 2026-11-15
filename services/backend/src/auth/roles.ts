@@ -1,0 +1,37 @@
+export const ROLES = ["owner", "admin", "developer", "analyst", "support"] as const;
+
+export type Role = (typeof ROLES)[number];
+
+export type Permission = "merchant:read" | "team:read" | "team:manage";
+
+const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
+  "merchant:read": ROLES,
+  "team:read": ["owner", "admin"],
+  "team:manage": ["owner", "admin"],
+};
+
+export function hasPermission(role: Role, permission: Permission): boolean {
+  return PERMISSIONS[permission].includes(role);
+}
+
+export interface RoleChange {
+  readonly actorRole: Role;
+  readonly isSelf: boolean;
+  readonly currentRole: Role;
+  readonly newRole: Role;
+}
+
+/**
+ * Who may give which role to whom, beyond holding `team:manage`:
+ * nobody changes their own role, and only an owner may touch an owner or
+ * create one. Together these guarantee a merchant never loses its last owner,
+ * provided the roles passed in were read under a row lock (see routes/team.ts):
+ * two owners demoting each other concurrently would otherwise both pass.
+ */
+export function canChangeRole(change: RoleChange): boolean {
+  if (change.isSelf) {
+    return false;
+  }
+  const involvesOwner = change.currentRole === "owner" || change.newRole === "owner";
+  return involvesOwner ? change.actorRole === "owner" : true;
+}
