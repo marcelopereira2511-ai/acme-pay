@@ -41,6 +41,11 @@ variable "auth_issuer" {
   type        = string
 }
 
+variable "public_web_url" {
+  description = "Public address of the dashboards, where the customer returns after paying. The web service's run.app URL, known after the first apply."
+  type        = string
+}
+
 variable "alert_email" {
   description = "Address that receives monitoring and budget alerts."
   type        = string

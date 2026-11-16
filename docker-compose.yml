@@ -105,8 +105,33 @@ services:
       # With the placeholders the API starts and answers 401 to every token.
       AUTH_ISSUER: ${AUTH_ISSUER:-https://auth.invalid/auth/v1}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-https://auth.invalid/auth/v1/.well-known/jwks.json}
+      # By default payments go to the simulator below. To use Mollie's test
+      # mode, set a test_ key and https://api.mollie.com/v2 in .env.
+      MOLLIE_API_KEY: ${MOLLIE_API_KEY:-test_local_simulator}
+      MOLLIE_API_BASE_URL: ${MOLLIE_API_BASE_URL:-http://provider-simulator:8080/v2}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3000}
     ports:
       - "127.0.0.1:8080:8080"
+
+  # Stands in for the Mollie API: answers in Mollie's shape, keeps payments in
+  # memory, and has /simulate routes that play the customer and an outage.
+  provider-simulator:
+    image: acme-pay/backend:local
+    build:
+      context: .
+      dockerfile: services/backend/Dockerfile
+    command: ["node", "dist/simulator/main.js"]
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+    ports:
+      - "127.0.0.1:8083:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
 
   webhooks:
     <<: *backend

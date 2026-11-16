@@ -6,7 +6,10 @@ import { CURRENT_TERMS_VERSION } from "../../src/api/legal.ts";
 import { buildApiServer } from "../../src/api/server.ts";
 import type { Role } from "../../src/auth/roles.ts";
 import { createPool } from "../../src/db/pool.ts";
+import { createMollieProvider } from "../../src/payments/mollie.ts";
+import type { ProviderStatus } from "../../src/payments/state.ts";
 import { loadConfig } from "../../src/shared/config.ts";
+import { buildSimulatorServer } from "../../src/simulator/server.ts";
 import { bearer, issueToken, type TokenOptions, testVerifier } from "../helpers/tokens.ts";
 
 export const STEP_UP_MAX_AGE_SECONDS = 300;
@@ -22,8 +25,19 @@ export interface TestUser {
   headers: (options?: Omit<TokenOptions, "userId">) => Promise<{ authorization: string }>;
 }
 
+/** Drives the provider simulator the way a customer or an outage would. */
+export interface TestSimulator {
+  /** What the customer did on the checkout page. */
+  setStatus: (providerPaymentId: string, status: ProviderStatus) => Promise<void>;
+  /** Makes the next N calls to the provider API answer 503. */
+  failNextRequests: (count: number) => Promise<void>;
+  /** How many payments the provider holds. */
+  paymentCount: () => Promise<number>;
+}
+
 export interface TestEnvironment {
   app: FastifyInstance;
+  simulator: TestSimulator;
   /** The pool the API uses, connected as the application role. */
   appPool: pg.Pool;
   /** Superuser connection for fixtures. Row-level security does not apply to it. */
@@ -54,7 +68,40 @@ export async function createTestEnvironment(
     onIdleError: () => {},
   });
 
+  // The real Mollie client, talking over HTTP to the simulator on a free port.
+  const simulatorApp = buildSimulatorServer(loadConfig({ NODE_ENV: "test" }));
+  const simulatorUrl = await simulatorApp.listen({ host: "127.0.0.1", port: 0 });
+  const simulate = async (path: string, body?: unknown): Promise<Response> =>
+    fetch(`${simulatorUrl}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const simulator: TestSimulator = {
+    setStatus: async (providerPaymentId, status) => {
+      const response = await simulate(`/simulate/payments/${providerPaymentId}/status`, { status });
+      if (!response.ok) {
+        throw new Error(`simulator refused the status change: ${response.status}`);
+      }
+    },
+    failNextRequests: async (count) => {
+      await simulate("/simulate/faults", { fail_next_requests: count });
+    },
+    paymentCount: async () => {
+      const response = await simulate("/simulate/payments");
+      return ((await response.json()) as { count: number }).count;
+    },
+  };
+
   const app = buildApiServer(loadConfig({ NODE_ENV: "test" }), {
+    provider: createMollieProvider({
+      apiKey: "test_integration",
+      baseUrl: `${simulatorUrl}/v2`,
+      timeoutMs: 5000,
+      sleep: async () => {},
+    }),
+    publicWebUrl: "https://dashboard.example.com",
+    webhookUrl: undefined,
     pool: appPool,
     verifyToken: testVerifier,
     now: options.now ?? (() => new Date()),
@@ -63,6 +110,7 @@ export async function createTestEnvironment(
 
   return {
     app,
+    simulator,
     appPool,
     admin,
     createMerchant: async ({ isDemo = false } = {}) => {
@@ -97,6 +145,7 @@ export async function createTestEnvironment(
     close: async () => {
       // Closing the app also ends the API's pool.
       await app.close();
+      await simulatorApp.close();
       await admin.end();
     },
   };

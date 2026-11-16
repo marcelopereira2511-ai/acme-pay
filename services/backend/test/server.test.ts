@@ -18,6 +18,12 @@ const apiDependenciesWithoutDatabase: ApiDependencies = {
   verifyToken: testVerifier,
   now: () => new Date(),
   stepUpMaxAgeSeconds: 300,
+  provider: {
+    createPayment: () => Promise.reject(new Error("not used in these tests")),
+    getPayment: () => Promise.reject(new Error("not used in these tests")),
+  },
+  publicWebUrl: "https://dashboard.example.com",
+  webhookUrl: undefined,
 };
 
 let app: FastifyInstance | undefined;

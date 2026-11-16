@@ -2,12 +2,19 @@ export const ROLES = ["owner", "admin", "developer", "analyst", "support"] as co
 
 export type Role = (typeof ROLES)[number];
 
-export type Permission = "merchant:read" | "team:read" | "team:manage";
+export type Permission =
+  | "merchant:read"
+  | "team:read"
+  | "team:manage"
+  | "payments:read"
+  | "payments:write";
 
 const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
   "merchant:read": ROLES,
   "team:read": ["owner", "admin"],
   "team:manage": ["owner", "admin"],
+  "payments:read": ROLES,
+  "payments:write": ["owner", "admin", "developer"],
 };
 
 export function hasPermission(role: Role, permission: Permission): boolean {

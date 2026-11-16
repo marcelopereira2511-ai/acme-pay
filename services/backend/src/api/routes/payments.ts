@@ -1,0 +1,243 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { z } from "zod";
+import {
+  beginCreate,
+  finishCreate,
+  type ProviderOutcome,
+  type StoredResponse,
+} from "../../payments/create.ts";
+import { ledgerEntriesOf } from "../../payments/ledger.ts";
+import { CURRENCIES, MAX_AMOUNT_MINOR } from "../../payments/money.ts";
+import {
+  type ProviderPayment,
+  ProviderRejectedError,
+  ProviderUnavailableError,
+} from "../../payments/provider.ts";
+import {
+  findPayment,
+  PAYMENT_COLUMNS,
+  type PaymentRow,
+  toPaymentResponse,
+} from "../../payments/records.ts";
+import { applyProviderStatus } from "../../payments/sync.ts";
+import { HttpError, notFound } from "../../shared/errors.ts";
+import { parseInput } from "../../shared/validation.ts";
+import { withMerchantContext } from "../context.ts";
+import type { ApiDependencies } from "../dependencies.ts";
+
+const DEFAULT_PAGE_SIZE = 25;
+const MAX_PAGE_SIZE = 100;
+const MAX_KEY_LENGTH = 255;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_SERVICE_UNAVAILABLE = 503;
+const IDEMPOTENCY_HEADER = "idempotency-key";
+
+// Strict: `merchant_id`, `status` or any other extra field is an error.
+const createSchema = z.strictObject({
+  amount_minor: z.number().int().min(1).max(MAX_AMOUNT_MINOR),
+  currency: z.enum(CURRENCIES),
+  description: z.string().trim().min(1).max(MAX_KEY_LENGTH),
+});
+
+const keySchema = z
+  .string()
+  .min(1)
+  .max(MAX_KEY_LENGTH)
+  .regex(/^[\x21-\x7e]+$/);
+
+const paramsSchema = z.strictObject({ paymentId: z.uuid() });
+
+const listQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
+  cursor: z.string().min(1).max(MAX_KEY_LENGTH).optional(),
+});
+
+// The position of the last row of a page: its creation time to the
+// microsecond, as Postgres printed it, and its id. Opaque to clients.
+const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
+const cursorSchema = z.tuple([
+  z
+    .string()
+    .regex(CURSOR_TIME)
+    .refine((value) => !Number.isNaN(Date.parse(`${value}Z`))),
+  z.uuid(),
+]);
+
+function decodeCursor(cursor: string | undefined): [string, string] | undefined {
+  if (cursor === undefined) {
+    return undefined;
+  }
+  try {
+    const decoded: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
+    return cursorSchema.parse(decoded);
+  } catch {
+    throw new HttpError(HTTP_BAD_REQUEST, "validation_error", "Invalid request: cursor");
+  }
+}
+
+function encodeCursor(row: { cursor_time: string; id: string }): string {
+  return Buffer.from(JSON.stringify([row.cursor_time, row.id])).toString("base64url");
+}
+
+function idempotencyKey(request: FastifyRequest): string {
+  const parsed = keySchema.safeParse(request.headers[IDEMPOTENCY_HEADER]);
+  if (!parsed.success) {
+    throw new HttpError(
+      HTTP_BAD_REQUEST,
+      "idempotency_key_required",
+      "Send an Idempotency-Key header of 1 to 255 visible ASCII characters",
+    );
+  }
+  return parsed.data;
+}
+
+export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencies): void {
+  app.post("/payments", async (request, reply) => {
+    const key = idempotencyKey(request);
+    const input = parseInput(createSchema, request.body);
+
+    // Transaction 1: claim the key and write the payment locally.
+    const begun = await withMerchantContext(deps.pool, request, "payments:write", (context) =>
+      beginCreate(context.client, context.merchantId, key, input),
+    );
+    if (begun.kind === "replay") {
+      return reply.code(begun.response.status).send(begun.response.body);
+    }
+
+    // Between the two transactions: the provider call. No database connection
+    // is held while waiting for the provider's server.
+    const { payment, lockToken } = begun;
+    let outcome: ProviderOutcome;
+    try {
+      const accepted = await deps.provider.createPayment({
+        idempotencyKey: payment.id,
+        paymentId: payment.id,
+        amountMinor: payment.amount_minor,
+        currency: payment.currency,
+        description: payment.description,
+        redirectUrl: `${deps.publicWebUrl}/payments/${payment.id}`,
+        webhookUrl: deps.webhookUrl,
+      });
+      outcome = { kind: "accepted", payment: accepted };
+    } catch (error) {
+      if (error instanceof ProviderRejectedError) {
+        outcome = { kind: "rejected" };
+      } else if (error instanceof ProviderUnavailableError) {
+        outcome = { kind: "unavailable" };
+      } else {
+        throw error;
+      }
+      request.log.warn(
+        { payment_id: payment.id, outcome: outcome.kind },
+        "provider did not create the payment",
+      );
+    }
+
+    // Transaction 2: record the outcome and store the response for replays.
+    // The provider may already hold the payment, so an unexpected failure here
+    // (a dropped connection, say) is retried once before giving up.
+    const finish = (): Promise<StoredResponse | undefined> =>
+      withMerchantContext(deps.pool, request, "payments:write", (context) =>
+        finishCreate(context.client, context.merchantId, key, lockToken, payment.id, outcome),
+      );
+    const response = await finish().catch((error: unknown) => {
+      if (error instanceof HttpError) {
+        throw error;
+      }
+      request.log.warn({ payment_id: payment.id, err: error }, "retrying the second transaction");
+      return finish();
+    });
+    if (response === undefined) {
+      // The payment stays in 'created'. A retry with the same key continues it.
+      throw new HttpError(
+        HTTP_SERVICE_UNAVAILABLE,
+        "provider_unavailable",
+        "The payment provider is not answering; retry with the same Idempotency-Key",
+      );
+    }
+    return reply.code(response.status).send(response.body);
+  });
+
+  app.get("/payments", async (request) => {
+    const query = parseInput(listQuerySchema, request.query);
+    const after = decodeCursor(query.cursor);
+    return withMerchantContext(deps.pool, request, "payments:read", async (context) => {
+      // Keyset pagination on (created_at, id): stable while new payments arrive,
+      // and no OFFSET that gets slower with every page.
+      const result = await context.client.query<PaymentRow & { cursor_time: string }>(
+        `SELECT ${PAYMENT_COLUMNS},
+                to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS cursor_time
+         FROM payments
+         WHERE $1::text IS NULL
+            OR (created_at, id) < (($1::text || '+00')::timestamptz, $2::uuid)
+         ORDER BY created_at DESC, id DESC
+         LIMIT $3`,
+        [after?.[0] ?? null, after?.[1] ?? null, query.limit + 1],
+      );
+      const page = result.rows.slice(0, query.limit);
+      const last = page.at(-1);
+      const hasMore = result.rows.length > query.limit;
+      return {
+        data: page.map(toPaymentResponse),
+        next_cursor: hasMore && last !== undefined ? encodeCursor(last) : null,
+      };
+    });
+  });
+
+  app.get("/payments/:paymentId", async (request) => {
+    const params = parseInput(paramsSchema, request.params);
+    return withMerchantContext(deps.pool, request, "payments:read", async (context) => {
+      const payment = await findPayment(context.client, params.paymentId);
+      if (payment === undefined) {
+        throw notFound();
+      }
+      const events = await context.client.query(
+        `SELECT from_status, to_status, source, occurred_at
+         FROM payment_events WHERE payment_id = $1 ORDER BY id`,
+        [payment.id],
+      );
+      return {
+        data: {
+          ...toPaymentResponse(payment),
+          events: events.rows,
+          ledger_entries: await ledgerEntriesOf(context.client, payment.id),
+        },
+      };
+    });
+  });
+
+  // Asks the provider for the current status and applies it. Webhooks will
+  // call the same logic in phase 3; this route is the manual way to do it.
+  app.post("/payments/:paymentId/refresh", async (request) => {
+    const params = parseInput(paramsSchema, request.params);
+
+    const known = await withMerchantContext(deps.pool, request, "payments:write", (context) =>
+      findPayment(context.client, params.paymentId),
+    );
+    if (known === undefined) {
+      throw notFound();
+    }
+    if (known.provider_payment_id === null) {
+      return { data: toPaymentResponse(known) };
+    }
+
+    let reported: ProviderPayment;
+    try {
+      reported = await deps.provider.getPayment(known.provider_payment_id);
+    } catch (error) {
+      if (error instanceof ProviderUnavailableError || error instanceof ProviderRejectedError) {
+        throw new HttpError(
+          HTTP_SERVICE_UNAVAILABLE,
+          "provider_unavailable",
+          "The payment provider is not answering; try again",
+        );
+      }
+      throw error;
+    }
+
+    const payment = await withMerchantContext(deps.pool, request, "payments:write", (context) =>
+      applyProviderStatus(context.client, known.id, reported, "provider"),
+    );
+    return { data: toPaymentResponse(payment) };
+  });
+}

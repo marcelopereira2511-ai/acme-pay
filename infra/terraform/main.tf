@@ -49,8 +49,9 @@ locals {
   # Plain (non-secret) settings that only some services read.
   service_env = {
     api = {
-      AUTH_ISSUER   = var.auth_issuer
-      AUTH_JWKS_URL = "${var.auth_issuer}/.well-known/jwks.json"
+      AUTH_ISSUER    = var.auth_issuer
+      AUTH_JWKS_URL  = "${var.auth_issuer}/.well-known/jwks.json"
+      PUBLIC_WEB_URL = var.public_web_url
     }
   }
 

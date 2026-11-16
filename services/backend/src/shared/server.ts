@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import type { Config } from "./config.ts";
-import { errorBody } from "./errors.ts";
+import { errorBody, HttpError } from "./errors.ts";
 
 export const BODY_LIMIT_BYTES = 64 * 1024;
 
@@ -12,7 +12,7 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_INTERNAL_ERROR = 500;
 
-export type ServiceName = "api" | "webhooks" | "worker";
+export type ServiceName = "api" | "webhooks" | "worker" | "provider-simulator";
 
 function clientErrorStatus(error: FastifyError): number | undefined {
   const status = error.statusCode;
@@ -51,6 +51,11 @@ export function buildServer(serviceName: ServiceName, config: Config): FastifyIn
   });
 
   app.setErrorHandler((error: FastifyError, request, reply) => {
+    if (error instanceof HttpError) {
+      // Raised on purpose, with a message meant for the client, whatever the status.
+      reply.code(error.statusCode).send(errorBody(error.code, error.message, request.id));
+      return;
+    }
     const status = clientErrorStatus(error);
     if (status === undefined) {
       request.log.error({ err: error }, "unhandled error");

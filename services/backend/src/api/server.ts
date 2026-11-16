@@ -5,6 +5,7 @@ import { buildServer } from "../shared/server.ts";
 import type { ApiDependencies } from "./dependencies.ts";
 import { registerAccountRoutes } from "./routes/account.ts";
 import { registerMerchantRoutes } from "./routes/merchant.ts";
+import { registerPaymentRoutes } from "./routes/payments.ts";
 import { registerTeamRoutes } from "./routes/team.ts";
 
 const BEARER_PREFIX = "Bearer ";
@@ -38,6 +39,7 @@ export function buildApiServer(config: Config, deps: ApiDependencies): FastifyIn
       registerAccountRoutes(v1, deps);
       registerMerchantRoutes(v1, deps);
       registerTeamRoutes(v1, deps);
+      registerPaymentRoutes(v1, deps);
     },
     { prefix: "/v1" },
   );

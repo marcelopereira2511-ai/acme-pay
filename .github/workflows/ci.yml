@@ -74,7 +74,7 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 180
       - name: Check every service answers
         run: |
-          for port in 8080 8081 8082 8090 3000; do
+          for port in 8080 8081 8082 8083 8090 3000; do
             curl --fail --silent --show-error "http://127.0.0.1:${port}/healthz"
             echo
           done

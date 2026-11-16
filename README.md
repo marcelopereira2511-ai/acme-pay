@@ -6,39 +6,48 @@ A payments dashboard that runs in test mode only: a modular monolith on Google C
 
 ## Status
 
-Phase 1 of 11 (identity and isolation). There is no payment logic yet.
+Phase 2 of 11 (payments core). Payments can be created and paid in test mode; webhooks and refunds are next.
 
-| Exists today                                                                                                    | Not built yet                                               |
-| --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Token verification against the identity provider's public keys, asymmetric algorithms only                      | Payments, idempotency, ledger, Mollie integration (phase 2) |
-| Five roles read from the database, never from the token or the request body                                     | Webhook inbox, outbox, refunds, reconciliation (phase 3)    |
-| Row-level security on every table, scoped per transaction; the services connect as a role that cannot bypass it | Dashboards and a sign-in screen (phase 4)                   |
-| Step-up: role changes need a second factor verified in the last five minutes                                    | Rate limits, data-subject rights, legal texts (phase 5)     |
-| Terms of Service gate, insert-only audit log, a read-only demo merchant                                         | Load tests, warehouse, agents (phases 6 to 9)               |
-| Docker Compose stack, CI, Terraform written but never applied                                                   |                                                             |
+| Exists today                                                                                 | Not built yet                                            |
+| -------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Test-mode payments through Mollie's API shape, with a local simulator standing in for Mollie | Webhook inbox, outbox, refunds, reconciliation (phase 3) |
+| Idempotency keys: a repeated request returns the same response, never a second payment       | Dashboards and a sign-in screen (phase 4)                |
+| A payment state machine and a double-entry ledger, both enforced by the database             | Rate limits, data-subject rights, legal texts (phase 5)  |
+| Token verification, five roles from the database, step-up for sensitive actions              | Load tests, warehouse, agents (phases 6 to 9)            |
+| Row-level security on every table; the services connect as a role that cannot bypass it      |                                                          |
+| Docker Compose stack, CI, Terraform written but never applied                                |                                                          |
 
 ### What the tests prove
 
-Integration tests run against a real Postgres started in a container, with the real migrations and the real application role.
+Integration tests run against a real Postgres started in a container, with the real migrations and the real application role. The real Mollie client talks over HTTP to the simulator.
 
-| Claim                                                          | How it is tested                                                                                                                  |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| One merchant cannot read another's rows                        | A query scoped to merchant A for merchant B's rows returns zero rows; so does a query with no `WHERE` clause                      |
-| The connection pool does not carry a merchant between requests | With a pool of one connection, the connection has no scope left after a request, including a failed one                           |
-| The pool test can fail                                         | Replacing the transaction-local setting with a plain `SET` makes three tests fail; one test sets it on purpose and shows the leak |
-| Sensitive actions need a recent second factor                  | A single-factor session and a two-factor session verified too long ago are both refused                                           |
-| A body cannot name a merchant or a role it should not          | `merchant_id`, `user_id` and unknown roles are rejected by the schema                                                             |
-| A merchant cannot end up without an owner                      | Two owners demoting each other concurrently: exactly one succeeds, eight rounds                                                   |
-| The application role cannot tamper with history                | `UPDATE` and `DELETE` on the audit log are refused by Postgres                                                                    |
+| Claim                                                          | How it is tested                                                                                                                     |
+| -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| A complete test payment                                        | Created open, paid by the customer in the simulator, booked as one debit and one credit sharing a transaction id                     |
+| The same request twice makes one payment                       | Same key and body returns the same response; ten simultaneous requests with one key create exactly one payment at the provider       |
+| The same key with a different request is refused               | `422 idempotency_key_reused`                                                                                                         |
+| A status update is applied once                                | Refreshing a paid payment ten times, or ten times at once, makes one status change and one ledger transaction                        |
+| The ledger always sums to zero                                 | Asserted after the tests; entries that do not balance cannot be committed, even by direct SQL                                        |
+| A paid payment cannot be reopened                              | The database refuses the update; so does it refuse changing an amount or a provider id                                               |
+| Paid means booked, and only paid is booked                     | A payment cannot be committed as paid without its ledger capture, nor a capture for a payment that is not paid or for another amount |
+| When the provider is down, nothing is lost                     | The payment stays `created`; a retry with the same key finishes it with one provider payment                                         |
+| One merchant cannot read another's rows                        | A query scoped to merchant A for merchant B's rows returns zero rows, with or without a `WHERE` clause                               |
+| The connection pool does not carry a merchant between requests | With a pool of one connection, no scope is left after a request, including a failed one                                              |
+| Sensitive actions need a recent second factor                  | A single-factor session and a stale two-factor session are both refused                                                              |
 
-88 tests: 48 unit, 40 integration.
+187 tests: 97 unit, 90 integration.
+
+Two of these were checked by breaking the code on purpose: replacing the transaction-local setting with a plain `SET` makes three isolation tests fail, and removing the version check makes the concurrent-refresh test fail.
 
 ### What has and has not been verified
 
-- Verified on the author's machine: lint, type check, unit and integration tests, builds, `docker compose up --build --wait` with migrations applied (Docker 29.9.3 on Windows with WSL 2), and `terraform plan` with placeholder values (63 resources to add, Terraform 1.17.1).
-- Verified on GitHub Actions for phase 0: all five CI jobs, including the stack smoke test and the image scan.
-- Not yet verified: token verification against a real Supabase project. The tests sign tokens with a key pair generated for the test run, shaped after Supabase's published claims reference. No Supabase project exists yet.
-- Found in review and fixed: a race in which two owners could demote each other at the same time. The test above reproduced it before the fix.
+- Verified on the author's machine: lint, type check, unit and integration tests, builds, `docker compose up --build --wait` with both migrations applied (Docker 29.9.3 on Windows with WSL 2), and `terraform plan` with placeholder values (63 resources to add, Terraform 1.17.1).
+- Verified on GitHub Actions through phase 1: all five CI jobs, including the integration tests, the stack smoke test and the image scan.
+- Not yet verified against Mollie: every payment test runs against the simulator, which was written from Mollie's published reference. No Mollie account exists yet, so the request and response shapes, the idempotency header and the test-mode key format are unconfirmed against the real API.
+- Not yet verified against Supabase: tokens in tests are signed with a key pair generated for the run, shaped after Supabase's published claims reference.
+- Found in review and fixed, each now guarded by a test: two owners demoting each other at the same time (phase 1); a wrong API key being recorded as the provider refusing the payment; a slow request overwriting the answer of the retry that replaced it; a malformed list cursor causing a server error; a checkout link with a `javascript:` address being accepted (phase 2).
+
+Known gap: if the provider accepts a payment and the database write that records it fails twice, the payment stays `created` while the provider holds an open payment. Reconciliation in phase 3 closes it.
 
 No performance number has been measured. When one is, it will be listed here with how to reproduce it.
 
@@ -50,13 +59,14 @@ Requirements: Docker with Compose.
 docker compose up --build --wait
 ```
 
-| Service  | URL                           | Role                                                |
-| -------- | ----------------------------- | --------------------------------------------------- |
-| web      | http://127.0.0.1:3000         | Dashboards (Next.js)                                |
-| api      | http://127.0.0.1:8080/healthz | Payments, refunds, ledger, API keys, team           |
-| webhooks | http://127.0.0.1:8081/healthz | Receives provider notifications                     |
-| worker   | http://127.0.0.1:8082/healthz | Outbox, inbox, reconciliation                       |
-| agents   | http://127.0.0.1:8090/healthz | Support agent, Text2SQL agent, evaluations (Python) |
+| Service            | URL                           | Role                                                |
+| ------------------ | ----------------------------- | --------------------------------------------------- |
+| web                | http://127.0.0.1:3000         | Dashboards (Next.js)                                |
+| api                | http://127.0.0.1:8080/healthz | Payments, refunds, ledger, API keys, team           |
+| webhooks           | http://127.0.0.1:8081/healthz | Receives provider notifications                     |
+| worker             | http://127.0.0.1:8082/healthz | Outbox, inbox, reconciliation                       |
+| agents             | http://127.0.0.1:8090/healthz | Support agent, Text2SQL agent, evaluations (Python) |
+| provider-simulator | http://127.0.0.1:8083/healthz | Stands in for the Mollie API                        |
 
 ## Develop
 

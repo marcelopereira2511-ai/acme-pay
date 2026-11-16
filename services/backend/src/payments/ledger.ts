@@ -1,0 +1,89 @@
+import type pg from "pg";
+import type { PaymentRow } from "./records.ts";
+
+type AccountType = "provider_receivable" | "merchant_balance";
+
+async function accountId(
+  client: pg.PoolClient,
+  merchantId: string,
+  type: AccountType,
+): Promise<string> {
+  // Accounts are created the first time a merchant needs them.
+  await client.query(
+    `INSERT INTO ledger_accounts (merchant_id, type) VALUES ($1, $2)
+     ON CONFLICT (merchant_id, type) DO NOTHING`,
+    [merchantId, type],
+  );
+  const result = await client.query<{ id: string }>(
+    "SELECT id FROM ledger_accounts WHERE merchant_id = $1 AND type = $2",
+    [merchantId, type],
+  );
+  const account = result.rows[0];
+  if (account === undefined) {
+    throw new Error("ledger account missing after insert");
+  }
+  return account.id;
+}
+
+/**
+ * Books a paid payment: the provider now owes us the amount (debit
+ * provider_receivable) and we owe it to the merchant (credit merchant_balance).
+ *
+ * Both entries share one transaction id and are written in the caller's
+ * database transaction, together with the status change. The database refuses
+ * a second capture of the same payment and refuses to commit entries that do
+ * not balance.
+ */
+export async function postPaymentCaptured(
+  client: pg.PoolClient,
+  payment: PaymentRow,
+): Promise<void> {
+  const receivable = await accountId(client, payment.merchant_id, "provider_receivable");
+  const balance = await accountId(client, payment.merchant_id, "merchant_balance");
+
+  const transaction = await client.query<{ id: string }>(
+    `INSERT INTO ledger_transactions (merchant_id, payment_id, kind, currency)
+     VALUES ($1, $2, 'payment_captured', $3)
+     RETURNING id`,
+    [payment.merchant_id, payment.id, payment.currency],
+  );
+  const transactionId = transaction.rows[0]?.id;
+  if (transactionId === undefined) {
+    throw new Error("ledger transaction missing after insert");
+  }
+
+  await client.query(
+    `INSERT INTO ledger_entries (transaction_id, merchant_id, account_id, direction, amount_minor)
+     VALUES ($1, $2, $3, 'debit', $5), ($1, $2, $4, 'credit', $5)`,
+    [transactionId, payment.merchant_id, receivable, balance, payment.amount_minor],
+  );
+}
+
+export interface LedgerEntryResponse {
+  readonly transaction_id: string;
+  readonly kind: string;
+  readonly account: AccountType;
+  readonly direction: "debit" | "credit";
+  readonly amount_minor: number;
+  readonly currency: string;
+  readonly created_at: Date;
+}
+
+export async function ledgerEntriesOf(
+  client: pg.PoolClient,
+  paymentId: string,
+): Promise<LedgerEntryResponse[]> {
+  const result = await client.query<LedgerEntryResponse>(
+    `SELECT ledger_transactions.id AS transaction_id, ledger_transactions.kind,
+            ledger_accounts.type AS account, ledger_entries.direction,
+            ledger_entries.amount_minor, ledger_transactions.currency,
+            ledger_entries.created_at
+     FROM ledger_entries
+     JOIN ledger_transactions ON ledger_transactions.id = ledger_entries.transaction_id
+     JOIN ledger_accounts ON ledger_accounts.id = ledger_entries.account_id
+     WHERE ledger_transactions.payment_id = $1
+     ORDER BY ledger_entries.id`,
+    [paymentId],
+  );
+  return result.rows;
+}
