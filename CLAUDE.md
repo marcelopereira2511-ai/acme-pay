@@ -24,18 +24,18 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Where the project stands (2026-11-16)
 
-| Phase | Status |
-|---|---|
-| 0. Foundations (repo, Compose, CI, Terraform written) | **Done**, CI green |
-| 1. Identity & isolation (JWT, roles, RLS, step-up) | **Done**, CI green |
-| 2. Payments core (idempotency, state machine, ledger) | **Done**, CI green |
-| 2b. Provider switched Mollie → Stripe (ADR 0009) | **Done**, pushed; CI was 4/5 green with the stack job still running at handoff |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation) | **Next** |
-| 4. Dashboards (three max-polish screens + login) | Not started — design work happens here, see below |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started |
-| 6. Load tests (k6; cloud repeat inside credit window) | Not started |
-| 7. Data (BigQuery, dbt, dashboard) | Not started |
-| 8. Support agent · 9. Text2SQL · 10. Publication | Not started |
+| Phase                                                              | Status                                                                         |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                             |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                             |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                             |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, pushed; CI was 4/5 green with the stack job still running at handoff |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Next**                                                                       |
+| 4. Dashboards (three max-polish screens + login)                   | Not started — design work happens here, see below                              |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started                                                                    |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                    |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                    |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                    |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
