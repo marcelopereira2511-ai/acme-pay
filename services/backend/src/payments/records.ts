@@ -12,12 +12,14 @@ export interface PaymentRow {
   status: PaymentStatus;
   checkout_url: string | null;
   version: number;
+  /** How many provider attempts ended in a failure the provider will replay. */
+  provider_attempt: number;
   created_at: Date;
   updated_at: Date;
 }
 
 export const PAYMENT_COLUMNS = `id, merchant_id, provider_payment_id, amount_minor, currency,
-  description, status, checkout_url, version, created_at, updated_at`;
+  description, status, checkout_url, version, provider_attempt, created_at, updated_at`;
 
 /** The payment as the API returns it. The merchant id is implied by the caller and left out. */
 export interface PaymentResponse {

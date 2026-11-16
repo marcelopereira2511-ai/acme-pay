@@ -89,7 +89,7 @@ describe("a complete test payment", () => {
 
     expect(created.statusCode).toBe(201);
     expect(payment).toMatchObject({ status: "open", amount_minor: 1050, currency: "EUR" });
-    expect(payment.provider_payment_id).toMatch(/^tr_/);
+    expect(payment.provider_payment_id).toMatch(/^cs_test_/);
     expect(payment.checkout_url).toContain(payment.provider_payment_id);
     expect(refreshed.json().data.status).toBe("paid");
     expect(full.events.map((event: { to_status: string }) => event.to_status)).toEqual([
@@ -252,7 +252,7 @@ describe("when the provider is down", () => {
   test("the payment stays created, and a retry with the same key finishes it once", async () => {
     const key = randomUUID();
     const before = await env.simulator.paymentCount();
-    await env.simulator.failNextRequests(3);
+    await env.simulator.failNextRequests(1);
 
     const failed = await createPayment(developer, validBody, key);
     const stuck = await env.admin.query(
@@ -278,7 +278,7 @@ describe("when the provider is down", () => {
   test("a refresh reports the outage and changes nothing", async () => {
     const payment = (await createPayment(developer)).json().data;
     await env.simulator.setStatus(payment.provider_payment_id, "paid");
-    await env.simulator.failNextRequests(3);
+    await env.simulator.failNextRequests(1);
 
     const response = await refresh(developer, payment.id);
 
@@ -290,6 +290,7 @@ describe("when the provider is down", () => {
 describe("request validation", () => {
   test.each([
     ["a zero amount", { ...validBody, amount_minor: 0 }],
+    ["an amount under the provider's minimum", { ...validBody, amount_minor: 49 }],
     ["a negative amount", { ...validBody, amount_minor: -100 }],
     ["a fractional amount", { ...validBody, amount_minor: 10.5 }],
     ["an amount as a string", { ...validBody, amount_minor: "1050" }],

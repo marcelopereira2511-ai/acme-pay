@@ -1,18 +1,20 @@
-/** Statuses the payment provider reports. The names are Mollie's. */
-export const PROVIDER_STATUSES = [
-  "open",
-  "pending",
-  "authorized",
-  "paid",
-  "failed",
-  "canceled",
-  "expired",
-] as const;
+/**
+ * Statuses the payment provider can report for a payment.
+ * - open: the customer has not paid yet.
+ * - pending: the customer finished, the money has not arrived (a method that settles later).
+ * - paid: the money is there.
+ * - expired: the payment page was closed or timed out without a payment.
+ */
+export const PROVIDER_STATUSES = ["open", "pending", "paid", "expired"] as const;
 
 export type ProviderStatus = (typeof PROVIDER_STATUSES)[number];
 
-/** 'created' is ours alone: the payment exists here and the provider has not confirmed it yet. */
-export type PaymentStatus = "created" | ProviderStatus;
+/**
+ * Two statuses are ours alone.
+ * - created: the payment exists here and the provider has not confirmed it yet.
+ * - failed: the provider refused to create it, or a pending payment did not settle.
+ */
+export type PaymentStatus = "created" | "failed" | ProviderStatus;
 
 /**
  * The same edges as the payment_status_transitions table. The database is the
@@ -22,12 +24,10 @@ export type PaymentStatus = "created" | ProviderStatus;
  */
 export const TRANSITIONS: Readonly<Record<PaymentStatus, readonly PaymentStatus[]>> = {
   created: ["open", "failed"],
-  open: ["pending", "authorized", "paid", "failed", "canceled", "expired"],
-  pending: ["authorized", "paid", "failed", "canceled", "expired"],
-  authorized: ["paid", "failed", "canceled", "expired"],
+  open: ["pending", "paid", "expired"],
+  pending: ["paid", "failed"],
   paid: [],
   failed: [],
-  canceled: [],
   expired: [],
 };
 

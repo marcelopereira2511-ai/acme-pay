@@ -93,7 +93,7 @@ describe("a slow request that lost its idempotency key to a retry", () => {
     const stored = await asMerchant((client) =>
       finishCreate(client, merchant.id, key, retry.lockToken, retry.payment.id, {
         kind: "accepted",
-        payment: accepted("tr_fencedretry"),
+        payment: accepted("cs_test_fencedretry"),
       }),
     );
     const payment = await env.admin.query("SELECT status FROM payments WHERE id = $1", [
@@ -112,6 +112,7 @@ describe("a slow request that lost its idempotency key to a retry", () => {
     const late = asMerchant((client) =>
       finishCreate(client, merchant.id, key, slow.lockToken, slow.paymentId, {
         kind: "unavailable",
+        needsNewIdempotencyKey: false,
       }),
     );
     await expect(late).rejects.toMatchObject({ statusCode: 409 });
@@ -137,7 +138,7 @@ describe("a slow request that lost its idempotency key to a retry", () => {
     const stored = await asMerchant((client) =>
       finishCreate(client, merchant.id, key, begun.lockToken, begun.payment.id, {
         kind: "accepted",
-        payment: accepted("tr_toolate"),
+        payment: accepted("cs_test_toolate"),
       }),
     );
 
@@ -193,7 +194,7 @@ describe("guarantees that hold even against direct SQL as the application role",
 
     const attempt = asMerchant((client) =>
       client.query(
-        "UPDATE payments SET provider_payment_id = 'tr_someoneelses', version = version + 1 WHERE id = $1",
+        "UPDATE payments SET provider_payment_id = 'cs_test_someoneelses', version = version + 1 WHERE id = $1",
         [payment.id],
       ),
     );

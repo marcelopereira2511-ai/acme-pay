@@ -105,16 +105,18 @@ services:
       # With the placeholders the API starts and answers 401 to every token.
       AUTH_ISSUER: ${AUTH_ISSUER:-https://auth.invalid/auth/v1}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-https://auth.invalid/auth/v1/.well-known/jwks.json}
-      # By default payments go to the simulator below. To use Mollie's test
-      # mode, set a test_ key and https://api.mollie.com/v2 in .env.
-      MOLLIE_API_KEY: ${MOLLIE_API_KEY:-test_local_simulator}
-      MOLLIE_API_BASE_URL: ${MOLLIE_API_BASE_URL:-http://provider-simulator:8080/v2}
+      # By default payments go to the simulator below. To use Stripe's test
+      # mode, set in .env an sk_test_ key and
+      # STRIPE_API_BASE_URL=https://api.stripe.com
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_local}
+      STRIPE_API_BASE_URL: ${STRIPE_API_BASE_URL:-http://provider-simulator:8080}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3000}
     ports:
       - "127.0.0.1:8080:8080"
 
-  # Stands in for the Mollie API: answers in Mollie's shape, keeps payments in
-  # memory, and has /simulate routes that play the customer and an outage.
+  # Stands in for Stripe's Checkout Sessions API: answers in Stripe's shape,
+  # keeps sessions in memory, and has /simulate routes that play the customer
+  # and an outage.
   provider-simulator:
     image: acme-pay/backend:local
     build:

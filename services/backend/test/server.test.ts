@@ -23,7 +23,6 @@ const apiDependenciesWithoutDatabase: ApiDependencies = {
     getPayment: () => Promise.reject(new Error("not used in these tests")),
   },
   publicWebUrl: "https://dashboard.example.com",
-  webhookUrl: undefined,
 };
 
 let app: FastifyInstance | undefined;

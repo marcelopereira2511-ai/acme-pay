@@ -6,8 +6,8 @@ import { CURRENT_TERMS_VERSION } from "../../src/api/legal.ts";
 import { buildApiServer } from "../../src/api/server.ts";
 import type { Role } from "../../src/auth/roles.ts";
 import { createPool } from "../../src/db/pool.ts";
-import { createMollieProvider } from "../../src/payments/mollie.ts";
 import type { ProviderStatus } from "../../src/payments/state.ts";
+import { createStripeProvider } from "../../src/payments/stripe.ts";
 import { loadConfig } from "../../src/shared/config.ts";
 import { buildSimulatorServer } from "../../src/simulator/server.ts";
 import { bearer, issueToken, type TokenOptions, testVerifier } from "../helpers/tokens.ts";
@@ -68,13 +68,14 @@ export async function createTestEnvironment(
     onIdleError: () => {},
   });
 
-  // The real Mollie client, talking over HTTP to the simulator on a free port.
+  // The real Stripe client, built on Stripe's SDK, talking over HTTP to the
+  // simulator on a free port.
   const simulatorApp = buildSimulatorServer(loadConfig({ NODE_ENV: "test" }));
   const simulatorUrl = await simulatorApp.listen({ host: "127.0.0.1", port: 0 });
   const simulate = async (path: string, body?: unknown): Promise<Response> =>
     fetch(`${simulatorUrl}${path}`, {
       method: body === undefined ? "GET" : "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: "Bearer sk_test_ci" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   const simulator: TestSimulator = {
@@ -94,14 +95,14 @@ export async function createTestEnvironment(
   };
 
   const app = buildApiServer(loadConfig({ NODE_ENV: "test" }), {
-    provider: createMollieProvider({
-      apiKey: "test_integration",
-      baseUrl: `${simulatorUrl}/v2`,
+    provider: createStripeProvider({
+      secretKey: "sk_test_ci",
+      baseUrl: simulatorUrl,
       timeoutMs: 5000,
-      sleep: async () => {},
+      // No retries inside the SDK: the tests decide exactly how many calls fail.
+      maxRetries: 0,
     }),
     publicWebUrl: "https://dashboard.example.com",
-    webhookUrl: undefined,
     pool: appPool,
     verifyToken: testVerifier,
     now: options.now ?? (() => new Date()),

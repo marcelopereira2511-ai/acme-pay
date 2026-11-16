@@ -17,16 +17,16 @@ export interface CreateProviderPayment {
   readonly amountMinor: number;
   readonly currency: Currency;
   readonly description: string;
+  /** Where the customer lands after the provider's payment page. */
   readonly redirectUrl: string;
-  readonly webhookUrl: string | undefined;
   /** Our payment id, stored with the provider so the two records can be matched. */
   readonly paymentId: string;
 }
 
 /**
- * The only door to the payment provider. The real implementation talks to
- * Mollie; tests and local development point the same implementation at the
- * simulator.
+ * The only door to the payment provider. The implementation talks to Stripe;
+ * tests and local development point the same implementation at the simulator.
+ * Nothing outside this interface knows which provider is behind it.
  */
 export interface PaymentProvider {
   createPayment(input: CreateProviderPayment): Promise<ProviderPayment>;
@@ -36,12 +36,15 @@ export interface PaymentProvider {
 /** The provider could not be reached or failed on its side. Trying again later may work. */
 export class ProviderUnavailableError extends Error {
   override readonly name = "ProviderUnavailableError";
-  /** Whether repeating the same call straight away has a chance of working. */
-  readonly retryable: boolean;
+  /**
+   * True when the provider answered with a failure it will replay for the
+   * same idempotency key. The next attempt must then use a new key.
+   */
+  readonly needsNewIdempotencyKey: boolean;
 
-  constructor(message: string, retryable: boolean) {
+  constructor(message: string, needsNewIdempotencyKey: boolean) {
     super(message);
-    this.retryable = retryable;
+    this.needsNewIdempotencyKey = needsNewIdempotencyKey;
   }
 }
 

@@ -8,18 +8,18 @@ A payments dashboard that runs in test mode only: a modular monolith on Google C
 
 Phase 2 of 11 (payments core). Payments can be created and paid in test mode; webhooks and refunds are next.
 
-| Exists today                                                                                 | Not built yet                                            |
-| -------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Test-mode payments through Mollie's API shape, with a local simulator standing in for Mollie | Webhook inbox, outbox, refunds, reconciliation (phase 3) |
-| Idempotency keys: a repeated request returns the same response, never a second payment       | Dashboards and a sign-in screen (phase 4)                |
-| A payment state machine and a double-entry ledger, both enforced by the database             | Rate limits, data-subject rights, legal texts (phase 5)  |
-| Token verification, five roles from the database, step-up for sensitive actions              | Load tests, warehouse, agents (phases 6 to 9)            |
-| Row-level security on every table; the services connect as a role that cannot bypass it      |                                                          |
-| Docker Compose stack, CI, Terraform written but never applied                                |                                                          |
+| Exists today                                                                              | Not built yet                                            |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Test-mode payments through Stripe Checkout, with a local simulator standing in for Stripe | Webhook inbox, outbox, refunds, reconciliation (phase 3) |
+| Idempotency keys: a repeated request returns the same response, never a second payment    | Dashboards and a sign-in screen (phase 4)                |
+| A payment state machine and a double-entry ledger, both enforced by the database          | Rate limits, data-subject rights, legal texts (phase 5)  |
+| Token verification, five roles from the database, step-up for sensitive actions           | Load tests, warehouse, agents (phases 6 to 9)            |
+| Row-level security on every table; the services connect as a role that cannot bypass it   |                                                          |
+| Docker Compose stack, CI, Terraform written but never applied                             |                                                          |
 
 ### What the tests prove
 
-Integration tests run against a real Postgres started in a container, with the real migrations and the real application role. The real Mollie client talks over HTTP to the simulator.
+Integration tests run against a real Postgres started in a container, with the real migrations and the real application role. The real Stripe client, built on Stripe's SDK, talks over HTTP to the simulator.
 
 | Claim                                                          | How it is tested                                                                                                                     |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -35,7 +35,7 @@ Integration tests run against a real Postgres started in a container, with the r
 | The connection pool does not carry a merchant between requests | With a pool of one connection, no scope is left after a request, including a failed one                                              |
 | Sensitive actions need a recent second factor                  | A single-factor session and a stale two-factor session are both refused                                                              |
 
-187 tests: 97 unit, 90 integration.
+178 tests: 87 unit, 91 integration.
 
 Two of these were checked by breaking the code on purpose: replacing the transaction-local setting with a plain `SET` makes three isolation tests fail, and removing the version check makes the concurrent-refresh test fail.
 
@@ -43,11 +43,13 @@ Two of these were checked by breaking the code on purpose: replacing the transac
 
 - Verified on the author's machine: lint, type check, unit and integration tests, builds, `docker compose up --build --wait` with both migrations applied (Docker 29.9.3 on Windows with WSL 2), and `terraform plan` with placeholder values (63 resources to add, Terraform 1.17.1).
 - Verified on GitHub Actions through phase 1: all five CI jobs, including the integration tests, the stack smoke test and the image scan.
-- Not yet verified against Mollie: every payment test runs against the simulator, which was written from Mollie's published reference. No Mollie account exists yet, so the request and response shapes, the idempotency header and the test-mode key format are unconfirmed against the real API.
-- Not yet verified against Supabase: tokens in tests are signed with a key pair generated for the run, shaped after Supabase's published claims reference.
+- Not yet verified against Stripe: every payment test runs against the simulator, which was written from Stripe's published API reference. The real client code is Stripe's own SDK, but no test key has been added yet, so no request has reached Stripe.
+- Partly verified against Supabase: the project's published signing key is ES256, an asymmetric algorithm the verifier accepts. No real sign-in has been tested: tokens in tests are signed with a key pair generated for the run, shaped after Supabase's published claims reference.
 - Found in review and fixed, each now guarded by a test: two owners demoting each other at the same time (phase 1); a wrong API key being recorded as the provider refusing the payment; a slow request overwriting the answer of the retry that replaced it; a malformed list cursor causing a server error; a checkout link with a `javascript:` address being accepted (phase 2).
 
 Known gap: if the provider accepts a payment and the database write that records it fails twice, the payment stays `created` while the provider holds an open payment. Reconciliation in phase 3 closes it.
+
+The provider was Mollie until phase 2 was finished and was then replaced by Stripe, because Mollie issues no test key without business details. [ADR 0009](docs/adr/0009-stripe-instead-of-mollie.md) records what the change cost.
 
 No performance number has been measured. When one is, it will be listed here with how to reproduce it.
 
@@ -66,7 +68,7 @@ docker compose up --build --wait
 | webhooks           | http://127.0.0.1:8081/healthz | Receives provider notifications                     |
 | worker             | http://127.0.0.1:8082/healthz | Outbox, inbox, reconciliation                       |
 | agents             | http://127.0.0.1:8090/healthz | Support agent, Text2SQL agent, evaluations (Python) |
-| provider-simulator | http://127.0.0.1:8083/healthz | Stands in for the Mollie API                        |
+| provider-simulator | http://127.0.0.1:8083/healthz | Stands in for Stripe's Checkout API                 |
 
 ## Develop
 

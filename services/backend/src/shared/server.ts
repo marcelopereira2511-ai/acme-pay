@@ -5,7 +5,7 @@ import { errorBody, HttpError } from "./errors.ts";
 
 export const BODY_LIMIT_BYTES = 64 * 1024;
 
-// Not "tr_": that prefix belongs to Mollie payment ids.
+// A prefix no payment provider uses for its own ids.
 const TRACE_ID_PREFIX = "req_";
 
 const HTTP_BAD_REQUEST = 400;

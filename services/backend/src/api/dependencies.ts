@@ -1,8 +1,8 @@
 import type pg from "pg";
 import { createTokenVerifier, remoteKeys, type TokenVerifier } from "../auth/identity.ts";
 import { createPool } from "../db/pool.ts";
-import { createMollieProvider } from "../payments/mollie.ts";
 import type { PaymentProvider } from "../payments/provider.ts";
+import { createStripeProvider } from "../payments/stripe.ts";
 import type { ApiConfig } from "./config.ts";
 
 /** Everything the API talks to. Tests pass their own; production builds it from config. */
@@ -14,8 +14,6 @@ export interface ApiDependencies {
   readonly provider: PaymentProvider;
   /** Where the customer returns after paying. */
   readonly publicWebUrl: string;
-  /** Where the provider sends status notifications. Unset until the webhooks service is reachable. */
-  readonly webhookUrl: string | undefined;
 }
 
 export function createApiDependencies(
@@ -36,12 +34,12 @@ export function createApiDependencies(
     }),
     now: () => new Date(),
     stepUpMaxAgeSeconds: config.STEP_UP_MAX_AGE_SECONDS,
-    provider: createMollieProvider({
-      apiKey: config.MOLLIE_API_KEY,
-      baseUrl: config.MOLLIE_API_BASE_URL,
+    provider: createStripeProvider({
+      secretKey: config.STRIPE_SECRET_KEY,
+      baseUrl: config.STRIPE_API_BASE_URL,
       timeoutMs: config.PROVIDER_TIMEOUT_MS,
+      maxRetries: config.PROVIDER_MAX_RETRIES,
     }),
     publicWebUrl: config.PUBLIC_WEB_URL.replace(/\/+$/, ""),
-    webhookUrl: config.PROVIDER_WEBHOOK_URL,
   };
 }

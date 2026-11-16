@@ -7,7 +7,7 @@ import {
   type StoredResponse,
 } from "../../payments/create.ts";
 import { ledgerEntriesOf } from "../../payments/ledger.ts";
-import { CURRENCIES, MAX_AMOUNT_MINOR } from "../../payments/money.ts";
+import { CURRENCIES, MAX_AMOUNT_MINOR, MIN_AMOUNT_MINOR } from "../../payments/money.ts";
 import {
   type ProviderPayment,
   ProviderRejectedError,
@@ -34,7 +34,7 @@ const IDEMPOTENCY_HEADER = "idempotency-key";
 
 // Strict: `merchant_id`, `status` or any other extra field is an error.
 const createSchema = z.strictObject({
-  amount_minor: z.number().int().min(1).max(MAX_AMOUNT_MINOR),
+  amount_minor: z.number().int().min(MIN_AMOUNT_MINOR).max(MAX_AMOUNT_MINOR),
   currency: z.enum(CURRENCIES),
   description: z.string().trim().min(1).max(MAX_KEY_LENGTH),
 });
@@ -110,20 +110,24 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
     let outcome: ProviderOutcome;
     try {
       const accepted = await deps.provider.createPayment({
-        idempotencyKey: payment.id,
+        // The same key on every retry, so the provider creates the payment at
+        // most once. It only changes after a failure the provider would replay.
+        idempotencyKey: `${payment.id}:${payment.provider_attempt}`,
         paymentId: payment.id,
         amountMinor: payment.amount_minor,
         currency: payment.currency,
         description: payment.description,
         redirectUrl: `${deps.publicWebUrl}/payments/${payment.id}`,
-        webhookUrl: deps.webhookUrl,
       });
       outcome = { kind: "accepted", payment: accepted };
     } catch (error) {
       if (error instanceof ProviderRejectedError) {
         outcome = { kind: "rejected" };
       } else if (error instanceof ProviderUnavailableError) {
-        outcome = { kind: "unavailable" };
+        outcome = {
+          kind: "unavailable",
+          needsNewIdempotencyKey: error.needsNewIdempotencyKey,
+        };
       } else {
         throw error;
       }

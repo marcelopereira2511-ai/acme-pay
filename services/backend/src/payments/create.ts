@@ -47,7 +47,7 @@ export type BeginResult =
 export type ProviderOutcome =
   | { readonly kind: "accepted"; readonly payment: ProviderPayment }
   | { readonly kind: "rejected" }
-  | { readonly kind: "unavailable" };
+  | { readonly kind: "unavailable"; readonly needsNewIdempotencyKey: boolean };
 
 interface KeyRow {
   request_hash: string;
@@ -229,6 +229,15 @@ export async function finishCreate(
   await assertLockHeld(client, merchantId, key, lockToken);
 
   if (outcome.kind === "unavailable") {
+    if (outcome.needsNewIdempotencyKey) {
+      // The provider will replay this failure for the key that was used, so
+      // the retry must present a different one.
+      await client.query(
+        `UPDATE payments SET provider_attempt = provider_attempt + 1, version = version + 1
+         WHERE id = $1 AND status = 'created'`,
+        [paymentId],
+      );
+    }
     await client.query(
       `UPDATE idempotency_keys SET locked_at = NULL, lock_token = NULL
        WHERE merchant_id = $1 AND key = $2`,

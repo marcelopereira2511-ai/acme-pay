@@ -8,6 +8,11 @@ const MAX_STEP_UP_MAX_AGE_SECONDS = 3600;
 const DEFAULT_PROVIDER_TIMEOUT_MS = 10_000;
 const MAX_PROVIDER_TIMEOUT_MS = 30_000;
 const MIN_PROVIDER_TIMEOUT_MS = 100;
+const DEFAULT_PROVIDER_RETRIES = 2;
+const MAX_PROVIDER_RETRIES = 2;
+// Hosts a plain-http provider address may point at: the machine itself, or
+// the simulator's name on the Compose network.
+const LOCAL_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]", "provider-simulator"];
 
 const apiEnvSchema = baseEnvSchema.extend({
   /** Connection string of the application role. Never the role that runs migrations. */
@@ -27,22 +32,44 @@ const apiEnvSchema = baseEnvSchema.extend({
     .max(MAX_STEP_UP_MAX_AGE_SECONDS)
     .default(DEFAULT_STEP_UP_MAX_AGE_SECONDS),
   /**
-   * Mollie API key. Only test-mode keys are accepted: this system must never
-   * be able to move real money, whatever is put in its environment.
+   * Stripe secret key. Only test-mode keys are accepted: this system must
+   * never be able to move real money, whatever is put in its environment.
    */
-  MOLLIE_API_KEY: z.string().regex(/^test_[A-Za-z0-9_]+$/),
-  /** The provider's API, or the simulator's address in local development. */
-  MOLLIE_API_BASE_URL: z.url().default("https://api.mollie.com/v2"),
+  STRIPE_SECRET_KEY: z.string().regex(/^(sk|rk)_test_[A-Za-z0-9]+$/),
+  /**
+   * Unset for Stripe itself. The simulator's address in local development.
+   * The secret key is sent to this address, so anything beyond https without
+   * a path, or plain http to a local host, is refused.
+   */
+  STRIPE_API_BASE_URL: z
+    .url()
+    .optional()
+    .refine((value) => {
+      if (value === undefined) {
+        return true;
+      }
+      const url = new URL(value);
+      const isLocalHost = LOCAL_HOSTNAMES.includes(url.hostname);
+      const isAllowedScheme =
+        url.protocol === "https:" || (url.protocol === "http:" && isLocalHost);
+      return isAllowedScheme && url.pathname === "/" && url.search === "";
+    }),
   PROVIDER_TIMEOUT_MS: z.coerce
     .number()
     .int()
     .min(MIN_PROVIDER_TIMEOUT_MS)
     .max(MAX_PROVIDER_TIMEOUT_MS)
     .default(DEFAULT_PROVIDER_TIMEOUT_MS),
+  // Bounded so that the slowest call (attempts x timeout) stays under the
+  // idempotency lock in payments/create.ts.
+  PROVIDER_MAX_RETRIES: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(MAX_PROVIDER_RETRIES)
+    .default(DEFAULT_PROVIDER_RETRIES),
   /** Public address of the dashboards; the customer returns there after paying. */
   PUBLIC_WEB_URL: z.url(),
-  /** Public address the provider notifies. Optional until phase 3. */
-  PROVIDER_WEBHOOK_URL: z.url().optional(),
 });
 
 export type ApiConfig = Readonly<z.infer<typeof apiEnvSchema>>;

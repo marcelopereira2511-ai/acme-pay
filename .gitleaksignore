@@ -1,0 +1,3 @@
+# A UUID used as an idempotency key in a test of the removed Mollie client.
+# Not a credential. The file no longer exists.
+3360f0141c94ea897e49b9d708c8016cba154e4e:services/backend/test/mollie.test.ts:generic-api-key:16

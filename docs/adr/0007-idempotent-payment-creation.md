@@ -37,4 +37,4 @@ If the second transaction fails after the provider accepted the payment, it is r
 
 Idempotency keys are kept indefinitely for now. A retention period arrives with the data lifecycle work in phase 5.
 
-The provider's idempotency behaviour is tested against the simulator. It has not been verified against Mollie's API, because no Mollie account exists yet.
+The provider's idempotency behaviour is tested against the simulator. This record was written when the provider was Mollie; [ADR 0009](0009-stripe-instead-of-mollie.md) replaces it with Stripe and refines the provider key: it is the payment id plus an attempt counter, because Stripe replays a stored server error for the same key.

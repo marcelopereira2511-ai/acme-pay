@@ -14,7 +14,7 @@ locals {
       args       = ["node", "dist/api/main.js"]
       port       = 8080
       public     = true
-      secret_env = merge(local.backend_secret_env, { MOLLIE_API_KEY = "mollie-api-key" })
+      secret_env = merge(local.backend_secret_env, { STRIPE_SECRET_KEY = "stripe-secret-key" })
     }
     webhooks = {
       image      = local.backend_image
@@ -28,7 +28,7 @@ locals {
       args       = ["node", "dist/worker/main.js"]
       port       = 8080
       public     = false
-      secret_env = merge(local.backend_secret_env, { MOLLIE_API_KEY = "mollie-api-key" })
+      secret_env = merge(local.backend_secret_env, { STRIPE_SECRET_KEY = "stripe-secret-key" })
     }
     web = {
       image      = "${local.registry}/web:${var.image_tag}"
