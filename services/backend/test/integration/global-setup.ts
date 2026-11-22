@@ -2,7 +2,9 @@ import { randomBytes } from "node:crypto";
 import { PostgreSqlContainer } from "@testcontainers/postgresql";
 import pg from "pg";
 import type { TestProject } from "vitest/node";
-import { runMigrations, setAppRolePassword } from "../../src/db/migrations.ts";
+import { runMigrations, type ServiceRole, setRolePassword } from "../../src/db/migrations.ts";
+
+const TEMPLATE_DATABASE = "acme_template";
 
 declare module "vitest" {
   export interface ProvidedContext {
@@ -10,12 +12,21 @@ declare module "vitest" {
     adminDatabaseUrl: string;
     /** Connection string of the application role, the one the API uses. */
     appDatabaseUrl: string;
+    /** Connection string of the webhook role, the one the receiver uses. */
+    webhookDatabaseUrl: string;
+    /** Connection string of the system role, the one the worker uses. */
+    systemDatabaseUrl: string;
+    /**
+     * Name of a migrated database nobody connects to. A test file that needs
+     * the whole database to itself copies it (see fixtures.ts).
+     */
+    templateDatabase: string;
   }
 }
 
 /**
  * Starts one Postgres for the whole run, applies the real migrations and lets
- * the application role log in with a password generated for this run.
+ * the three service roles log in with passwords generated for this run.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
   const container = await new PostgreSqlContainer("postgres:17-alpine").start();
@@ -23,21 +34,38 @@ export default async function setup(project: TestProject): Promise<() => Promise
 
   await runMigrations(adminDatabaseUrl, () => {});
 
-  const appPassword = randomBytes(24).toString("hex");
+  const passwords: Record<ServiceRole, string> = {
+    acme_app: randomBytes(24).toString("hex"),
+    acme_webhook: randomBytes(24).toString("hex"),
+    acme_system: randomBytes(24).toString("hex"),
+  };
   const admin = new pg.Client({ connectionString: adminDatabaseUrl });
   await admin.connect();
   try {
-    await setAppRolePassword(admin, appPassword);
+    for (const role of Object.keys(passwords) as ServiceRole[]) {
+      await setRolePassword(admin, role, passwords[role]);
+    }
+    await admin.query(`CREATE DATABASE ${TEMPLATE_DATABASE}`);
   } finally {
     await admin.end();
   }
 
-  const appDatabaseUrl = new URL(adminDatabaseUrl);
-  appDatabaseUrl.username = "acme_app";
-  appDatabaseUrl.password = appPassword;
+  const templateUrl = new URL(adminDatabaseUrl);
+  templateUrl.pathname = `/${TEMPLATE_DATABASE}`;
+  await runMigrations(templateUrl.toString(), () => {});
+
+  const urlFor = (role: ServiceRole): string => {
+    const url = new URL(adminDatabaseUrl);
+    url.username = role;
+    url.password = passwords[role];
+    return url.toString();
+  };
 
   project.provide("adminDatabaseUrl", adminDatabaseUrl);
-  project.provide("appDatabaseUrl", appDatabaseUrl.toString());
+  project.provide("appDatabaseUrl", urlFor("acme_app"));
+  project.provide("webhookDatabaseUrl", urlFor("acme_webhook"));
+  project.provide("systemDatabaseUrl", urlFor("acme_system"));
+  project.provide("templateDatabase", TEMPLATE_DATABASE);
 
   return async () => {
     await container.stop();

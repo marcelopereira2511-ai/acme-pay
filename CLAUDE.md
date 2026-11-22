@@ -24,29 +24,29 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Where the project stands (2026-11-16)
 
-| Phase                                                              | Status                                                                         |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                             |
-| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                             |
-| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                             |
-| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, pushed; CI was 4/5 green with the stack job still running at handoff |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Next**                                                                       |
-| 4. Dashboards (three max-polish screens + login)                   | Not started — design work happens here, see below                              |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started                                                                    |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                    |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                    |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                    |
+| Phase                                                              | Status                                                                    |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                        |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                        |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                        |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                        |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm |
+| 4. Dashboards (three max-polish screens + login)                   | **Next** — design work happens here, see below                            |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started                                                               |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                               |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                               |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                               |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-181 tests pass locally (90 unit, 91 integration against real Postgres in
+320 tests pass locally (136 unit, 184 integration against real Postgres in
 Testcontainers). The README's "What the tests prove" table is the contract:
 keep it truthful, extend it each phase.
 
 ## How to run and verify
 
 ```bash
-docker compose up --build --wait     # full stack on 127.0.0.1 (8080-8083, 8090, 3000)
+docker compose up --build --wait     # full stack on 127.0.0.1 (8080-8083, 8090, 3000) + scheduler
 npm ci && npm run lint && npm run typecheck && npm test
 npm run test:integration -w @acme-pay/backend   # needs Docker running
 ```
@@ -60,24 +60,62 @@ validated and planned with placeholder values only — never applied (ADR 0004).
 
 `.env` (git-ignored) currently holds the real Supabase project values
 (AUTH_ISSUER / AUTH_JWKS_URL and the NEXT_PUBLIC_* pair; the project's signing
-key is ES256, confirmed compatible). `STRIPE_SECRET_KEY` is still empty: no
-Stripe account yet, so nothing has run against Stripe's real API — everything
-runs against the simulator (`services/backend/src/simulator`). Mollie was
+key is ES256, confirmed compatible). `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` are still empty: no Stripe account yet, so nothing has
+run against Stripe's real API and no webhook has come from it — everything
+runs against the simulator (`services/backend/src/simulator`), which also
+sends the signed webhooks. Mollie was
 abandoned because it issues no test key without business details (ADR 0009).
 
 ## Architecture in one paragraph
 
 npm workspaces monorepo. `services/backend` is one package with entrypoints
-`api`, `webhooks`, `worker` and `provider-simulator` (one Docker image, ADR
-0002), Fastify 5 + Zod 4 + pg, TypeScript run by Node 24 type-stripping (`.ts`
-imports). `services/web` Next.js 16 (placeholder page only). `services/agents`
-Python/FastAPI skeleton. Tenant isolation is Postgres RLS driven by
-transaction-local `set_config` (ADR 0005); the app role `acme_app` cannot
-bypass it, has no DELETE anywhere, and the ledger/state machine are enforced
-by triggers in the DB (ADR 0008). Payment creation is idempotent in two
-transactions with a lock token (ADR 0007); the Stripe idempotency key is
-`paymentId:attempt`, bumped only on a confirmed replayed 500. Migrations:
-plain SQL via node-pg-migrate, run by the compose `migrate` one-shot job.
+`api`, `webhooks`, `worker`, `provider-simulator` and a local-only `scheduler`
+(one Docker image, ADR 0002), Fastify 5 + Zod 4 + pg, TypeScript run by Node
+24 type-stripping (`.ts` imports). `services/web` Next.js 16 (placeholder page
+only). `services/agents` Python/FastAPI skeleton. Tenant isolation is Postgres
+RLS driven by transaction-local `set_config` (ADR 0005). Three service roles,
+none can bypass RLS nor DELETE (ADR 0010): `acme_app` (API); `acme_webhook`
+(the internet-facing receiver, inbox INSERT + duplicate counter only, nothing
+else); `acme_system` (worker: owns the two queues, reads payments/refunds
+across merchants, writes only inside the merchant selected for the
+transaction). The ledger, the payment and refund state machines and the refund cap
+are enforced by triggers in the DB (ADR 0008, 0011). Payment creation is
+idempotent in two transactions with a lock token (ADR 0007); the Stripe
+idempotency key is `paymentId:attempt`, bumped only on a confirmed replayed
+500. Migrations: plain SQL via node-pg-migrate, run by the compose `migrate`
+one-shot job.
+
+## Phase 3 as built (ADR 0010-0012)
+
+- **Inbox.** `POST /webhooks/stripe` verifies `Stripe-Signature` on the raw
+  bytes (Stripe SDK), refuses live mode, stores a _minimised_ payload once
+  (`webhook_inbox.provider_event_id` unique; duplicates bump
+  `duplicate_count`). No customer data is stored.
+- **Worker.** Three token-guarded routes, one bounded batch each:
+  `/tasks/inbox`, `/tasks/outbox`, `/tasks/reconcile`. Inbox handling is one
+  transaction per event (`FOR UPDATE SKIP LOCKED` + savepoint); it applies the
+  event's own snapshot, never calls the provider. `async_payment_failed`
+  applies `pending` then `failed`.
+- **Outbox.** Rows are written by DB triggers on `payment_events` and
+  `refunds`, never by application code. Published to the Pub/Sub _emulator_
+  only; cloud credentials are phase 6 (the worker refuses to start otherwise).
+- **Refunds.** `POST /v1/payments/:id/refunds` (owner/admin + step-up +
+  Idempotency-Key). Own table; the payment stays `paid`. One function
+  (`refunds/sync.ts`) is the only place a refund changes status.
+- **Reconciliation.** Stale open/pending payments are fetched; `created`
+  payments older than 40 min are failed; unfinished refunds are looked up by
+  `metadata.refund_id` and adopted or failed, never re-sent. The three time
+  windows are deliberately ordered: API retry 120 s < reconcile refunds 300 s;
+  checkout page 30 min < orphan 40 min. The reconcile-refund minimum is now
+  derived from the provider timeout (minSafeRefundReconcileSeconds) and the
+  worker refuses a config below it. Do not shorten one without the other.
+- **Tests.** Phase 3 integration files call `createEventsEnvironment()`, which
+  copies a migrated template database: the worker acts on every merchant, so
+  these files cannot share a database with the others. `test/integration/flows.ts`
+  holds the shared steps.
+- **Shell gotcha on this machine:** a bash heredoc that contains backticks
+  breaks the Bash tool here. Write scripts with the Write tool instead.
 
 ## Working agreement (what every phase has done)
 
@@ -85,27 +123,13 @@ plain SQL via node-pg-migrate, run by the compose `migrate` one-shot job.
 - An independent **security review subagent** runs on each phase's diff; real
   findings get a reproducing/guarding test before the fix. So far it caught:
   an owner-demotion race (phase 1), a wrong-API-key-as-refusal bug, a lock
-  takeover overwrite, and the idempotency bump rule (phase 2/2b).
+  takeover overwrite, and the idempotency bump rule (phase 2/2b). Phase 3's two
+  reviews (security + code) found no critical/high; all medium findings were
+  fixed with a guarding test before commit (see "Phase 3 review: resolved").
 - Mutation checks: break the code on purpose to prove a test can fail
   (documented in README).
 - Conventional commits, Co-Authored-By line per the session's reminder.
 - Biome formats everything; CI must be green before a phase is called done.
-
-## Phase 3 notes (next up)
-
-Inbox/outbox tables already exist in concept only — **not yet migrated**:
-`webhook_inbox` and `outbox_events` are still missing. Stripe specifics to
-build on: webhooks are **signed** (`Stripe-Signature`, verify with the webhook
-secret → env `STRIPE_WEBHOOK_SECRET`, already named in `.env`) and every event
-has a unique `evt_` id — the natural key for the inbox's unique constraint.
-The `checkout.session.async_payment_failed` event closes a documented gap: a
-`complete+unpaid` session maps to `pending` and polling alone can never move
-it to `failed` (see stripe.ts comment + ADR 0009). Reconciliation must also
-sweep `created` payments older than ~30 min (orphan sessions carry
-`metadata.payment_id` and a 30-minute `expires_at`). Webhooks service exists
-as a skeleton; the worker must be HTTP-triggered (scale-to-zero, ADR 0002).
-The simulator needs to learn to send webhooks (duplicated, delayed,
-out-of-order) to test the inbox.
 
 ## Phase 4 / design (owner asked: "is it too late for the design?" — No.)
 
@@ -124,6 +148,12 @@ are `cs_test_…` and event ids `evt_…`; the trace id prefix is `req_`.
 Style tokens (fonts Geist, 13px body, the exact palette) are in the plan and
 should become CSS custom properties. Rules: tables first, all states designed,
 Radix primitives, AA contrast measured, no gradients/emoji/glass.
+The Webhook inbox screen now has real data behind it: `webhook_inbox` rows
+carry `status` (received/processed/ignored/failed), `outcome`
+(applied/no_change/unhandled_type/no_matching_payment/…), `attempts`,
+`duplicate_count` and `last_error`, readable by the merchant's own role. No
+API route exposes them yet; that route is part of phase 4, and `last_error`
+must be mapped to a fixed message before it is shown to a merchant.
 **When building phase 4, invoke the `ui-ux-pro-max:ui-ux-pro-max` skill and
 the frontend skills (`frontend-design-direction`, `dataviz` for charts) before
 writing UI code.** Only 3 screens get max polish: Payment detail, Webhook
@@ -139,3 +169,31 @@ inbox, Agent evals; everything else is plain tables.
 - Proof-of-work login library: ALTCHA suggested, not decided (phase 5).
 - Support hand-off screen: in evals only vs sixth screen (phase 8).
 - Vertex AI model choice (phase 8/9).
+
+## Phase 3 review: resolved
+
+Both review subagents (security and code) ran on the phase 3 diff; neither found
+a critical or high issue. Every medium finding was fixed with a guarding test,
+and two mutation checks confirmed the new tests fail when the fix is reverted
+(outbox ordering, refund-window config). What changed from the first draft:
+
+1. Reconcile-refund window derived from the provider timeout
+   (`minSafeRefundReconcileSeconds`); the worker refuses a window too short to
+   cover the API's worst-case two-call refund, closing the race where
+   reconciliation could fail a refund succeeding at Stripe.
+2. Inbox runs `SET CONSTRAINTS ALL IMMEDIATE` inside its savepoint, so a
+   commit-time ledger violation is one counted attempt, not a whole-run abort.
+3. Outbox enforces per-aggregate order (skip while an earlier unpublished event
+   for the same aggregate exists), even after a failed publish.
+4. The internet-facing receiver now runs as its own minimal role `acme_webhook`
+   (inbox insert + duplicate counter only), split out of `acme_system`.
+5. `acme_app`'s `webhook_inbox` SELECT excludes `last_error` (raw exception text).
+6. `failOrphans` guards each row with try/catch and counts errors; Pub/Sub
+   publisher resets its cached topic on a 404; refund key race maps to 422;
+   inconsistent async-failure event is rejected before it writes; scheduler
+   cancels unused response bodies.
+
+Deliberately deferred (recorded in ADR 0010/0012, gated to phase 7): the outbox
+enqueue triggers run as the caller, so a compromised `acme_app` could forge an
+event about its own merchant. No consumer trusts the outbox yet; the triggers
+move to a definer role before the first one does.

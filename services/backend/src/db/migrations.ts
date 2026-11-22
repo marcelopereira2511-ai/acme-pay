@@ -4,7 +4,13 @@ import type pg from "pg";
 
 const MIGRATIONS_DIR = fileURLToPath(new URL("../../migrations", import.meta.url));
 const MIGRATIONS_TABLE = "schema_migrations";
-const APP_ROLE = "acme_app";
+
+/**
+ * The roles services connect as. None owns anything or can bypass row-level
+ * security. `acme_app` is the API; `acme_webhook` is the webhook receiver
+ * (inbox only); `acme_system` is the worker (ADR 0010).
+ */
+export type ServiceRole = "acme_app" | "acme_webhook" | "acme_system";
 
 /** Fixed id so the demo merchant is the same on every machine and after every reset. */
 export const DEMO_MERCHANT_ID = "00000000-0000-4000-8000-000000000001";
@@ -24,12 +30,17 @@ export async function runMigrations(databaseUrl: string, log: Log): Promise<void
 }
 
 /**
- * Lets the application role log in. Kept out of the migrations so that no
- * password is ever written to a file under version control.
+ * Lets a service role log in. Kept out of the migrations so that no password
+ * is ever written to a file under version control.
  */
-export async function setAppRolePassword(client: pg.Client, password: string): Promise<void> {
+export async function setRolePassword(
+  client: pg.Client,
+  role: ServiceRole,
+  password: string,
+): Promise<void> {
   // ALTER ROLE takes no bind parameters, so the value is quoted by the driver.
-  await client.query(`ALTER ROLE ${APP_ROLE} LOGIN PASSWORD ${client.escapeLiteral(password)}`);
+  // The role name is one of two literals, never input.
+  await client.query(`ALTER ROLE ${role} LOGIN PASSWORD ${client.escapeLiteral(password)}`);
 }
 
 export async function seedDemoMerchant(client: pg.Client): Promise<void> {

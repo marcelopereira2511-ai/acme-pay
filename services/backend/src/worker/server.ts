@@ -1,12 +1,76 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
+import type pg from "pg";
+import type { PaymentProvider } from "../payments/provider.ts";
 import type { Config } from "../shared/config.ts";
+import { unauthenticated } from "../shared/errors.ts";
 import { buildServer } from "../shared/server.ts";
+import { type InboxOptions, processInbox } from "./inbox.ts";
+import { type EventPublisher, type OutboxOptions, publishOutbox } from "./outbox.ts";
+import { type ReconcileOptions, reconcile } from "./reconcile.ts";
+
+const BEARER_PREFIX = "Bearer ";
+
+/** Everything the worker talks to. Tests pass their own. */
+export interface WorkerDependencies {
+  /** Connected as the system role. */
+  readonly pool: pg.Pool;
+  readonly provider: PaymentProvider;
+  readonly publisher: EventPublisher;
+  /** The secret a task request must present. */
+  readonly taskToken: string;
+  readonly inbox: InboxOptions;
+  readonly outbox: OutboxOptions;
+  readonly reconcile: ReconcileOptions;
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+/** Compares in constant time, so the answer's timing says nothing about the token. */
+function isTaskToken(header: string | undefined, expected: string): boolean {
+  if (header === undefined || !header.startsWith(BEARER_PREFIX)) {
+    return false;
+  }
+  return timingSafeEqual(digest(header.slice(BEARER_PREFIX.length)), digest(expected));
+}
 
 /**
- * Publishes the outbox, processes the inbox and reconciles. Work is triggered
- * over HTTP (Pub/Sub push, Cloud Scheduler) because Cloud Run scales to zero
- * and a polling loop would not run.
+ * Processes the inbox, publishes the outbox and reconciles. Work is triggered
+ * over HTTP (a scheduler calling these routes) because Cloud Run scales to
+ * zero and a polling loop would not run. Each route does one bounded batch
+ * and reports what it did; calling one twice, or twice at once, is safe.
  */
-export function buildWorkerServer(config: Config): FastifyInstance {
-  return buildServer("worker", config);
+export function buildWorkerServer(config: Config, deps: WorkerDependencies): FastifyInstance {
+  const app = buildServer("worker", config);
+
+  app.addHook("onClose", async () => {
+    await deps.pool.end();
+  });
+
+  app.register(
+    async (tasks) => {
+      tasks.addHook("onRequest", async (request) => {
+        if (!isTaskToken(request.headers.authorization, deps.taskToken)) {
+          throw unauthenticated();
+        }
+      });
+
+      tasks.post("/inbox", async () => ({ data: await processInbox(deps.pool, deps.inbox) }));
+
+      tasks.post("/outbox", async () => ({
+        data: await publishOutbox(deps.pool, deps.publisher, deps.outbox),
+      }));
+
+      tasks.post("/reconcile", async (request) => ({
+        data: await reconcile(deps.pool, deps.provider, deps.reconcile, (detail, message) =>
+          request.log.warn(detail, message),
+        ),
+      }));
+    },
+    { prefix: "/tasks" },
+  );
+
+  return app;
 }

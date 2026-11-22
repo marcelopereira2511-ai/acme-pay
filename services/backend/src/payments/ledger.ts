@@ -1,4 +1,5 @@
 import type pg from "pg";
+import type { RefundRow } from "../refunds/records.ts";
 import type { PaymentRow } from "./records.ts";
 
 type AccountType = "provider_receivable" | "merchant_balance";
@@ -56,6 +57,40 @@ export async function postPaymentCaptured(
     `INSERT INTO ledger_entries (transaction_id, merchant_id, account_id, direction, amount_minor)
      VALUES ($1, $2, $3, 'debit', $5), ($1, $2, $4, 'credit', $5)`,
     [transactionId, payment.merchant_id, receivable, balance, payment.amount_minor],
+  );
+}
+
+/**
+ * Books a refund that succeeded, undoing that part of the capture: we owe the
+ * merchant less (debit merchant_balance) and the provider owes us less (credit
+ * provider_receivable).
+ *
+ * Written in the caller's database transaction, together with the status
+ * change. The database refuses a second transaction for the same refund, one
+ * for a refund that did not succeed, and one for another amount.
+ */
+export async function postPaymentRefunded(
+  client: pg.PoolClient,
+  refund: Pick<RefundRow, "id" | "merchant_id" | "payment_id" | "amount_minor" | "currency">,
+): Promise<void> {
+  const receivable = await accountId(client, refund.merchant_id, "provider_receivable");
+  const balance = await accountId(client, refund.merchant_id, "merchant_balance");
+
+  const transaction = await client.query<{ id: string }>(
+    `INSERT INTO ledger_transactions (merchant_id, payment_id, refund_id, kind, currency)
+     VALUES ($1, $2, $3, 'payment_refunded', $4)
+     RETURNING id`,
+    [refund.merchant_id, refund.payment_id, refund.id, refund.currency],
+  );
+  const transactionId = transaction.rows[0]?.id;
+  if (transactionId === undefined) {
+    throw new Error("ledger transaction missing after insert");
+  }
+
+  await client.query(
+    `INSERT INTO ledger_entries (transaction_id, merchant_id, account_id, direction, amount_minor)
+     VALUES ($1, $2, $3, 'debit', $5), ($1, $2, $4, 'credit', $5)`,
+    [transactionId, refund.merchant_id, balance, receivable, refund.amount_minor],
   );
 }
 

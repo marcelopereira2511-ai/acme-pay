@@ -3,25 +3,57 @@ import type pg from "pg";
 import { afterEach, describe, expect, test } from "vitest";
 import type { ApiDependencies } from "../src/api/dependencies.ts";
 import { buildApiServer } from "../src/api/server.ts";
+import type { PaymentProvider } from "../src/payments/provider.ts";
 import { type Config, loadConfig } from "../src/shared/config.ts";
 import { BODY_LIMIT_BYTES, buildServer } from "../src/shared/server.ts";
-import { buildWebhooksServer } from "../src/webhooks/server.ts";
-import { buildWorkerServer } from "../src/worker/server.ts";
+import { buildWebhooksServer, type WebhooksDependencies } from "../src/webhooks/server.ts";
+import { buildWorkerServer, type WorkerDependencies } from "../src/worker/server.ts";
 import { testVerifier } from "./helpers/tokens.ts";
 
 const testConfig: Config = loadConfig({ NODE_ENV: "test" });
 const TRACE_ID_PATTERN = /^req_[0-9a-f-]{36}$/;
 
+const notUsed = (): Promise<never> => Promise.reject(new Error("not used in these tests"));
+
 // These tests never reach the database: the pool only has to be closable.
+const closablePool = { end: async () => {} } as unknown as pg.Pool;
+
+const provider: PaymentProvider = {
+  createPayment: notUsed,
+  getPayment: notUsed,
+  createRefund: notUsed,
+  getRefund: notUsed,
+  findRefund: notUsed,
+};
+
+const webhooksDependenciesWithoutDatabase: WebhooksDependencies = {
+  pool: closablePool,
+  webhookSecret: "whsec_unit_test_secret",
+  toleranceSeconds: 300,
+  now: () => new Date(),
+};
+
+const workerDependenciesWithoutDatabase: WorkerDependencies = {
+  pool: closablePool,
+  provider,
+  publisher: { publish: notUsed },
+  taskToken: "unit-test-task-token-0123456789",
+  inbox: { limit: 10, maxAttempts: 3, retryBaseSeconds: 1 },
+  outbox: { limit: 10, retryBaseSeconds: 1 },
+  reconcile: {
+    limit: 10,
+    paymentStaleSeconds: 60,
+    orphanAfterSeconds: 2400,
+    refundAfterSeconds: 300,
+  },
+};
+
 const apiDependenciesWithoutDatabase: ApiDependencies = {
-  pool: { end: async () => {} } as unknown as pg.Pool,
+  pool: closablePool,
   verifyToken: testVerifier,
   now: () => new Date(),
   stepUpMaxAgeSeconds: 300,
-  provider: {
-    createPayment: () => Promise.reject(new Error("not used in these tests")),
-    getPayment: () => Promise.reject(new Error("not used in these tests")),
-  },
+  provider,
   publicWebUrl: "https://dashboard.example.com",
 };
 
@@ -34,8 +66,11 @@ afterEach(async () => {
 
 describe.each([
   ["api", (config: Config) => buildApiServer(config, apiDependenciesWithoutDatabase)],
-  ["webhooks", buildWebhooksServer],
-  ["worker", buildWorkerServer],
+  [
+    "webhooks",
+    (config: Config) => buildWebhooksServer(config, webhooksDependenciesWithoutDatabase),
+  ],
+  ["worker", (config: Config) => buildWorkerServer(config, workerDependenciesWithoutDatabase)],
 ] as const)("%s service", (serviceName, build) => {
   test("answers the health check with its own name", async () => {
     app = build(testConfig);

@@ -1,0 +1,269 @@
+import type pg from "pg";
+import { z } from "zod";
+import { setMerchantScope, withTransaction } from "../db/tenant.ts";
+import {
+  readRefund,
+  readSession,
+  refundToProviderRefund,
+  sessionToPayment,
+} from "../payments/stripe-shapes.ts";
+import { applyProviderStatus } from "../payments/sync.ts";
+import { applyRefundStatus } from "../refunds/sync.ts";
+import { backoffSeconds } from "./backoff.ts";
+
+const MAX_ERROR_LENGTH = 500;
+
+const SESSION_EVENTS = [
+  "checkout.session.completed",
+  "checkout.session.async_payment_succeeded",
+  "checkout.session.async_payment_failed",
+  "checkout.session.expired",
+];
+const ASYNC_FAILED = "checkout.session.async_payment_failed";
+const REFUND_EVENTS = ["refund.created", "refund.updated", "refund.failed"];
+
+export interface InboxOptions {
+  /** Most events handled in one run. */
+  readonly limit: number;
+  /** After this many failed attempts an event is set aside as `failed`. */
+  readonly maxAttempts: number;
+  /** First retry delay; it doubles with every attempt. */
+  readonly retryBaseSeconds: number;
+}
+
+export interface InboxSummary {
+  /** Events acted on, whether or not they changed anything. */
+  processed: number;
+  /** Events there was nothing to do for. */
+  ignored: number;
+  /** Events that failed and will be tried again. */
+  retried: number;
+  /** Events that failed for the last time. */
+  failed: number;
+}
+
+interface InboxRow {
+  id: string;
+  event_type: string;
+  payload: { object?: unknown };
+  attempts: number;
+}
+
+/** What handling an event came to. */
+interface Handled {
+  readonly status: "processed" | "ignored";
+  /** A short, fixed reason shown in the inbox. */
+  readonly outcome: string;
+  readonly merchantId?: string;
+  readonly paymentId?: string;
+}
+
+/** The event cannot be handled yet, and may be later. */
+class NotYet extends Error {
+  override readonly name = "NotYet";
+}
+
+const uuid = z.uuid();
+
+function asUuid(value: unknown): string | undefined {
+  const parsed = uuid.safeParse(value);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/**
+ * A notification about a Checkout Session. The session it carries is a
+ * snapshot from the moment the event was made, and notifications arrive in
+ * any order. That is safe because a payment only moves forward: a snapshot
+ * that is older than what we already know is not a step forward and changes
+ * nothing.
+ */
+async function handleSession(client: pg.PoolClient, event: InboxRow): Promise<Handled> {
+  const session = readSession(event.payload.object);
+  if (session === undefined) {
+    return { status: "ignored", outcome: "unreadable_object" };
+  }
+  const found = await client.query<{ id: string; merchant_id: string }>(
+    "SELECT id, merchant_id FROM payments WHERE provider_payment_id = $1",
+    [session.id],
+  );
+  const payment = found.rows[0];
+  if (payment === undefined) {
+    // The session may be ours and not linked yet: the provider can notify
+    // before the API has stored the session id it was just given.
+    const ownId = asUuid(session.metadata?.payment_id);
+    const own =
+      ownId === undefined
+        ? undefined
+        : await client.query("SELECT 1 FROM payments WHERE id = $1 AND status = 'created'", [
+            ownId,
+          ]);
+    if (own !== undefined && own.rowCount === 1) {
+      throw new NotYet("the payment is not linked to its session yet");
+    }
+    return { status: "ignored", outcome: "no_matching_payment" };
+  }
+
+  // From here on every write is confined to this payment's merchant.
+  await setMerchantScope(client, payment.merchant_id);
+  const reported = sessionToPayment(session);
+  const ids = { merchantId: payment.merchant_id, paymentId: payment.id };
+
+  // An async failure's session must read as a settle-later payment (complete
+  // and unpaid). Anything else is a malformed event; reject it before writing.
+  if (event.event_type === ASYNC_FAILED && reported.status !== "pending") {
+    return { status: "ignored", outcome: "inconsistent_event", ...ids };
+  }
+
+  let changed = (await applyProviderStatus(client, payment.id, reported, "webhook")).changed;
+  if (event.event_type === ASYNC_FAILED) {
+    // The one thing only a notification can say: a payment that was waiting
+    // for its money will not get it. If this event overtook the one that
+    // said "pending", the line above has just applied that first.
+    const failed = await applyProviderStatus(
+      client,
+      payment.id,
+      { ...reported, status: "failed" },
+      "webhook",
+    );
+    changed = changed || failed.changed;
+  }
+  return { status: "processed", outcome: changed ? "applied" : "no_change", ...ids };
+}
+
+async function handleRefund(client: pg.PoolClient, event: InboxRow): Promise<Handled> {
+  const reported = readRefund(event.payload.object);
+  if (reported === undefined) {
+    return { status: "ignored", outcome: "unreadable_object" };
+  }
+  // By the provider's id, or by our own id that was sent along when the
+  // refund was asked for: the provider can notify before the API has stored
+  // the id it was just given.
+  const ownId = asUuid(reported.metadata?.refund_id) ?? null;
+  const found = await client.query<{ id: string; merchant_id: string; payment_id: string }>(
+    `SELECT id, merchant_id, payment_id FROM refunds
+     WHERE provider_refund_id = $1 OR (id = $2::uuid AND provider_refund_id IS NULL)
+     ORDER BY provider_refund_id IS NULL
+     LIMIT 1`,
+    [reported.id, ownId],
+  );
+  const refund = found.rows[0];
+  if (refund === undefined) {
+    return { status: "ignored", outcome: "no_matching_refund" };
+  }
+
+  await setMerchantScope(client, refund.merchant_id);
+  const synced = await applyRefundStatus(client, refund.id, refundToProviderRefund(reported));
+  return {
+    status: "processed",
+    outcome: synced.changed ? "applied" : "no_change",
+    merchantId: refund.merchant_id,
+    paymentId: refund.payment_id,
+  };
+}
+
+async function handle(client: pg.PoolClient, event: InboxRow): Promise<Handled> {
+  if (SESSION_EVENTS.includes(event.event_type)) {
+    return handleSession(client, event);
+  }
+  if (REFUND_EVENTS.includes(event.event_type)) {
+    return handleRefund(client, event);
+  }
+  return { status: "ignored", outcome: "unhandled_type" };
+}
+
+type Step = "empty" | keyof InboxSummary;
+
+/**
+ * Takes one due event and handles it, all in one transaction: the event's
+ * row stays locked while the payment changes, and both are committed
+ * together. An event is therefore never marked done without its effect, and
+ * never applied without being marked done.
+ *
+ * SKIP LOCKED lets several workers run at once without waiting on each other
+ * or taking the same event.
+ */
+async function processNext(pool: pg.Pool, options: InboxOptions, dueBy: string): Promise<Step> {
+  return withTransaction(pool, async (client) => {
+    const due = await client.query<InboxRow>(
+      `SELECT id, event_type, payload, attempts FROM webhook_inbox
+       WHERE status = 'received' AND next_attempt_at <= $1::timestamptz
+       ORDER BY next_attempt_at, id
+       LIMIT 1
+       FOR UPDATE SKIP LOCKED`,
+      [dueBy],
+    );
+    const event = due.rows[0];
+    if (event === undefined) {
+      return "empty";
+    }
+
+    // A savepoint: if handling fails, what it wrote is undone, and the
+    // failure itself is still recorded on the event's row.
+    await client.query("SAVEPOINT handling");
+    try {
+      const handled = await handle(client, event);
+      // The ledger and state-machine checks are DEFERRABLE and would otherwise
+      // fire at COMMIT, outside this try, where a violation would roll the whole
+      // run back and never count the attempt, leaving the event first in line
+      // forever. Firing them now turns any such failure into a normal attempt.
+      await client.query("SET CONSTRAINTS ALL IMMEDIATE");
+      await client.query(
+        `UPDATE webhook_inbox
+         SET status = $2, outcome = $3, merchant_id = $4, payment_id = $5,
+             attempts = attempts + 1, last_error = NULL, processed_at = now()
+         WHERE id = $1`,
+        [
+          event.id,
+          handled.status,
+          handled.outcome,
+          handled.merchantId ?? null,
+          handled.paymentId ?? null,
+        ],
+      );
+      return handled.status;
+    } catch (error) {
+      await client.query("ROLLBACK TO SAVEPOINT handling");
+      const attempts = event.attempts + 1;
+      const isLastAttempt = attempts >= options.maxAttempts;
+      const message = error instanceof Error ? error.message : "unknown error";
+      await client.query(
+        `UPDATE webhook_inbox
+         SET status = $2, attempts = $3, last_error = $4,
+             next_attempt_at = now() + make_interval(secs => $5),
+             processed_at = CASE WHEN $2 = 'failed' THEN now() END
+         WHERE id = $1`,
+        [
+          event.id,
+          isLastAttempt ? "failed" : "received",
+          attempts,
+          message.slice(0, MAX_ERROR_LENGTH),
+          backoffSeconds(options.retryBaseSeconds, attempts),
+        ],
+      );
+      return isLastAttempt ? "failed" : "retried";
+    }
+  });
+}
+
+/**
+ * Handles the events that are due, oldest first, up to the limit. "Due" is
+ * decided once, by the database's clock when the run starts: an event that
+ * fails during the run is due again later, never in the same run, so one run
+ * cannot spend all of an event's attempts.
+ */
+export async function processInbox(pool: pg.Pool, options: InboxOptions): Promise<InboxSummary> {
+  const summary: InboxSummary = { processed: 0, ignored: 0, retried: 0, failed: 0 };
+  const clock = await pool.query<{ now: string }>("SELECT now()::text AS now");
+  const dueBy = clock.rows[0]?.now;
+  if (dueBy === undefined) {
+    throw new Error("the database did not tell the time");
+  }
+  for (let handled = 0; handled < options.limit; handled += 1) {
+    const step = await processNext(pool, options, dueBy);
+    if (step === "empty") {
+      break;
+    }
+    summary[step] += 1;
+  }
+  return summary;
+}

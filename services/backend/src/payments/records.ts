@@ -60,7 +60,11 @@ export async function findPayment(
   return result.rows[0];
 }
 
-export type EventSource = "api" | "provider" | "reconciliation";
+/**
+ * Who reported a status change: the API creating the payment, a manual
+ * refresh asking the provider, a provider notification, or reconciliation.
+ */
+export type EventSource = "api" | "provider" | "webhook" | "reconciliation";
 
 export async function recordStatusChange(
   client: pg.PoolClient,

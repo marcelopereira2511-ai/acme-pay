@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
   beginCreate,
@@ -20,17 +20,18 @@ import {
   toPaymentResponse,
 } from "../../payments/records.ts";
 import { applyProviderStatus } from "../../payments/sync.ts";
+import { refundsOf, toRefundResponse } from "../../refunds/records.ts";
 import { HttpError, notFound } from "../../shared/errors.ts";
 import { parseInput } from "../../shared/validation.ts";
 import { withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
+import { idempotencyKey } from "../idempotency.ts";
 
 const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 100;
 const MAX_KEY_LENGTH = 255;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_SERVICE_UNAVAILABLE = 503;
-const IDEMPOTENCY_HEADER = "idempotency-key";
 
 // Strict: `merchant_id`, `status` or any other extra field is an error.
 const createSchema = z.strictObject({
@@ -38,12 +39,6 @@ const createSchema = z.strictObject({
   currency: z.enum(CURRENCIES),
   description: z.string().trim().min(1).max(MAX_KEY_LENGTH),
 });
-
-const keySchema = z
-  .string()
-  .min(1)
-  .max(MAX_KEY_LENGTH)
-  .regex(/^[\x21-\x7e]+$/);
 
 const paramsSchema = z.strictObject({ paymentId: z.uuid() });
 
@@ -77,18 +72,6 @@ function decodeCursor(cursor: string | undefined): [string, string] | undefined 
 
 function encodeCursor(row: { cursor_time: string; id: string }): string {
   return Buffer.from(JSON.stringify([row.cursor_time, row.id])).toString("base64url");
-}
-
-function idempotencyKey(request: FastifyRequest): string {
-  const parsed = keySchema.safeParse(request.headers[IDEMPOTENCY_HEADER]);
-  if (!parsed.success) {
-    throw new HttpError(
-      HTTP_BAD_REQUEST,
-      "idempotency_key_required",
-      "Send an Idempotency-Key header of 1 to 255 visible ASCII characters",
-    );
-  }
-  return parsed.data;
 }
 
 export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencies): void {
@@ -200,18 +183,24 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
          FROM payment_events WHERE payment_id = $1 ORDER BY id`,
         [payment.id],
       );
+      const refunds = await refundsOf(context.client, payment.id);
       return {
         data: {
           ...toPaymentResponse(payment),
+          // The payment stays `paid` when refunded; this is how much went back.
+          refunded_minor: refunds
+            .filter((refund) => refund.status === "succeeded")
+            .reduce((total, refund) => total + refund.amount_minor, 0),
           events: events.rows,
           ledger_entries: await ledgerEntriesOf(context.client, payment.id),
+          refunds: refunds.map(toRefundResponse),
         },
       };
     });
   });
 
-  // Asks the provider for the current status and applies it. Webhooks will
-  // call the same logic in phase 3; this route is the manual way to do it.
+  // Asks the provider for the current status and applies it. Webhooks and
+  // reconciliation call the same logic; this route is the manual way to do it.
   app.post("/payments/:paymentId/refresh", async (request) => {
     const params = parseInput(paramsSchema, request.params);
 
@@ -239,9 +228,9 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
       throw error;
     }
 
-    const payment = await withMerchantContext(deps.pool, request, "payments:write", (context) =>
+    const synced = await withMerchantContext(deps.pool, request, "payments:write", (context) =>
       applyProviderStatus(context.client, known.id, reported, "provider"),
     );
-    return { data: toPaymentResponse(payment) };
+    return { data: toPaymentResponse(synced.payment) };
   });
 }

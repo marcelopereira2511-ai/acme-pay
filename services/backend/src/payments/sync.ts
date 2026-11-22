@@ -9,7 +9,22 @@ import {
   type PaymentRow,
   recordStatusChange,
 } from "./records.ts";
-import { canTransition } from "./state.ts";
+import { canTransition, type PaymentStatus } from "./state.ts";
+
+/**
+ * What is known about a payment at the provider. `failed` is not a status the
+ * provider reports for a payment: it comes from the notification that a
+ * payment which settles later did not settle.
+ */
+export interface ReportedPayment extends Pick<ProviderPayment, "id" | "amountMinor" | "currency"> {
+  readonly status: Exclude<PaymentStatus, "created">;
+}
+
+export interface SyncResult {
+  readonly payment: PaymentRow;
+  /** False when the report was old news and nothing was written. */
+  readonly changed: boolean;
+}
 
 const MAX_ATTEMPTS = 3;
 const HTTP_CONFLICT = 409;
@@ -31,16 +46,16 @@ const HTTP_BAD_GATEWAY = 502;
 export async function applyProviderStatus(
   client: pg.PoolClient,
   paymentId: string,
-  reported: ProviderPayment,
+  reported: ReportedPayment,
   source: EventSource,
-): Promise<PaymentRow> {
+): Promise<SyncResult> {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     const payment = await findPayment(client, paymentId);
     if (payment === undefined) {
       throw notFound();
     }
     if (payment.status === reported.status || !canTransition(payment.status, reported.status)) {
-      return payment;
+      return { payment, changed: false };
     }
     if (
       reported.id !== payment.provider_payment_id ||
@@ -68,7 +83,7 @@ export async function applyProviderStatus(
     if (current.status === "paid") {
       await postPaymentCaptured(client, current);
     }
-    return current;
+    return { payment: current, changed: true };
   }
   throw new HttpError(HTTP_CONFLICT, "conflict", "The payment is being updated, try again");
 }

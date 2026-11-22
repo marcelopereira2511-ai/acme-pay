@@ -1,14 +1,21 @@
 import Stripe from "stripe";
-import { z } from "zod";
-import type { Currency } from "./money.ts";
 import {
   type CreateProviderPayment,
+  type CreateProviderRefund,
   type PaymentProvider,
   type ProviderPayment,
+  type ProviderRefund,
   ProviderRejectedError,
   ProviderUnavailableError,
 } from "./provider.ts";
-import type { ProviderStatus } from "./state.ts";
+import {
+  REFUND_ID,
+  readRefund,
+  readSession,
+  refundToProviderRefund,
+  sessionToPayment,
+  TEST_SESSION_ID,
+} from "./stripe-shapes.ts";
 
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
@@ -17,25 +24,8 @@ const DEFAULT_HTTPS_PORT = 443;
 const DEFAULT_HTTP_PORT = 80;
 // Stripe's minimum. An orphaned session (ours failed, theirs created) lapses.
 const SESSION_LIFETIME_SECONDS = 30 * 60;
-
-// Checkout Session ids of test mode. Checked before an id is ever sent back to
-// the provider, and a second barrier against live mode.
-const TEST_SESSION_ID = /^cs_test_[A-Za-z0-9]+$/;
-
-// Only the fields this system acts on. Unknown fields are ignored on purpose:
-// the provider may add some at any time.
-const sessionSchema = z.object({
-  id: z.string().regex(TEST_SESSION_ID),
-  // A session from live mode is refused whatever else it says.
-  livemode: z.literal(false),
-  status: z.enum(["open", "complete", "expired"]),
-  payment_status: z.enum(["paid", "unpaid", "no_payment_required"]),
-  amount_total: z.number().int().positive(),
-  currency: z.literal("eur"),
-  url: z.url().nullish(),
-});
-
-type Session = z.infer<typeof sessionSchema>;
+// Stripe's maximum page. A payment with more refunds than this is not expected.
+const REFUND_PAGE_SIZE = 100;
 
 export interface StripeOptions {
   /** A test-mode key. Live keys are refused when the configuration is loaded. */
@@ -49,46 +39,36 @@ export interface StripeOptions {
   readonly fetch?: typeof fetch;
 }
 
-/**
- * A Checkout Session has two fields that together say where the payment is.
- * `complete` with `unpaid` is a payment method that settles later (a bank
- * debit, for example): the customer is done and the money is not there yet.
- *
- * Known limit: when such a payment later fails, the session stays `complete`
- * and `unpaid`, so polling alone leaves it `pending` forever. The
- * async_payment_failed webhook (phase 3) is what moves it to `failed`.
- */
-function toStatus(session: Session): ProviderStatus {
-  if (session.status === "expired") {
-    return "expired";
-  }
-  if (session.status === "open") {
-    return "open";
-  }
-  return session.payment_status === "unpaid" ? "pending" : "paid";
-}
-
 function toProviderPayment(body: unknown, checkoutProtocols: readonly string[]): ProviderPayment {
-  const parsed = sessionSchema.safeParse(body);
-  if (!parsed.success) {
+  const session = readSession(body);
+  if (session === undefined) {
     // Never trust the shape of an external response.
     throw new ProviderUnavailableError("provider returned a session in an unexpected shape", false);
   }
+  const payment = sessionToPayment(session);
   // The checkout address is shown to users as a link. A javascript: or data:
   // address there would run in the dashboard, so only web addresses pass.
-  const checkoutUrl = parsed.data.url ?? undefined;
-  if (checkoutUrl !== undefined && !checkoutProtocols.includes(new URL(checkoutUrl).protocol)) {
+  if (
+    payment.checkoutUrl !== undefined &&
+    !checkoutProtocols.includes(new URL(payment.checkoutUrl).protocol)
+  ) {
     throw new ProviderUnavailableError("provider returned an unsafe checkout address", false);
   }
-  const currency: Currency = "EUR";
-  return {
-    id: parsed.data.id,
-    status: toStatus(parsed.data),
-    amountMinor: parsed.data.amount_total,
-    currency,
-    checkoutUrl,
-  };
+  return payment;
 }
+
+function toProviderRefund(body: unknown): ProviderRefund {
+  const refund = readRefund(body);
+  if (refund === undefined) {
+    throw new ProviderUnavailableError("provider returned a refund in an unexpected shape", false);
+  }
+  return refundToProviderRefund(refund);
+}
+
+// Error codes that say the provider looked at this payment or this refund and
+// said no, as opposed to a problem with the account or the configuration.
+const PAYMENT_REFUSAL_CODES = ["amount_"];
+const REFUND_REFUSAL_CODES = ["amount_", "charge_", "refund_"];
 
 /**
  * Sorts a failure into "the provider refused this payment" (final) and
@@ -97,7 +77,11 @@ function toProviderPayment(body: unknown, checkoutProtocols: readonly string[]):
  * A wrong API key, a rate limit or an outage must never be recorded as a
  * refusal: the payment would be marked failed for good.
  */
-function toProviderError(error: unknown, refusedStatuses: readonly number[]): Error {
+function toProviderError(
+  error: unknown,
+  refusedStatuses: readonly number[],
+  refusalCodes: readonly string[] = PAYMENT_REFUSAL_CODES,
+): Error {
   if (error instanceof ProviderUnavailableError || error instanceof ProviderRejectedError) {
     return error;
   }
@@ -108,8 +92,9 @@ function toProviderError(error: unknown, refusedStatuses: readonly number[]): Er
   // Final only when the provider points at the request itself: a named
   // parameter or an amount outside its bounds. An account or configuration
   // problem (equally a 400) must not mark the payment failed for good.
+  const code = error.code ?? "";
   const blamesTheRequest =
-    error.param !== undefined || (error.code?.startsWith("amount_") ?? false);
+    error.param !== undefined || refusalCodes.some((prefix) => code.startsWith(prefix));
   const isRefusal =
     error instanceof Stripe.errors.StripeInvalidRequestError &&
     status !== undefined &&
@@ -168,6 +153,21 @@ export function createStripeProvider(options: StripeOptions): PaymentProvider {
     ? ["http:", "https:"]
     : ["https:"];
 
+  /** Refunds are made against the payment intent a paid session points at. */
+  async function paymentIntentOf(providerPaymentId: string): Promise<string | undefined> {
+    if (!TEST_SESSION_ID.test(providerPaymentId)) {
+      throw new ProviderRejectedError("not a test-mode session id");
+    }
+    const session = readSession(await client.checkout.sessions.retrieve(providerPaymentId));
+    if (session === undefined) {
+      throw new ProviderUnavailableError(
+        "provider returned a session in an unexpected shape",
+        false,
+      );
+    }
+    return session.payment_intent ?? undefined;
+  }
+
   return {
     async createPayment(input: CreateProviderPayment): Promise<ProviderPayment> {
       try {
@@ -206,6 +206,64 @@ export function createStripeProvider(options: StripeOptions): PaymentProvider {
       try {
         const session = await client.checkout.sessions.retrieve(providerPaymentId);
         return toProviderPayment(session, checkoutProtocols);
+      } catch (error) {
+        throw toProviderError(error, [HTTP_BAD_REQUEST, HTTP_NOT_FOUND]);
+      }
+    },
+
+    async createRefund(input: CreateProviderRefund): Promise<ProviderRefund> {
+      try {
+        const paymentIntent = await paymentIntentOf(input.providerPaymentId);
+        if (paymentIntent === undefined) {
+          throw new ProviderRejectedError("the payment has nothing to refund");
+        }
+        const refund = await client.refunds.create(
+          {
+            payment_intent: paymentIntent,
+            amount: input.amountMinor,
+            ...(input.reason === undefined ? {} : { reason: input.reason }),
+            // Our ids, so the refund can be found again if our record of the
+            // provider's answer is lost.
+            metadata: { refund_id: input.refundId, payment_id: input.paymentId },
+          },
+          { idempotencyKey: input.idempotencyKey },
+        );
+        return toProviderRefund(refund);
+      } catch (error) {
+        throw toProviderError(error, [HTTP_BAD_REQUEST, HTTP_NOT_FOUND], REFUND_REFUSAL_CODES);
+      }
+    },
+
+    async getRefund(providerRefundId: string): Promise<ProviderRefund> {
+      if (!REFUND_ID.test(providerRefundId)) {
+        throw new ProviderRejectedError("not a refund id");
+      }
+      try {
+        return toProviderRefund(await client.refunds.retrieve(providerRefundId));
+      } catch (error) {
+        throw toProviderError(error, [HTTP_BAD_REQUEST, HTTP_NOT_FOUND]);
+      }
+    },
+
+    async findRefund(
+      providerPaymentId: string,
+      refundId: string,
+    ): Promise<ProviderRefund | undefined> {
+      try {
+        const paymentIntent = await paymentIntentOf(providerPaymentId);
+        if (paymentIntent === undefined) {
+          return undefined;
+        }
+        const page = await client.refunds.list({
+          payment_intent: paymentIntent,
+          limit: REFUND_PAGE_SIZE,
+        });
+        if (page.has_more) {
+          // Saying "not there" on a partial list could fail a refund that exists.
+          throw new ProviderUnavailableError("more refunds than one page holds", false);
+        }
+        const match = page.data.find((refund) => refund.metadata?.["refund_id"] === refundId);
+        return match === undefined ? undefined : toProviderRefund(match);
       } catch (error) {
         throw toProviderError(error, [HTTP_BAD_REQUEST, HTTP_NOT_FOUND]);
       }
