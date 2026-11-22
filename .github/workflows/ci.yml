@@ -56,6 +56,12 @@ jobs:
     name: Secret scan
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # On a pull_request event the action scans the PR through the API (it lists
+    # the PR's commits), which the default contents-only token cannot do. On a
+    # push it scans the checkout directly and needs no extra scope.
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
