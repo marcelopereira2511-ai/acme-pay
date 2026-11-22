@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { inject } from "vitest";
@@ -6,13 +6,27 @@ import { CURRENT_TERMS_VERSION } from "../../src/api/legal.ts";
 import { buildApiServer } from "../../src/api/server.ts";
 import type { Role } from "../../src/auth/roles.ts";
 import { createPool } from "../../src/db/pool.ts";
+import type { PaymentProvider, ProviderRefundStatus } from "../../src/payments/provider.ts";
 import type { ProviderStatus } from "../../src/payments/state.ts";
 import { createStripeProvider } from "../../src/payments/stripe.ts";
 import { loadConfig } from "../../src/shared/config.ts";
 import { buildSimulatorServer } from "../../src/simulator/server.ts";
+import type { Delivery } from "../../src/simulator/webhooks.ts";
+import { buildWebhooksServer } from "../../src/webhooks/server.ts";
+import type { InboxSummary } from "../../src/worker/inbox.ts";
+import type { OutboxEvent, OutboxSummary } from "../../src/worker/outbox.ts";
+import type { ReconcileSummary } from "../../src/worker/reconcile.ts";
+import { buildWorkerServer } from "../../src/worker/server.ts";
 import { bearer, issueToken, type TokenOptions, testVerifier } from "../helpers/tokens.ts";
 
 export const STEP_UP_MAX_AGE_SECONDS = 300;
+export const WEBHOOK_SECRET = "whsec_integration_test_secret";
+export const TASK_TOKEN = "integration-test-task-token-0123456789";
+/** After this many failed attempts the inbox sets an event aside. */
+export const INBOX_MAX_ATTEMPTS = 3;
+/** Ages the worker is built with. Tests age rows past them instead of waiting. */
+export const ORPHAN_AFTER_SECONDS = 2400;
+export const REFUND_AFTER_SECONDS = 300;
 
 export interface TestMerchant {
   id: string;
@@ -33,6 +47,18 @@ export interface TestSimulator {
   failNextRequests: (count: number) => Promise<void>;
   /** How many payments the provider holds. */
   paymentCount: () => Promise<number>;
+  /** How many refunds the provider holds. */
+  refundCount: () => Promise<number>;
+  /** A payment that was waiting for its money will not get it. */
+  failAsyncPayment: (providerPaymentId: string) => Promise<void>;
+  /** The status refunds are created with from now on. */
+  setNextRefundStatus: (status: ProviderRefundStatus) => Promise<void>;
+  /** What later became of a refund. */
+  setRefundStatus: (providerRefundId: string, status: ProviderRefundStatus) => Promise<void>;
+  /** Holds notifications back, or sends each more than once. */
+  setDelivery: (delivery: { mode: "immediate" | "held"; duplicates?: number }) => Promise<void>;
+  /** Sends the notifications held back, in order or backwards. */
+  flush: (order?: "sent" | "reversed") => Promise<Delivery[]>;
 }
 
 export interface TestEnvironment {
@@ -48,70 +74,196 @@ export interface TestEnvironment {
   close: () => Promise<void>;
 }
 
+/** The parts that only exist once webhooks and the worker are running. */
+export interface EventsEnvironment extends TestEnvironment {
+  /** The webhook receiver, listening on a real port; the simulator posts to it. */
+  webhooks: FastifyInstance;
+  webhooksUrl: string;
+  worker: FastifyInstance;
+  /** A pool connected as the webhook role, as the receiver is. */
+  webhookPool: pg.Pool;
+  /** A pool connected as the system role, as the worker is. */
+  systemPool: pg.Pool;
+  /** The same Stripe client the API and the worker use. */
+  provider: PaymentProvider;
+  /** Everything the worker published, in order. */
+  published: OutboxEvent[];
+  /** Makes the next N publishes fail, as if the message bus were down. */
+  failNextPublishes: (count: number) => void;
+  runInbox: () => Promise<InboxSummary>;
+  runOutbox: () => Promise<OutboxSummary>;
+  runReconcile: () => Promise<ReconcileSummary>;
+}
+
 export interface EnvironmentOptions {
   /** Size of the API's pool. One forces every request onto the same connection. */
   poolSize?: number;
   now?: () => Date;
 }
 
-/** An API wired to the real database, with fixtures created through a superuser connection. */
-export async function createTestEnvironment(
-  options: EnvironmentOptions = {},
-): Promise<TestEnvironment> {
+interface Databases {
+  readonly admin: string;
+  readonly app: string;
+  readonly webhook: string;
+  readonly system: string;
+}
+
+function inDatabase(connectionString: string, database: string): string {
+  const url = new URL(connectionString);
+  url.pathname = `/${database}`;
+  return url.toString();
+}
+
+/**
+ * A database of its own, copied from the migrated template. The worker acts
+ * on every merchant's rows, so a test of it cannot share a database with the
+ * other test files, which run at the same time.
+ */
+async function createIsolatedDatabases(): Promise<Databases> {
+  const name = `test_${randomBytes(8).toString("hex")}`;
   const admin = new pg.Client({ connectionString: inject("adminDatabaseUrl") });
+  await admin.connect();
+  try {
+    // Identifiers cannot be bind parameters; both names are generated here.
+    await admin.query(`CREATE DATABASE ${name} TEMPLATE ${inject("templateDatabase")}`);
+  } finally {
+    await admin.end();
+  }
+  return {
+    admin: inDatabase(inject("adminDatabaseUrl"), name),
+    app: inDatabase(inject("appDatabaseUrl"), name),
+    webhook: inDatabase(inject("webhookDatabaseUrl"), name),
+    system: inDatabase(inject("systemDatabaseUrl"), name),
+  };
+}
+
+function sharedDatabases(): Databases {
+  return {
+    admin: inject("adminDatabaseUrl"),
+    app: inject("appDatabaseUrl"),
+    webhook: inject("webhookDatabaseUrl"),
+    system: inject("systemDatabaseUrl"),
+  };
+}
+
+function simulatorClient(simulatorUrl: string): TestSimulator {
+  const call = async (path: string, body?: unknown): Promise<unknown> => {
+    const response = await fetch(`${simulatorUrl}${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer sk_test_ci" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) {
+      throw new Error(`simulator answered ${response.status} to ${path}`);
+    }
+    return response.json();
+  };
+  return {
+    setStatus: async (id, status) => {
+      await call(`/simulate/payments/${id}/status`, { status });
+    },
+    failNextRequests: async (count) => {
+      await call("/simulate/faults", { fail_next_requests: count });
+    },
+    paymentCount: async () => ((await call("/simulate/payments")) as { count: number }).count,
+    refundCount: async () => ((await call("/simulate/refunds")) as { count: number }).count,
+    failAsyncPayment: async (id) => {
+      await call(`/simulate/payments/${id}/async-failure`, {});
+    },
+    setNextRefundStatus: async (status) => {
+      await call("/simulate/refunds/next", { status });
+    },
+    setRefundStatus: async (id, status) => {
+      await call(`/simulate/refunds/${id}/status`, { status });
+    },
+    setDelivery: async ({ mode, duplicates = 0 }) => {
+      await call("/simulate/webhooks/delivery", { mode, duplicates });
+    },
+    flush: async (order = "sent") =>
+      ((await call("/simulate/webhooks/flush", { order })) as { deliveries: Delivery[] })
+        .deliveries,
+  };
+}
+
+async function build(
+  options: EnvironmentOptions,
+  withEvents: boolean,
+): Promise<EventsEnvironment | TestEnvironment> {
+  const databases = withEvents ? await createIsolatedDatabases() : sharedDatabases();
+  const testConfig = loadConfig({ NODE_ENV: "test" });
+  const now = options.now ?? (() => new Date());
+
+  const admin = new pg.Client({ connectionString: databases.admin });
   await admin.connect();
 
   const appPool = createPool({
-    databaseUrl: inject("appDatabaseUrl"),
+    databaseUrl: databases.app,
     maxConnections: options.poolSize ?? 5,
     applicationName: "acme-pay-test",
     onIdleError: () => {},
   });
 
+  // The worker runs as the system role; the receiver as the narrower webhook
+  // role. Separate pools so a test can prove what each role can and cannot do.
+  const systemPool = withEvents
+    ? createPool({
+        databaseUrl: databases.system,
+        maxConnections: 5,
+        applicationName: "acme-pay-test-system",
+        onIdleError: () => {},
+      })
+    : undefined;
+  const webhookPool = withEvents
+    ? createPool({
+        databaseUrl: databases.webhook,
+        maxConnections: 5,
+        applicationName: "acme-pay-test-webhook",
+        onIdleError: () => {},
+      })
+    : undefined;
+  // The webhook receiver listens on a real port, so the simulator delivers
+  // to it over HTTP exactly as the provider would.
+  const webhooks =
+    webhookPool === undefined
+      ? undefined
+      : buildWebhooksServer(testConfig, {
+          pool: webhookPool,
+          webhookSecret: WEBHOOK_SECRET,
+          toleranceSeconds: 300,
+          now,
+        });
+  const webhooksUrl =
+    webhooks === undefined ? undefined : await webhooks.listen({ host: "127.0.0.1", port: 0 });
+
   // The real Stripe client, built on Stripe's SDK, talking over HTTP to the
   // simulator on a free port.
-  const simulatorApp = buildSimulatorServer(loadConfig({ NODE_ENV: "test" }));
+  const simulatorApp = buildSimulatorServer(testConfig, {
+    webhook:
+      webhooksUrl === undefined
+        ? undefined
+        : { url: `${webhooksUrl}/webhooks/stripe`, secret: WEBHOOK_SECRET },
+  });
   const simulatorUrl = await simulatorApp.listen({ host: "127.0.0.1", port: 0 });
-  const simulate = async (path: string, body?: unknown): Promise<Response> =>
-    fetch(`${simulatorUrl}${path}`, {
-      method: body === undefined ? "GET" : "POST",
-      headers: { "content-type": "application/json", authorization: "Bearer sk_test_ci" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  const simulator: TestSimulator = {
-    setStatus: async (providerPaymentId, status) => {
-      const response = await simulate(`/simulate/payments/${providerPaymentId}/status`, { status });
-      if (!response.ok) {
-        throw new Error(`simulator refused the status change: ${response.status}`);
-      }
-    },
-    failNextRequests: async (count) => {
-      await simulate("/simulate/faults", { fail_next_requests: count });
-    },
-    paymentCount: async () => {
-      const response = await simulate("/simulate/payments");
-      return ((await response.json()) as { count: number }).count;
-    },
-  };
+  const provider = createStripeProvider({
+    secretKey: "sk_test_ci",
+    baseUrl: simulatorUrl,
+    timeoutMs: 5000,
+    // No retries inside the SDK: the tests decide exactly how many calls fail.
+    maxRetries: 0,
+  });
 
-  const app = buildApiServer(loadConfig({ NODE_ENV: "test" }), {
-    provider: createStripeProvider({
-      secretKey: "sk_test_ci",
-      baseUrl: simulatorUrl,
-      timeoutMs: 5000,
-      // No retries inside the SDK: the tests decide exactly how many calls fail.
-      maxRetries: 0,
-    }),
+  const app = buildApiServer(testConfig, {
+    provider,
     publicWebUrl: "https://dashboard.example.com",
     pool: appPool,
     verifyToken: testVerifier,
-    now: options.now ?? (() => new Date()),
+    now,
     stepUpMaxAgeSeconds: STEP_UP_MAX_AGE_SECONDS,
   });
 
-  return {
+  const base: TestEnvironment = {
     app,
-    simulator,
+    simulator: simulatorClient(simulatorUrl),
     appPool,
     admin,
     createMerchant: async ({ isDemo = false } = {}) => {
@@ -150,4 +302,96 @@ export async function createTestEnvironment(
       await admin.end();
     },
   };
+  if (
+    systemPool === undefined ||
+    webhookPool === undefined ||
+    webhooks === undefined ||
+    webhooksUrl === undefined
+  ) {
+    return base;
+  }
+
+  const published: OutboxEvent[] = [];
+  let publishFailuresLeft = 0;
+  const worker = buildWorkerServer(testConfig, {
+    // A pool of its own, as the worker is its own process.
+    pool: createPool({
+      databaseUrl: databases.system,
+      maxConnections: 5,
+      applicationName: "acme-pay-test-worker",
+      onIdleError: () => {},
+    }),
+    provider,
+    publisher: {
+      publish: async (event) => {
+        if (publishFailuresLeft > 0) {
+          publishFailuresLeft -= 1;
+          throw new Error("message bus unavailable");
+        }
+        published.push(event);
+      },
+    },
+    taskToken: TASK_TOKEN,
+    // No waiting between attempts: a failed event is due again at once.
+    inbox: { limit: 100, maxAttempts: INBOX_MAX_ATTEMPTS, retryBaseSeconds: 0 },
+    outbox: { limit: 100, retryBaseSeconds: 0 },
+    reconcile: {
+      limit: 100,
+      // Zero: anything unfinished is asked about on every run.
+      paymentStaleSeconds: 0,
+      orphanAfterSeconds: ORPHAN_AFTER_SECONDS,
+      refundAfterSeconds: REFUND_AFTER_SECONDS,
+    },
+  });
+  const runTask = async <Summary>(task: string): Promise<Summary> => {
+    const response = await worker.inject({
+      method: "POST",
+      url: `/tasks/${task}`,
+      headers: bearer(TASK_TOKEN),
+    });
+    if (response.statusCode !== 200) {
+      throw new Error(`worker answered ${response.statusCode} to ${task}: ${response.body}`);
+    }
+    return response.json().data as Summary;
+  };
+
+  return {
+    ...base,
+    webhooks,
+    webhooksUrl,
+    worker,
+    webhookPool,
+    systemPool,
+    provider,
+    published,
+    failNextPublishes: (count) => {
+      publishFailuresLeft = count;
+    },
+    runInbox: () => runTask<InboxSummary>("inbox"),
+    runOutbox: () => runTask<OutboxSummary>("outbox"),
+    runReconcile: () => runTask<ReconcileSummary>("reconcile"),
+    close: async () => {
+      await worker.close();
+      // Closing the receiver also ends the webhook pool.
+      await webhooks.close();
+      await base.close();
+    },
+  };
+}
+
+/** An API wired to the real database, with fixtures created through a superuser connection. */
+export async function createTestEnvironment(
+  options: EnvironmentOptions = {},
+): Promise<TestEnvironment> {
+  return build(options, false);
+}
+
+/**
+ * The whole payment path in a database of its own: API, webhook receiver and
+ * worker, with the simulator sending signed notifications to the receiver.
+ */
+export async function createEventsEnvironment(
+  options: EnvironmentOptions = {},
+): Promise<EventsEnvironment> {
+  return (await build(options, true)) as EventsEnvironment;
 }

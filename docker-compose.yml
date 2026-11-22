@@ -13,8 +13,9 @@ x-backend: &backend
     NODE_ENV: production
     PORT: "8080"
     LOG_LEVEL: info
-    # The services connect as the application role, which cannot bypass
-    # row-level security. Only the migrate job uses the owner role.
+    # The API connects as the application role. Webhooks and worker override
+    # this with the system role. Neither can bypass row-level security; only
+    # the migrate job uses the owner role.
     DATABASE_URL: postgres://acme_app:${APP_DATABASE_PASSWORD:-acme_app_local_only}@postgres:5432/acme_pay
     REDIS_URL: redis://redis:6379
     PUBSUB_EMULATOR_HOST: pubsub:8085
@@ -61,8 +62,10 @@ services:
     environment:
       MIGRATION_DATABASE_URL: postgres://acme:${POSTGRES_PASSWORD:-acme_local_only}@postgres:5432/acme_pay
       APP_DATABASE_PASSWORD: ${APP_DATABASE_PASSWORD:-acme_app_local_only}
+      WEBHOOK_DATABASE_PASSWORD: ${WEBHOOK_DATABASE_PASSWORD:-acme_webhook_local_only}
+      SYSTEM_DATABASE_PASSWORD: ${SYSTEM_DATABASE_PASSWORD:-acme_system_local_only}
       SEED_DEMO_MERCHANT: "true"
-      # The migrate job refuses the default password above unless told it is local.
+      # The migrate job refuses the default passwords above unless told it is local.
       ALLOW_LOCAL_DEFAULT_PASSWORDS: "true"
     depends_on:
       postgres:
@@ -114,9 +117,10 @@ services:
     ports:
       - "127.0.0.1:8080:8080"
 
-  # Stands in for Stripe's Checkout Sessions API: answers in Stripe's shape,
-  # keeps sessions in memory, and has /simulate routes that play the customer
-  # and an outage.
+  # Stands in for Stripe's Checkout Sessions and Refunds APIs: answers in
+  # Stripe's shape, keeps everything in memory, sends signed notifications to
+  # the webhooks service, and has /simulate routes that play the customer, an
+  # outage and an unreliable network.
   provider-simulator:
     image: acme-pay/backend:local
     build:
@@ -126,6 +130,9 @@ services:
     environment:
       NODE_ENV: production
       PORT: "8080"
+      WEBHOOK_URL: http://webhooks:8080/webhooks/stripe
+      # The same secret the webhooks service checks signatures with.
+      WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_local_only_secret}
     ports:
       - "127.0.0.1:8083:8080"
     healthcheck:
@@ -138,14 +145,39 @@ services:
   webhooks:
     <<: *backend
     command: ["node", "dist/webhooks/main.js"]
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgres://acme_webhook:${WEBHOOK_DATABASE_PASSWORD:-acme_webhook_local_only}@postgres:5432/acme_pay
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-whsec_local_only_secret}
     ports:
       - "127.0.0.1:8081:8080"
 
   worker:
     <<: *backend
     command: ["node", "dist/worker/main.js"]
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgres://acme_system:${SYSTEM_DATABASE_PASSWORD:-acme_system_local_only}@postgres:5432/acme_pay
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_local}
+      STRIPE_API_BASE_URL: ${STRIPE_API_BASE_URL:-http://provider-simulator:8080}
+      WORKER_TASK_TOKEN: ${WORKER_TASK_TOKEN:-worker_task_token_local_only}
     ports:
       - "127.0.0.1:8082:8080"
+
+  # Stands in for Cloud Scheduler: calls the worker's task routes on a timer.
+  scheduler:
+    image: acme-pay/backend:local
+    build:
+      context: .
+      dockerfile: services/backend/Dockerfile
+    command: ["node", "dist/scheduler/main.js"]
+    environment:
+      WORKER_URL: http://worker:8080
+      WORKER_TASK_TOKEN: ${WORKER_TASK_TOKEN:-worker_task_token_local_only}
+    depends_on:
+      worker:
+        condition: service_healthy
+    restart: unless-stopped
 
   agents:
     image: acme-pay/agents:local

@@ -11,6 +11,40 @@ export interface ProviderPayment {
   readonly checkoutUrl: string | undefined;
 }
 
+/**
+ * Where a refund stands at the provider.
+ * - pending: accepted, the money has not gone back yet.
+ * - succeeded: the money is on its way to the customer.
+ * - failed: it will not happen.
+ */
+export const PROVIDER_REFUND_STATUSES = ["pending", "succeeded", "failed"] as const;
+
+export type ProviderRefundStatus = (typeof PROVIDER_REFUND_STATUSES)[number];
+
+/** A refund as the provider sees it, reduced to what this system acts on. */
+export interface ProviderRefund {
+  readonly id: string;
+  readonly status: ProviderRefundStatus;
+  readonly amountMinor: number;
+  readonly currency: Currency;
+}
+
+export interface CreateProviderRefund {
+  /** Sent as the provider's idempotency key: retrying never refunds twice. */
+  readonly idempotencyKey: string;
+  /** The provider's id of the payment being refunded. */
+  readonly providerPaymentId: string;
+  readonly amountMinor: number;
+  readonly reason: RefundReason | undefined;
+  /** Our ids, stored with the provider so the records can be matched. */
+  readonly refundId: string;
+  readonly paymentId: string;
+}
+
+export const REFUND_REASONS = ["duplicate", "fraudulent", "requested_by_customer"] as const;
+
+export type RefundReason = (typeof REFUND_REASONS)[number];
+
 export interface CreateProviderPayment {
   /** Sent as the provider's idempotency key: retrying never creates a second payment. */
   readonly idempotencyKey: string;
@@ -31,6 +65,14 @@ export interface CreateProviderPayment {
 export interface PaymentProvider {
   createPayment(input: CreateProviderPayment): Promise<ProviderPayment>;
   getPayment(providerPaymentId: string): Promise<ProviderPayment>;
+  createRefund(input: CreateProviderRefund): Promise<ProviderRefund>;
+  getRefund(providerRefundId: string): Promise<ProviderRefund>;
+  /**
+   * Looks for the refund we asked for among the refunds the provider holds for
+   * a payment, by the refund id we sent along. `undefined` means the provider
+   * never received it.
+   */
+  findRefund(providerPaymentId: string, refundId: string): Promise<ProviderRefund | undefined>;
 }
 
 /** The provider could not be reached or failed on its side. Trying again later may work. */

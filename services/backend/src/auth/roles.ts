@@ -7,9 +7,12 @@ export type Permission =
   | "team:read"
   | "team:manage"
   | "payments:read"
-  | "payments:write";
+  | "payments:write"
+  | "refunds:write";
 
 const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
+  // Sending money back is a narrower right than taking a payment.
+  "refunds:write": ["owner", "admin"],
   "merchant:read": ROLES,
   "team:read": ["owner", "admin"],
   "team:manage": ["owner", "admin"],

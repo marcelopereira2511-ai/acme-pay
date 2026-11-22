@@ -1,0 +1,47 @@
+# 0010. Separate database roles for the webhook receiver and the worker
+
+- Status: accepted
+- Date: 2026-11-16
+
+## Context
+
+Until phase 3 every database transaction started from a signed-in user, and row-level security scoped it to that user's merchant ([ADR 0005](0005-tenant-isolation-in-postgres.md)). Two services now act with no user at all. The webhook receiver stores a notification before anyone knows which merchant it concerns. The worker finds that merchant, and reconciliation looks for overdue payments across every merchant.
+
+Neither fits a role whose every query is confined to one selected merchant.
+
+## Decision
+
+Two more roles join `acme_app` (the API). The worker connects as `acme_system`. The webhook receiver, which faces the internet, connects as a third, deliberately tiny role, `acme_webhook`, that can only add a notification to the inbox and count a repeat of one. None of the three owns a table or can bypass row-level security, and all of their passwords must differ.
+
+Splitting the receiver out of `acme_system` matters because it is the one component exposed to the public internet. A flaw in it (an RCE, a dependency exploit) is then bounded to writing inbox rows: `acme_webhook` cannot read or move a payment, read a refund, or touch the ledger or the outbox, for any merchant. The worker, which is not reachable from outside, keeps the broader `acme_system` reach that reconciliation needs.
+
+What `acme_webhook` may do: INSERT a notification (its four content columns), UPDATE only `duplicate_count` and `last_received_at` on a repeat, and SELECT only `provider_event_id` and `duplicate_count` to match and count. Nothing else of `webhook_inbox`, and nothing at all of any other table.
+
+What `acme_system` may do:
+
+- **The two queues are its own.** It reads, inserts and updates `webhook_inbox` and `outbox_events` without a merchant selected.
+- **It reads payments and refunds across merchants**, to find which merchant a notification belongs to and what is overdue.
+- **It writes a merchant's data only inside that merchant.** Updating a payment or a refund, adding a status event or a ledger entry all pass a policy that compares the row's merchant with the one selected for the transaction. With no merchant selected, or the wrong one, the update matches no row.
+- **Columns are limited.** On `payments` it may update `status` and `version`; not the amount, the provider's id or the checkout address. It cannot delete anything, and it has no access to memberships, the audit log, consents or the terms records.
+
+What `acme_app` gained: the `refunds` table, read access to its own merchant's rows of `webhook_inbox` (every column except `last_error`, which holds raw exception text), and the right to add to `outbox_events` (through the triggers of [ADR 0012](0012-inbox-outbox-and-reconciliation.md)). It cannot read the outbox, and it cannot see or change an inbox row that is not assigned to its merchant.
+
+Because Postgres cannot limit a grant to "only from a trigger", `acme_app`'s outbox INSERT is a plain grant, scoped by policy to its own merchant. A compromised API could thus forge an outbox event about its own merchant (never another's). No consumer trusts the outbox yet; the enqueue triggers move to a dedicated definer role before the first one does (phase 7). This is recorded as a deliberate, bounded gap, not a safe design.
+
+## Alternative rejected
+
+One role, with a transaction-local "system" setting that the policies treat as "any merchant". It needs no second password and no second set of policies. It lost because the setting would be one `set_config` call away for the API as well: any bug or injection in the merchant-facing service could switch isolation off for itself. With two roles the API's connection cannot read another merchant's payment whatever it sets.
+
+A `SECURITY DEFINER` function that resolves a payment id to its merchant was also considered, to avoid cross-merchant read access. It depends on the function's owner being exempt from the forced row-level security, which holds for a superuser on a laptop and is not something to assume of a managed database.
+
+## Consequences
+
+A flaw in the internet-facing receiver cannot read or move money at all: `acme_webhook` reaches nothing but the inbox, and only two columns of that for writing.
+
+A flaw in the API cannot be used to read the raw queues or to act across merchants.
+
+A flaw in the worker is still bounded: it can read every merchant's payments and refunds, and it can move a payment or a refund along its states, one merchant per transaction. It cannot change amounts, read who belongs to which merchant, or delete.
+
+Every new table now needs two answers to "who may do what". The integration tests try the forbidden statements as each role.
+
+The cross-merchant read is real and should not be understated: `acme_system` sees payment amounts and descriptions of all merchants. That is the price of reconciliation being one sweep instead of one job per merchant.
