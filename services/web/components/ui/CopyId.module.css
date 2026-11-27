@@ -1,0 +1,27 @@
+.copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 1px var(--space-1);
+  margin: -1px calc(-1 * var(--space-1));
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.copy:hover {
+  background: var(--surface-hover);
+}
+
+.icon {
+  display: inline-flex;
+  color: var(--text-faint);
+  transition: color 150ms ease;
+}
+
+.copy:hover .icon {
+  color: var(--text-muted);
+}

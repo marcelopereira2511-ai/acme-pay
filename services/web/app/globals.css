@@ -1,0 +1,264 @@
+/*
+ * Acme Pay design tokens. A dense, quiet operations tool: Swiss/minimal, tables
+ * first, high contrast, no gradients or glass. Every colour is a token here and
+ * redefined for dark mode; components never hold raw hex. Body text is 13px
+ * (the plan's base); the type scale steps from there.
+ */
+
+:root {
+  /* Neutral ramp (slate). Light mode: 50 is the page, 900 is strong text. */
+  --slate-50: #f8fafc;
+  --slate-100: #f1f5f9;
+  --slate-200: #e2e8f0;
+  --slate-300: #cbd5e1;
+  --slate-400: #94a3b8;
+  --slate-500: #64748b;
+  --slate-600: #475569;
+  --slate-700: #334155;
+  --slate-800: #1e293b;
+  --slate-900: #0f172a;
+  --slate-950: #020617;
+
+  /* Surfaces and text, mapped from the ramp so dark mode only remaps the ramp. */
+  --bg: var(--slate-50);
+  --surface: #ffffff;
+  --surface-sunken: var(--slate-100);
+  --surface-hover: var(--slate-100);
+  --border: var(--slate-200);
+  --border-strong: var(--slate-300);
+  --text: var(--slate-900);
+  --text-muted: var(--slate-500);
+  --text-faint: var(--slate-400);
+  --on-accent: #ffffff;
+
+  /* Brand accent for links, focus and the active nav (sits on a surface). */
+  --accent: #1d4ed8;
+  --accent-hover: #1e40af;
+  --accent-ring: #3b82f6;
+  /* The filled primary button. Kept dark in both themes so white text on it
+     always clears AA (measured): a lighter dark-mode accent would not. */
+  --accent-solid: #1d4ed8;
+  --accent-solid-hover: #1e40af;
+
+  /*
+   * Status tokens. Each is a {fg, bg} pair that meets AA on its own background.
+   * Grey — not red — carries Canceled, Expired and "Duplicate ignored": they
+   * are ordinary ends, not failures (plan correction).
+   */
+  --status-positive-fg: #166534; /* paid, succeeded, applied */
+  --status-positive-bg: #dcfce7;
+  --status-info-fg: #1e40af; /* open, received, processing */
+  --status-info-bg: #dbeafe;
+  --status-pending-fg: #92400e; /* pending, waiting to settle */
+  --status-pending-bg: #fef3c7;
+  --status-danger-fg: #991b1b; /* failed, refused */
+  --status-danger-bg: #fee2e2;
+  --status-neutral-fg: #334155; /* canceled, expired, ignored, duplicate */
+  --status-neutral-bg: var(--slate-100);
+
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+
+  /* Ledger directions, used in the ledger table and amounts. */
+  --debit: #991b1b;
+  --credit: #166534;
+
+  /* Type scale (rem on a 16px root; 0.8125rem = 13px body). */
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
+  --text-xs: 0.6875rem; /* 11px: table meta, badges */
+  --text-sm: 0.75rem; /* 12px: secondary */
+  --text-base: 0.8125rem; /* 13px: body, table cells */
+  --text-md: 0.875rem; /* 14px: section labels */
+  --text-lg: 1rem; /* 16px: screen title */
+  --text-xl: 1.25rem; /* 20px: page heading */
+  --leading-tight: 1.3;
+  --leading-normal: 1.5;
+
+  /* Dense 4px spacing scale. */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-8: 3rem;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+
+  /* Flat shadows only; depth comes from borders, not blur. */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06);
+  --shadow-pop: 0 4px 16px rgba(15, 23, 42, 0.12);
+
+  --nav-width: 232px;
+  --header-height: 52px;
+
+  color-scheme: light;
+}
+
+/* Dark mode: remap the ramp (invert) and the surfaces; status pairs darken. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: var(--slate-950);
+    --surface: #0b1220;
+    --surface-sunken: #0d1526;
+    --surface-hover: #141c2e;
+    --border: #1f2a3d;
+    --border-strong: #2b3a52;
+    --text: var(--slate-100);
+    --text-muted: var(--slate-400);
+    --text-faint: var(--slate-500);
+
+    --accent: #3b82f6;
+    --accent-hover: #60a5fa;
+    --accent-ring: #60a5fa;
+
+    --status-positive-fg: #86efac;
+    --status-positive-bg: #0d2a1a;
+    --status-info-fg: #93c5fd;
+    --status-info-bg: #0f2038;
+    --status-pending-fg: #fcd34d;
+    --status-pending-bg: #2a200a;
+    --status-danger-fg: #fca5a5;
+    --status-danger-bg: #2a1212;
+    --status-neutral-fg: #cbd5e1;
+    --status-neutral-bg: #182033;
+
+    --danger: #f87171;
+    --danger-hover: #fca5a5;
+    --debit: #f87171;
+    --credit: #86efac;
+
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.5);
+
+    color-scheme: dark;
+  }
+}
+
+/* Explicit opt-in, for a future theme toggle; mirrors the media block. */
+:root[data-theme="dark"] {
+  --bg: var(--slate-950);
+  --surface: #0b1220;
+  --surface-sunken: #0d1526;
+  --surface-hover: #141c2e;
+  --border: #1f2a3d;
+  --border-strong: #2b3a52;
+  --text: var(--slate-100);
+  --text-muted: var(--slate-400);
+  --text-faint: var(--slate-500);
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-ring: #60a5fa;
+  --status-positive-fg: #86efac;
+  --status-positive-bg: #0d2a1a;
+  --status-info-fg: #93c5fd;
+  --status-info-bg: #0f2038;
+  --status-pending-fg: #fcd34d;
+  --status-pending-bg: #2a200a;
+  --status-danger-fg: #fca5a5;
+  --status-danger-bg: #2a1212;
+  --status-neutral-fg: #cbd5e1;
+  --status-neutral-bg: #182033;
+  --danger: #f87171;
+  --danger-hover: #fca5a5;
+  --debit: #f87171;
+  --credit: #86efac;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-normal);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 600;
+  line-height: var(--leading-tight);
+  color: var(--text);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* One visible focus ring for every interactive element; never removed. Only
+   the outline is set, so a focused element's own shape is not changed. */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 2px;
+}
+
+/* Visually hidden, still read by assistive tech. */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* A skip link that appears on focus, above everything. */
+.skip-link {
+  position: absolute;
+  left: var(--space-3);
+  top: var(--space-3);
+  z-index: 100;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--accent-solid);
+  color: var(--on-accent);
+  transform: translateY(-200%);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+
+/* Tabular figures everywhere money, counts and ids are shown. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: a reduced-motion kill-switch must override any component transition. */
+    animation-duration: 0.001ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: a reduced-motion kill-switch must override any component transition. */
+    transition-duration: 0.001ms !important;
+  }
+}

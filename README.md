@@ -6,54 +6,58 @@ A payments dashboard that runs in test mode only: a modular monolith on Google C
 
 ## Status
 
-Phase 3 of 11 (webhooks and events). A payment is created, paid, notified, booked, refunded and reconciled in test mode, against a simulator of the provider. There is no dashboard yet.
+Phase 4 of 11 (dashboards). A payment is created, paid, notified, booked, refunded and reconciled in test mode against a simulator; a Next.js dashboard reads it all through the API, with sign-in, the three polished screens the plan asks for, and plain tables for the rest.
 
-| Exists today                                                                              | Not built yet                                           |
-| ----------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| Test-mode payments through Stripe Checkout, with a local simulator standing in for Stripe | Dashboards and a sign-in screen (phase 4)               |
-| Idempotency keys: a repeated request returns the same response, never a second payment    | Rate limits, data-subject rights, legal texts (phase 5) |
-| A payment state machine and a double-entry ledger, both enforced by the database          | Load tests, warehouse, agents (phases 6 to 9)           |
-| Signed webhooks stored once in an inbox and processed by a worker                         | Publishing events to Google Cloud itself (phase 6)      |
-| Refunds, full or partial, capped by the database at the payment's amount                  |                                                         |
-| An outbox written by triggers and published to Pub/Sub (the local emulator)               |                                                         |
-| Reconciliation against the provider for everything without a final answer                 |                                                         |
-| Token verification, five roles from the database, step-up for sensitive actions           |                                                         |
-| Row-level security on every table; three service roles, none of which can bypass it       |                                                         |
-| Docker Compose stack, CI, Terraform written but never applied                             |                                                         |
+| Exists today                                                                                                                       | Not built yet                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| Test-mode payments through Stripe Checkout, with a local simulator standing in for Stripe                                          | The refund action in the dashboard (needs step-up, phase 5)   |
+| Idempotency keys: a repeated request returns the same response, never a second payment                                             | Rate limits, data-subject rights, legal texts (phase 5)       |
+| A payment state machine and a double-entry ledger, both enforced by the database                                                   | A content-security policy and the full threat model (phase 5) |
+| Signed webhooks stored once in an inbox and processed by a worker                                                                  | Load tests, warehouse, agents (phases 6 to 9)                 |
+| Refunds, full or partial, capped by the database at the payment's amount                                                           | Publishing events to Google Cloud itself (phase 6)            |
+| An outbox written by triggers and published to Pub/Sub (the local emulator)                                                        |                                                               |
+| Reconciliation against the provider for everything without a final answer                                                          |                                                               |
+| A Next.js dashboard: sign-in, payments, a polished payment detail, the webhook inbox, agent evals, team — all read through the API |                                                               |
+| Design tokens as CSS custom properties (Geist, light and dark), AA contrast measured                                               |                                                               |
+| Token verification, five roles from the database, step-up for sensitive actions                                                    |                                                               |
+| Row-level security on every table; three service roles, none of which can bypass it                                                |                                                               |
+| Docker Compose stack, CI, Terraform written but never applied                                                                      |                                                               |
 
 ### What the tests prove
 
 Integration tests run against a real Postgres started in a container, with the real migrations and the real database roles. The real Stripe client, built on Stripe's SDK, talks over HTTP to the simulator, and the simulator delivers signed webhooks over HTTP to the real receiver.
 
-| Claim                                                          | How it is tested                                                                                                                              |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| A complete test payment                                        | Created open, paid by the customer in the simulator, booked as one debit and one credit sharing a transaction id                              |
-| The same request twice makes one payment                       | Same key and body returns the same response; ten simultaneous requests with one key create exactly one payment at the provider                |
-| The same key with a different request is refused               | `422 idempotency_key_reused`                                                                                                                  |
-| A status update is applied once                                | Refreshing a paid payment ten times, or ten times at once, makes one status change and one ledger transaction                                 |
-| The ledger always sums to zero                                 | Asserted after the tests; entries that do not balance cannot be committed, even by direct SQL                                                 |
-| A paid payment cannot be reopened                              | The database refuses the update; so does it refuse changing an amount or a provider id                                                        |
-| Paid means booked, and only paid is booked                     | A payment cannot be committed as paid without its ledger capture, nor a capture for a payment that is not paid or for another amount          |
-| When the provider is down, nothing is lost                     | The payment stays `created`; a retry with the same key finishes it with one provider payment                                                  |
-| One merchant cannot read another's rows                        | A query scoped to merchant A for merchant B's rows returns zero rows, with or without a `WHERE` clause                                        |
-| The connection pool does not carry a merchant between requests | With a pool of one connection, no scope is left after a request, including a failed one                                                       |
-| Sensitive actions need a recent second factor                  | A single-factor session and a stale two-factor session are both refused                                                                       |
-| Only the provider can deliver a webhook                        | No signature, another secret, a body changed after signing, a signature six minutes old and a live-mode event are each refused and not stored |
-| The same webhook five times changes the payment once           | One inbox row with a duplicate count of four, one status change, one ledger transaction; ten workers at once handle one event once            |
-| Webhooks out of order end in the right state                   | "Paid" delivered before "pending" ends paid, booked once; the late event is acknowledged and changes nothing                                  |
-| A payment that never settles is marked failed                  | The failure notification moves it to `failed`, also when it overtakes the one that said "pending"; asking the provider still says "pending"   |
-| A webhook that cannot be handled does not block the others     | It is retried, set aside after the last attempt, and the event behind it is processed in the first run                                        |
-| No personal data is kept from a webhook                        | The stored payload of an event that carried a customer email does not contain it                                                              |
-| A refund never exceeds the payment                             | Refused by the API and by direct SQL; of ten simultaneous refunds for most of a payment, one goes through                                     |
-| The same refund request twice refunds once                     | Same key returns the same refund; ten simultaneous requests with one key make one refund at the provider                                      |
-| A refund is booked exactly when it succeeds                    | A pending refund has no ledger entries; a refund cannot be committed as succeeded without them, nor entries for one that did not succeed      |
-| A status change and its event cannot disagree                  | Every change is published once and in order; a rolled-back change publishes nothing; a failed publish stays queued and goes out later         |
-| A lost webhook costs a delay, not a wrong balance              | With the notification never delivered, reconciliation makes the payment paid and booked; the late notification then changes nothing           |
-| An unfinished refund is never sent twice                       | Reconciliation adopts it when the provider has it and closes it when it does not; the provider's refund count does not move                   |
-| The API's database role cannot touch the queues                | Inserting or requeueing an inbox event, reading or marking the outbox are each refused                                                        |
-| The worker's database role writes one merchant at a time       | An update with no merchant selected, or the wrong one, changes no row; it cannot change an amount, delete, or read the team                   |
+| Claim                                                          | How it is tested                                                                                                                                |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| A complete test payment                                        | Created open, paid by the customer in the simulator, booked as one debit and one credit sharing a transaction id                                |
+| The same request twice makes one payment                       | Same key and body returns the same response; ten simultaneous requests with one key create exactly one payment at the provider                  |
+| The same key with a different request is refused               | `422 idempotency_key_reused`                                                                                                                    |
+| A status update is applied once                                | Refreshing a paid payment ten times, or ten times at once, makes one status change and one ledger transaction                                   |
+| The ledger always sums to zero                                 | Asserted after the tests; entries that do not balance cannot be committed, even by direct SQL                                                   |
+| A paid payment cannot be reopened                              | The database refuses the update; so does it refuse changing an amount or a provider id                                                          |
+| Paid means booked, and only paid is booked                     | A payment cannot be committed as paid without its ledger capture, nor a capture for a payment that is not paid or for another amount            |
+| When the provider is down, nothing is lost                     | The payment stays `created`; a retry with the same key finishes it with one provider payment                                                    |
+| One merchant cannot read another's rows                        | A query scoped to merchant A for merchant B's rows returns zero rows, with or without a `WHERE` clause                                          |
+| The connection pool does not carry a merchant between requests | With a pool of one connection, no scope is left after a request, including a failed one                                                         |
+| Sensitive actions need a recent second factor                  | A single-factor session and a stale two-factor session are both refused                                                                         |
+| Only the provider can deliver a webhook                        | No signature, another secret, a body changed after signing, a signature six minutes old and a live-mode event are each refused and not stored   |
+| The same webhook five times changes the payment once           | One inbox row with a duplicate count of four, one status change, one ledger transaction; ten workers at once handle one event once              |
+| Webhooks out of order end in the right state                   | "Paid" delivered before "pending" ends paid, booked once; the late event is acknowledged and changes nothing                                    |
+| A payment that never settles is marked failed                  | The failure notification moves it to `failed`, also when it overtakes the one that said "pending"; asking the provider still says "pending"     |
+| A webhook that cannot be handled does not block the others     | It is retried, set aside after the last attempt, and the event behind it is processed in the first run                                          |
+| No personal data is kept from a webhook                        | The stored payload of an event that carried a customer email does not contain it                                                                |
+| A refund never exceeds the payment                             | Refused by the API and by direct SQL; of ten simultaneous refunds for most of a payment, one goes through                                       |
+| The same refund request twice refunds once                     | Same key returns the same refund; ten simultaneous requests with one key make one refund at the provider                                        |
+| A refund is booked exactly when it succeeds                    | A pending refund has no ledger entries; a refund cannot be committed as succeeded without them, nor entries for one that did not succeed        |
+| A status change and its event cannot disagree                  | Every change is published once and in order; a rolled-back change publishes nothing; a failed publish stays queued and goes out later           |
+| A lost webhook costs a delay, not a wrong balance              | With the notification never delivered, reconciliation makes the payment paid and booked; the late notification then changes nothing             |
+| An unfinished refund is never sent twice                       | Reconciliation adopts it when the provider has it and closes it when it does not; the provider's refund count does not move                     |
+| The API's database role cannot touch the queues                | Inserting or requeueing an inbox event, reading or marking the outbox are each refused                                                          |
+| The worker's database role writes one merchant at a time       | An update with no merchant selected, or the wrong one, changes no row; it cannot change an amount, delete, or read the team                     |
+| The inbox API shows a merchant only its own events             | Listed newest first, paginated by cursor without repeats; another merchant sees none of them, and the raw `last_error` is never in the response |
+| The dashboard's status colours follow the plan                 | Unit tests pin grey (not red) for expired, canceled and ignored, the real account names, and money formatting                                   |
 
-320 tests: 136 unit, 184 integration.
+345 tests: 158 unit (136 backend, 22 web), 187 integration.
 
 Eight of these were checked by breaking the code on purpose and watching a test fail:
 
@@ -73,6 +77,7 @@ Eight of these were checked by breaking the code on purpose and watching a test 
 - Verified on GitHub Actions through phase 2: all five CI jobs, including the integration tests, the stack smoke test and the image scan.
 - Not yet verified against Stripe: every payment, refund and webhook test runs against the simulator, which was written from Stripe's published API reference. The client code and the signature check are Stripe's own SDK, but no test key has been added yet, so no request has reached Stripe and no webhook has come from it. The error codes the simulator uses to refuse a refund are the part most likely to differ.
 - Not verified against Google Cloud: events are published to the Pub/Sub emulator, which asks for no credentials.
+- The dashboard was built and reviewed screen by screen in a preview build (`WEB_PREVIEW_FIXTURES=true`), which serves sample data covering every state and bypasses sign-in. AA contrast was measured for every text/background pair, light and dark. Not yet verified: a real Supabase sign-in end to end (needs a real user and the running API, both owner tasks) and the dashboard reading the live API. See [ADR 0013](docs/adr/0013-dashboard-architecture.md).
 - Partly verified against Supabase: the project's published signing key is ES256, an asymmetric algorithm the verifier accepts. No real sign-in has been tested: tokens in tests are signed with a key pair generated for the run, shaped after Supabase's published claims reference.
 - Found in review and fixed, each now guarded by a test: two owners demoting each other at the same time (phase 1); a wrong API key being recorded as the provider refusing the payment; a slow request overwriting the answer of the retry that replaced it; a malformed list cursor causing a server error; a checkout link with a `javascript:` address being accepted (phase 2). Phase 3's two independent reviews (security and code) found no critical or high issues; their medium findings are fixed and guarded: the reconcile-refund window is now derived from the provider timeout and refused if too short; the inbox forces its deferred ledger checks immediate so one bad event cannot stall the queue; the outbox publishes a payment's events in order even after a failed publish; the webhook receiver was split onto its own minimal database role; and `last_error` is no longer readable by a merchant's role.
 

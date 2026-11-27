@@ -31,7 +31,7 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 | 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                        |
 | 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                        |
 | 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm |
-| 4. Dashboards (three max-polish screens + login)                   | **Next** — design work happens here, see below                            |
+| 4. Dashboards (three max-polish screens + login)                   | **Mostly built** — all screens done and previewed; see "Phase 4 as built" |
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started                                                               |
 | 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                               |
 | 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                               |
@@ -39,9 +39,9 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-320 tests pass locally (136 unit, 184 integration against real Postgres in
-Testcontainers). The README's "What the tests prove" table is the contract:
-keep it truthful, extend it each phase.
+345 tests pass locally (158 unit — 136 backend, 22 web; 187 integration against
+real Postgres in Testcontainers). The README's "What the tests prove" table is
+the contract: keep it truthful, extend it each phase.
 
 ## How to run and verify
 
@@ -72,8 +72,11 @@ abandoned because it issues no test key without business details (ADR 0009).
 npm workspaces monorepo. `services/backend` is one package with entrypoints
 `api`, `webhooks`, `worker`, `provider-simulator` and a local-only `scheduler`
 (one Docker image, ADR 0002), Fastify 5 + Zod 4 + pg, TypeScript run by Node
-24 type-stripping (`.ts` imports). `services/web` Next.js 16 (placeholder page
-only). `services/agents` Python/FastAPI skeleton. Tenant isolation is Postgres
+24 type-stripping (`.ts` imports). `services/web` is the Next.js 16 dashboard:
+Server Components read the backend API with the user's Supabase token (ADR
+0013); auth is `@supabase/ssr` httpOnly cookies, sign-in server-side; styling
+is design tokens + CSS Modules + Radix, no UI kit. `services/agents`
+Python/FastAPI skeleton. Tenant isolation is Postgres
 RLS driven by transaction-local `set_config` (ADR 0005). Three service roles,
 none can bypass RLS nor DELETE (ADR 0010): `acme_app` (API); `acme_webhook`
 (the internet-facing receiver, inbox INSERT + duplicate counter only, nothing
@@ -131,10 +134,55 @@ one-shot job.
 - Conventional commits, Co-Authored-By line per the session's reminder.
 - Biome formats everything; CI must be green before a phase is called done.
 
-## Phase 4 / design (owner asked: "is it too late for the design?" — No.)
+## Phase 4 as built (ADR 0013)
 
-No dashboard UI has been built: `services/web` renders one placeholder line.
-Design starts now-ish, which is exactly when the plan scheduled it. The five
+The dashboard is built and previewed; what remains is owner-dependent
+verification and a few deferred items. How it is made:
+
+- **Data flow.** Next.js 16 App Router. Server Components `fetch` the backend
+  API (`API_URL`, server-only) with the user's Supabase token + `x-merchant-id`.
+  The browser never calls the API; the dashboard has no privileges of its own.
+- **Auth.** `@supabase/ssr`, sign-in is a **server action** so the session is
+  written as **httpOnly** cookies (the first review draft signed in client-side,
+  which left them JS-readable — fixed). `proxy.ts` refreshes the session. The
+  route gate is UX; the API + RLS enforce access.
+- **Styling.** The plan's tokens are CSS custom properties in `app/globals.css`
+  (Geist, 13px, slate palette, light **and** dark), AA contrast **measured** by
+  a script for every text/bg pair. Radix for menu/dialog; inline-SVG icons; CSS
+  Modules. No gradients/glass/emoji.
+- **Preview build.** `WEB_PREVIEW_FIXTURES=true` (refused in production and with
+  a non-loopback `API_URL`) serves sample data covering every state and bypasses
+  sign-in — how the screens were built/reviewed without a live backend.
+- **Screens.** Login; Payments (list, cursor pagination); **Payment detail**
+  (polished: the state-machine timeline + the double-entry ledger, real account
+  names, one shared transaction id); **Webhook inbox** (polished: status,
+  outcome, attempts, duplicate_count; no "Configure endpoint"; no `last_error`);
+  **Agent evals** (polished: pass rate per category with model/prompt/test-set
+  versions and n, CSS bars — fed by `GET /v1/agents/evals`, not built until
+  phase 8, so the screen shows its empty state); Team (plain table); terms and
+  no-merchant gates.
+- **Backend.** New `GET /v1/webhooks/inbox` (permission `webhooks:read`, cursor
+  paginated, never selects `last_error`), tested in `webhooks.test.ts`.
+
+### Phase 4 review: resolved
+
+Both subagents (security + code) reviewed the diff; no critical/high. Fixed:
+server-side httpOnly sign-in (the MEDIUM); `formatMoney` respects the currency
+exponent; Net shows only for paid payments; eval rates round down and the tone
+matches; evals no longer mix agents; bad id/cursor URLs map to not-found/first
+page (plus root `error.tsx`/`not-found.tsx`); `AccountMenu` transitions are
+awaited; `CopyId` has a live-region + timer cleanup; table links are underlined
+(WCAG 1.4.1) with accessible names; tables have `aria-label`; a skip link; UTC
+timestamps; inbox cursor clamped to bigint; `env.ts` is server-only with a
+preview guard. **Not done yet (next session):** the webhook-inbox read API has
+tests but the three list/inbox/evals screens are only proven against fixtures —
+run `docker compose up` and exercise the real API once an owner adds a Supabase
+user; a Playwright a11y/visual pass; and the refund-action UI (needs step-up,
+phase 5). CLAUDE.md's old design brief is preserved below for the corrections.
+
+## Phase 4 / design brief (kept for reference)
+
+The five
 screenshots the owner has are **Manus mockups — reference for layout only**;
 their data and domain terms are wrong on purpose and the plan carries a
 correction list (page 20–22). Key corrections that still apply: cursor (not

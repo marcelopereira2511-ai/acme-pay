@@ -1,0 +1,132 @@
+import { z } from "zod";
+
+// View models for the dashboards, validated at the fetch boundary. These
+// mirror the backend's response shapes; the web app never imports server code.
+
+export const PAYMENT_STATUSES = [
+  "created",
+  "open",
+  "pending",
+  "paid",
+  "failed",
+  "expired",
+] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const REFUND_STATUSES = ["created", "pending", "succeeded", "failed"] as const;
+export type RefundStatus = (typeof REFUND_STATUSES)[number];
+
+export const paymentSchema = z.object({
+  id: z.string(),
+  status: z.enum(PAYMENT_STATUSES),
+  amount_minor: z.number().int(),
+  currency: z.string(),
+  description: z.string(),
+  provider_payment_id: z.string().nullable(),
+  checkout_url: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type Payment = z.infer<typeof paymentSchema>;
+
+export const paymentEventSchema = z.object({
+  from_status: z.enum(PAYMENT_STATUSES).nullable(),
+  to_status: z.enum(PAYMENT_STATUSES),
+  source: z.enum(["api", "provider", "webhook", "reconciliation"]),
+  occurred_at: z.string(),
+});
+export type PaymentEvent = z.infer<typeof paymentEventSchema>;
+
+export const ledgerEntrySchema = z.object({
+  transaction_id: z.string(),
+  kind: z.enum(["payment_captured", "payment_refunded"]),
+  account: z.enum(["provider_receivable", "merchant_balance"]),
+  direction: z.enum(["debit", "credit"]),
+  amount_minor: z.number().int(),
+  currency: z.string(),
+  created_at: z.string(),
+});
+export type LedgerEntry = z.infer<typeof ledgerEntrySchema>;
+
+export const refundSchema = z.object({
+  id: z.string(),
+  payment_id: z.string(),
+  status: z.enum(REFUND_STATUSES),
+  amount_minor: z.number().int(),
+  currency: z.string(),
+  reason: z.enum(["duplicate", "fraudulent", "requested_by_customer"]).nullable(),
+  provider_refund_id: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type Refund = z.infer<typeof refundSchema>;
+
+export const paymentDetailSchema = paymentSchema.extend({
+  refunded_minor: z.number().int(),
+  events: z.array(paymentEventSchema),
+  ledger_entries: z.array(ledgerEntrySchema),
+  refunds: z.array(refundSchema),
+});
+export type PaymentDetail = z.infer<typeof paymentDetailSchema>;
+
+export interface Page<T> {
+  readonly data: T[];
+  readonly nextCursor: string | null;
+}
+
+export const merchantSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  status: z.enum(["active", "suspended"]),
+  is_demo: z.boolean(),
+  role: z.enum(["owner", "admin", "developer", "analyst", "support"]),
+});
+export type Merchant = z.infer<typeof merchantSchema>;
+
+// The webhook inbox, as the dashboard shows it. last_error is deliberately
+// absent: the backend maps a failed event to a fixed, safe message.
+export const INBOX_STATUSES = ["received", "processed", "ignored", "failed"] as const;
+export type InboxStatus = (typeof INBOX_STATUSES)[number];
+
+export const inboxEventSchema = z.object({
+  id: z.string(),
+  provider_event_id: z.string(),
+  event_type: z.string(),
+  status: z.enum(INBOX_STATUSES),
+  outcome: z.string().nullable(),
+  attempts: z.number().int(),
+  duplicate_count: z.number().int(),
+  payment_id: z.string().nullable(),
+  provider_created_at: z.string(),
+  received_at: z.string(),
+  processed_at: z.string().nullable(),
+});
+export type InboxEvent = z.infer<typeof inboxEventSchema>;
+
+// Agent evaluations. The agents service is a later phase; the dashboard screen
+// and this shape exist now, fed by seed data until the agents run.
+export const evalRunSchema = z.object({
+  id: z.string(),
+  agent: z.enum(["support", "text2sql"]),
+  model: z.string(),
+  prompt_version: z.string(),
+  test_set_version: z.string(),
+  ran_at: z.string(),
+  categories: z.array(
+    z.object({
+      name: z.string(),
+      n: z.number().int(),
+      passed: z.number().int(),
+    }),
+  ),
+});
+export type EvalRun = z.infer<typeof evalRunSchema>;
+
+export type Role = Merchant["role"];
+
+export const teamMemberSchema = z.object({
+  user_id: z.string(),
+  role: z.enum(["owner", "admin", "developer", "analyst", "support"]),
+  created_at: z.string(),
+});
+export type TeamMember = z.infer<typeof teamMemberSchema>;

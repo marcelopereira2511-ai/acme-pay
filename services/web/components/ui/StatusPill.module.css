@@ -1,0 +1,42 @@
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+  color: var(--pill-fg);
+  background: var(--pill-bg);
+}
+
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.pill[data-tone="positive"] {
+  --pill-fg: var(--status-positive-fg);
+  --pill-bg: var(--status-positive-bg);
+}
+.pill[data-tone="info"] {
+  --pill-fg: var(--status-info-fg);
+  --pill-bg: var(--status-info-bg);
+}
+.pill[data-tone="pending"] {
+  --pill-fg: var(--status-pending-fg);
+  --pill-bg: var(--status-pending-bg);
+}
+.pill[data-tone="danger"] {
+  --pill-fg: var(--status-danger-fg);
+  --pill-bg: var(--status-danger-bg);
+}
+.pill[data-tone="neutral"] {
+  --pill-fg: var(--status-neutral-fg);
+  --pill-bg: var(--status-neutral-bg);
+}

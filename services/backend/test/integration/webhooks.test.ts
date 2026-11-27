@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { setMerchantScope, withTransaction } from "../../src/db/tenant.ts";
 import {
@@ -23,6 +24,7 @@ let env: EventsEnvironment;
 let merchant: TestMerchant;
 let otherMerchant: TestMerchant;
 let developer: TestUser;
+let analyst: TestUser;
 let outsider: TestUser;
 
 const SIX_MINUTES_MS = 360_000;
@@ -39,8 +41,10 @@ beforeAll(async () => {
   merchant = await env.createMerchant();
   otherMerchant = await env.createMerchant();
   developer = await env.createUser();
+  analyst = await env.createUser();
   outsider = await env.createUser();
   await env.addMember(merchant, developer, "developer");
+  await env.addMember(merchant, analyst, "analyst");
   await env.addMember(otherMerchant, outsider, "owner");
 });
 
@@ -636,5 +640,88 @@ describe("who can see and touch the inbox", () => {
     });
 
     await expect(attempt).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe("the webhook inbox read API", () => {
+  async function inbox(user: TestUser, query = ""): Promise<LightMyRequestResponse> {
+    return env.app.inject({
+      method: "GET",
+      url: `/v1/webhooks/inbox${query}`,
+      headers: await user.headers(),
+    });
+  }
+
+  test("lists a merchant's events, newest first, without the raw error text", async () => {
+    const payment = await createPayment(env, developer);
+    await postEvent(env, "checkout.session.completed", sessionObject(payment, "complete", "paid"));
+    await env.runInbox();
+
+    const response = await inbox(developer);
+    const body = response.json();
+    const row = body.data.find(
+      (event: { payment_id: string | null }) => event.payment_id === payment.id,
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(row).toMatchObject({
+      event_type: "checkout.session.completed",
+      status: "processed",
+      outcome: "applied",
+      payment_id: payment.id,
+    });
+    // The raw exception text is never in the response.
+    expect(Object.keys(row)).not.toContain("last_error");
+    // Newest first by id.
+    const ids = body.data.map((event: { id: string }) => Number(event.id));
+    expect(ids).toEqual([...ids].sort((a, b) => b - a));
+  });
+
+  test("cursor pagination returns each event once", async () => {
+    // Its own merchant, so the page counts are exactly these three events.
+    const fresh = await env.createMerchant();
+    const member = await env.createUser();
+    await env.addMember(fresh, member, "developer");
+    // Three payments, each with a webhook that links to it, so all three are
+    // visible to the merchant (an unlinked event stays unassigned).
+    for (let i = 0; i < 3; i += 1) {
+      const payment = await createPayment(env, member);
+      await postEvent(
+        env,
+        "checkout.session.completed",
+        sessionObject(payment, "complete", "paid"),
+      );
+    }
+    await env.runInbox();
+
+    const first = (await inbox(member, "?limit=2")).json();
+    const second = (await inbox(member, `?limit=2&cursor=${first.next_cursor}`)).json();
+    const seen = new Set<string>([
+      ...first.data.map((e: { id: string }) => e.id),
+      ...second.data.map((e: { id: string }) => e.id),
+    ]);
+
+    expect(first.data).toHaveLength(2);
+    expect(first.next_cursor).not.toBeNull();
+    expect(second.data).toHaveLength(1);
+    expect(seen.size).toBe(3);
+    expect(second.next_cursor).toBeNull();
+  });
+
+  test("an analyst may read the inbox; another merchant sees none of it", async () => {
+    const payment = await createPayment(env, developer);
+    await postEvent(env, "checkout.session.completed", sessionObject(payment, "complete", "paid"));
+    await env.runInbox();
+
+    const mine = await inbox(analyst);
+    const theirs = await inbox(outsider);
+
+    expect(mine.statusCode).toBe(200);
+    expect(
+      mine.json().data.some((e: { payment_id: string | null }) => e.payment_id === payment.id),
+    ).toBe(true);
+    expect(
+      theirs.json().data.some((e: { payment_id: string | null }) => e.payment_id === payment.id),
+    ).toBe(false);
   });
 });
