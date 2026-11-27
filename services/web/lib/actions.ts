@@ -1,0 +1,73 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { acceptTerms as acceptTermsApi } from "./api/client";
+import { MERCHANT_COOKIE } from "./api/session";
+import { usePreviewFixtures } from "./env";
+import { createClient } from "./supabase/server";
+
+const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
+
+const credentialsSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(1),
+});
+
+export interface SignInState {
+  readonly error?: string;
+}
+
+/**
+ * Signs in with email and password on the server, so Supabase's session (the
+ * access and refresh tokens) is written as httpOnly cookies a page script
+ * cannot read. One message for every failure, so it never reveals whether the
+ * email exists.
+ */
+export async function signIn(_previous: SignInState, formData: FormData): Promise<SignInState> {
+  const parsed = credentialsSchema.safeParse({
+    email: formData.get("email"),
+    password: formData.get("password"),
+  });
+  if (!parsed.success) {
+    return { error: "Enter your email and password." };
+  }
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  if (error) {
+    return { error: "Those credentials did not match. Check your email and password." };
+  }
+  redirect("/payments");
+}
+
+/** Switches the active merchant by setting a cookie the API reads via a header. */
+export async function selectMerchant(merchantId: string): Promise<void> {
+  const id = z.uuid().parse(merchantId);
+  const store = await cookies();
+  store.set(MERCHANT_COOKIE, id, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: ONE_YEAR_SECONDS,
+  });
+  redirect("/payments");
+}
+
+/** Records acceptance of the current Terms of Service, then enters the app. */
+export async function acceptTerms(version: string): Promise<void> {
+  await acceptTermsApi(version);
+  redirect("/payments");
+}
+
+/** Ends the session and returns to sign-in. */
+export async function signOut(): Promise<void> {
+  const store = await cookies();
+  store.delete(MERCHANT_COOKIE);
+  if (!usePreviewFixtures) {
+    const supabase = await createClient();
+    await supabase.auth.signOut();
+  }
+  redirect("/login");
+}

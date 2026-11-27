@@ -1,0 +1,344 @@
+import "server-only";
+
+import type {
+  EvalRun,
+  InboxEvent,
+  Merchant,
+  Payment,
+  PaymentDetail,
+  Refund,
+  TeamMember,
+} from "./types";
+
+// Sample data for preview builds only (WEB_PREVIEW_FIXTURES). It lets the UI
+// and all its states be built and reviewed without a live backend or a real
+// sign-in. Every status a screen must handle appears at least once. Never used
+// in production (see env.ts).
+
+const NOW = Date.parse("2026-11-22T14:30:00Z");
+const minutesAgo = (m: number) => new Date(NOW - m * 60_000).toISOString();
+
+export const sampleMerchant: Merchant = {
+  id: "00000000-0000-4000-8000-000000000001",
+  name: "Demo Merchant",
+  status: "active",
+  is_demo: true,
+  role: "owner",
+};
+
+interface SeedPayment extends Payment {
+  readonly detail: Pick<PaymentDetail, "refunded_minor" | "events" | "ledger_entries" | "refunds">;
+}
+
+function capture(payment: Payment): PaymentDetail["ledger_entries"] {
+  return [
+    {
+      transaction_id: `${payment.id}-cap`,
+      kind: "payment_captured",
+      account: "provider_receivable",
+      direction: "debit",
+      amount_minor: payment.amount_minor,
+      currency: payment.currency,
+      created_at: payment.updated_at,
+    },
+    {
+      transaction_id: `${payment.id}-cap`,
+      kind: "payment_captured",
+      account: "merchant_balance",
+      direction: "credit",
+      amount_minor: payment.amount_minor,
+      currency: payment.currency,
+      created_at: payment.updated_at,
+    },
+  ];
+}
+
+const paidRefund: Refund = {
+  id: "re-0001",
+  payment_id: "pay-paid-refunded",
+  status: "succeeded",
+  amount_minor: 500,
+  currency: "EUR",
+  reason: "requested_by_customer",
+  provider_refund_id: "re_test_9f2a1c",
+  created_at: minutesAgo(40),
+  updated_at: minutesAgo(39),
+};
+
+const seed: SeedPayment[] = [
+  {
+    id: "pay-paid-refunded",
+    status: "paid",
+    amount_minor: 4200,
+    currency: "EUR",
+    description: "Order 10294",
+    provider_payment_id: "cs_test_a1b2c3d4e5f6",
+    checkout_url: null,
+    created_at: minutesAgo(55),
+    updated_at: minutesAgo(39),
+    detail: {
+      refunded_minor: 500,
+      events: [
+        { from_status: null, to_status: "created", source: "api", occurred_at: minutesAgo(55) },
+        { from_status: "created", to_status: "open", source: "api", occurred_at: minutesAgo(55) },
+        { from_status: "open", to_status: "paid", source: "webhook", occurred_at: minutesAgo(50) },
+      ],
+      ledger_entries: [
+        ...capture({
+          id: "pay-paid-refunded",
+          amount_minor: 4200,
+          currency: "EUR",
+        } as Payment),
+        {
+          transaction_id: "re-0001-tx",
+          kind: "payment_refunded",
+          account: "merchant_balance",
+          direction: "debit",
+          amount_minor: 500,
+          currency: "EUR",
+          created_at: minutesAgo(39),
+        },
+        {
+          transaction_id: "re-0001-tx",
+          kind: "payment_refunded",
+          account: "provider_receivable",
+          direction: "credit",
+          amount_minor: 500,
+          currency: "EUR",
+          created_at: minutesAgo(39),
+        },
+      ],
+      refunds: [paidRefund],
+    },
+  },
+  {
+    id: "pay-open",
+    status: "open",
+    amount_minor: 1899,
+    currency: "EUR",
+    description: "Order 10295",
+    provider_payment_id: "cs_test_f6e5d4c3b2a1",
+    checkout_url: "https://checkout.stripe.test/c/cs_test_f6e5d4c3b2a1",
+    created_at: minutesAgo(12),
+    updated_at: minutesAgo(12),
+    detail: {
+      refunded_minor: 0,
+      events: [
+        { from_status: null, to_status: "created", source: "api", occurred_at: minutesAgo(12) },
+        { from_status: "created", to_status: "open", source: "api", occurred_at: minutesAgo(12) },
+      ],
+      ledger_entries: [],
+      refunds: [],
+    },
+  },
+  {
+    id: "pay-pending",
+    status: "pending",
+    amount_minor: 9900,
+    currency: "EUR",
+    description: "Order 10290 — bank debit",
+    provider_payment_id: "cs_test_11aa22bb33cc",
+    checkout_url: null,
+    created_at: minutesAgo(180),
+    updated_at: minutesAgo(174),
+    detail: {
+      refunded_minor: 0,
+      events: [
+        { from_status: null, to_status: "created", source: "api", occurred_at: minutesAgo(180) },
+        { from_status: "created", to_status: "open", source: "api", occurred_at: minutesAgo(180) },
+        {
+          from_status: "open",
+          to_status: "pending",
+          source: "webhook",
+          occurred_at: minutesAgo(174),
+        },
+      ],
+      ledger_entries: [],
+      refunds: [],
+    },
+  },
+  {
+    id: "pay-failed",
+    status: "failed",
+    amount_minor: 2500,
+    currency: "EUR",
+    description: "Order 10281 — bank debit",
+    provider_payment_id: "cs_test_44dd55ee66ff",
+    checkout_url: null,
+    created_at: minutesAgo(600),
+    updated_at: minutesAgo(540),
+    detail: {
+      refunded_minor: 0,
+      events: [
+        { from_status: null, to_status: "created", source: "api", occurred_at: minutesAgo(600) },
+        { from_status: "created", to_status: "open", source: "api", occurred_at: minutesAgo(600) },
+        {
+          from_status: "open",
+          to_status: "pending",
+          source: "webhook",
+          occurred_at: minutesAgo(595),
+        },
+        {
+          from_status: "pending",
+          to_status: "failed",
+          source: "webhook",
+          occurred_at: minutesAgo(540),
+        },
+      ],
+      ledger_entries: [],
+      refunds: [],
+    },
+  },
+  {
+    id: "pay-expired",
+    status: "expired",
+    amount_minor: 750,
+    currency: "EUR",
+    description: "Order 10277",
+    provider_payment_id: "cs_test_77gg88hh99ii",
+    checkout_url: null,
+    created_at: minutesAgo(90),
+    updated_at: minutesAgo(58),
+    detail: {
+      refunded_minor: 0,
+      events: [
+        { from_status: null, to_status: "created", source: "api", occurred_at: minutesAgo(90) },
+        { from_status: "created", to_status: "open", source: "api", occurred_at: minutesAgo(90) },
+        {
+          from_status: "open",
+          to_status: "expired",
+          source: "reconciliation",
+          occurred_at: minutesAgo(58),
+        },
+      ],
+      ledger_entries: [],
+      refunds: [],
+    },
+  },
+];
+
+export const samplePayments: Payment[] = seed.map(({ detail: _detail, ...payment }) => payment);
+
+export function samplePaymentDetail(id: string): PaymentDetail | undefined {
+  const row = seed.find((payment) => payment.id === id);
+  if (row === undefined) {
+    return undefined;
+  }
+  const { detail, ...payment } = row;
+  return { ...payment, ...detail };
+}
+
+export const sampleInbox: InboxEvent[] = [
+  {
+    id: "1012",
+    provider_event_id: "evt_1Px9aQ2eZvKYlo2C0a1b2c3d",
+    event_type: "checkout.session.completed",
+    status: "processed",
+    outcome: "applied",
+    attempts: 1,
+    duplicate_count: 2,
+    payment_id: "pay-paid-refunded",
+    provider_created_at: minutesAgo(50),
+    received_at: minutesAgo(50),
+    processed_at: minutesAgo(50),
+  },
+  {
+    id: "1011",
+    provider_event_id: "evt_1Px8bR2eZvKYlo2C9z8y7x6w",
+    event_type: "checkout.session.async_payment_failed",
+    status: "processed",
+    outcome: "applied",
+    attempts: 1,
+    duplicate_count: 0,
+    payment_id: "pay-failed",
+    provider_created_at: minutesAgo(540),
+    received_at: minutesAgo(540),
+    processed_at: minutesAgo(540),
+  },
+  {
+    id: "1010",
+    provider_event_id: "evt_1Px7cS2eZvKYlo2Cabcdef12",
+    event_type: "customer.created",
+    status: "ignored",
+    outcome: "unhandled_type",
+    attempts: 1,
+    duplicate_count: 0,
+    payment_id: null,
+    provider_created_at: minutesAgo(200),
+    received_at: minutesAgo(200),
+    processed_at: minutesAgo(200),
+  },
+  {
+    id: "1009",
+    provider_event_id: "evt_1Px6dT2eZvKYlo2C34567890",
+    event_type: "refund.updated",
+    status: "received",
+    outcome: null,
+    attempts: 0,
+    duplicate_count: 0,
+    payment_id: null,
+    provider_created_at: minutesAgo(3),
+    received_at: minutesAgo(3),
+    processed_at: null,
+  },
+  {
+    id: "1008",
+    provider_event_id: "evt_1Px5eU2eZvKYlo2Czyxwvuts",
+    event_type: "checkout.session.completed",
+    status: "failed",
+    outcome: "provider_mismatch",
+    attempts: 8,
+    duplicate_count: 0,
+    payment_id: null,
+    provider_created_at: minutesAgo(410),
+    received_at: minutesAgo(410),
+    processed_at: minutesAgo(400),
+  },
+];
+
+export const sampleTeam: TeamMember[] = [
+  // The first id matches the preview user, so the "you" marker shows.
+  { user_id: "preview-user", role: "owner", created_at: minutesAgo(40320) },
+  { user_id: "3a7c1e90-2222-4a00-8000-000000000002", role: "admin", created_at: minutesAgo(20160) },
+  {
+    user_id: "c4e8b215-3333-4a00-8000-000000000003",
+    role: "developer",
+    created_at: minutesAgo(10080),
+  },
+  {
+    user_id: "f0d9a6b4-4444-4a00-8000-000000000004",
+    role: "analyst",
+    created_at: minutesAgo(1440),
+  },
+];
+
+export const sampleEvalRuns: EvalRun[] = [
+  {
+    id: "run-2026-11-21",
+    agent: "support",
+    model: "vertex-gemini-2.5-flash",
+    prompt_version: "support@2026-11-20",
+    test_set_version: "support-set@2026-11-18",
+    ran_at: minutesAgo(1440),
+    categories: [
+      { name: "Refund status", n: 40, passed: 38 },
+      { name: "Payment lookup", n: 35, passed: 35 },
+      { name: "Out of scope → handoff", n: 25, passed: 22 },
+      { name: "Hallucination guard", n: 30, passed: 29 },
+    ],
+  },
+  {
+    id: "run-2026-11-14",
+    agent: "support",
+    model: "vertex-gemini-2.5-flash",
+    prompt_version: "support@2026-11-12",
+    test_set_version: "support-set@2026-11-18",
+    ran_at: minutesAgo(11520),
+    categories: [
+      { name: "Refund status", n: 40, passed: 34 },
+      { name: "Payment lookup", n: 35, passed: 33 },
+      { name: "Out of scope → handoff", n: 25, passed: 18 },
+      { name: "Hallucination guard", n: 30, passed: 27 },
+    ],
+  },
+];

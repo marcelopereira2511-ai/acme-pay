@@ -1,0 +1,272 @@
+import "server-only";
+
+import { z } from "zod";
+import { apiUrl, usePreviewFixtures } from "../env";
+import { createClient } from "../supabase/server";
+import {
+  sampleEvalRuns,
+  sampleInbox,
+  sampleMerchant,
+  samplePaymentDetail,
+  samplePayments,
+  sampleTeam,
+} from "./fixtures";
+import {
+  type EvalRun,
+  evalRunSchema,
+  type InboxEvent,
+  inboxEventSchema,
+  type Page,
+  type Payment,
+  type PaymentDetail,
+  paymentDetailSchema,
+  paymentSchema,
+  type TeamMember,
+  teamMemberSchema,
+} from "./types";
+
+const membershipSchema = z.object({
+  merchant_id: z.string(),
+  merchant_name: z.string(),
+  role: z.enum(["owner", "admin", "developer", "analyst", "support"]),
+  is_demo: z.boolean(),
+});
+export type Membership = z.infer<typeof membershipSchema>;
+
+const meSchema = z.object({
+  user_id: z.string(),
+  assurance_level: z.enum(["aal1", "aal2"]),
+  terms: z.object({ current_version: z.string(), accepted: z.boolean() }),
+  memberships: z.array(membershipSchema),
+});
+export type Me = z.infer<typeof meSchema>;
+
+/** The caller is not authenticated; the caller should redirect to sign-in. */
+export class UnauthorizedError extends Error {
+  override readonly name = "UnauthorizedError";
+}
+
+export class ApiError extends Error {
+  override readonly name = "ApiError";
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+const HTTP_UNAUTHORIZED = 401;
+
+async function accessToken(): Promise<string> {
+  const supabase = await createClient();
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (session?.access_token === undefined) {
+    throw new UnauthorizedError("no session");
+  }
+  return session.access_token;
+}
+
+interface FetchOptions {
+  readonly merchantId?: string;
+  /** Query string already encoded, without the leading `?`. */
+  readonly query?: string;
+}
+
+async function apiGet<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options: FetchOptions = {},
+): Promise<T> {
+  const token = await accessToken();
+  const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+  if (options.merchantId !== undefined) {
+    headers["x-merchant-id"] = options.merchantId;
+  }
+  const url = `${apiUrl}/v1${path}${options.query ? `?${options.query}` : ""}`;
+  const response = await fetch(url, { headers, cache: "no-store" });
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw new UnauthorizedError("api rejected the token");
+  }
+  const body = (await response.json()) as {
+    data?: unknown;
+    error?: { code: string; message: string };
+  };
+  if (!response.ok) {
+    const error = body.error ?? { code: "error", message: "Request failed" };
+    throw new ApiError(response.status, error.code, error.message);
+  }
+  return schema.parse(body.data);
+}
+
+const HTTP_NO_CONTENT = 204;
+
+/** A state-changing call with no response body to parse (e.g. accepting terms). */
+async function apiPost(path: string, body: unknown): Promise<void> {
+  const token = await accessToken();
+  const response = await fetch(`${apiUrl}/v1${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store",
+  });
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw new UnauthorizedError("api rejected the token");
+  }
+  if (!response.ok && response.status !== HTTP_NO_CONTENT) {
+    const parsed = (await response.json().catch(() => ({}))) as {
+      error?: { code: string; message: string };
+    };
+    const error = parsed.error ?? { code: "error", message: "Request failed" };
+    throw new ApiError(response.status, error.code, error.message);
+  }
+}
+
+export async function acceptTerms(version: string): Promise<void> {
+  if (usePreviewFixtures) {
+    return;
+  }
+  await apiPost("/terms/accept", { version });
+}
+
+const DEFAULT_PAGE_SIZE = 25;
+
+function pageQuery(cursor: string | undefined, limit = DEFAULT_PAGE_SIZE): string {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (cursor !== undefined) {
+    params.set("cursor", cursor);
+  }
+  return params.toString();
+}
+
+// --- Reads the dashboards use. Each returns fixtures in preview mode. ---
+
+export async function getMe(): Promise<Me> {
+  if (usePreviewFixtures) {
+    return {
+      user_id: "preview-user",
+      assurance_level: "aal2",
+      terms: { current_version: "2026-11-15", accepted: true },
+      memberships: [
+        {
+          merchant_id: sampleMerchant.id,
+          merchant_name: sampleMerchant.name,
+          role: sampleMerchant.role,
+          is_demo: sampleMerchant.is_demo,
+        },
+      ],
+    };
+  }
+  return apiGet("/me", meSchema);
+}
+
+const HTTP_BAD_REQUEST = 400;
+const HTTP_NOT_FOUND = 404;
+
+interface RawPage<Item> {
+  readonly data: Item[];
+  readonly next_cursor: string | null;
+}
+
+/**
+ * Reads one page, turning a rejected cursor into the first page rather than an
+ * error: a malformed `?cursor=` in the URL should not take the screen down.
+ */
+async function fetchPage<Item>(
+  path: string,
+  schema: z.ZodType<RawPage<Item>>,
+  merchantId: string,
+  cursor: string | undefined,
+): Promise<Page<Item>> {
+  const read = async (c: string | undefined): Promise<Page<Item>> => {
+    const page = await apiGet(path, schema, { merchantId, query: pageQuery(c) });
+    return { data: page.data, nextCursor: page.next_cursor };
+  };
+  try {
+    return await read(cursor);
+  } catch (error) {
+    if (cursor !== undefined && error instanceof ApiError && error.status === HTTP_BAD_REQUEST) {
+      return read(undefined);
+    }
+    throw error;
+  }
+}
+
+const paymentPageSchema = z.object({
+  data: z.array(paymentSchema),
+  next_cursor: z.string().nullable(),
+});
+
+export async function listPayments(merchantId: string, cursor?: string): Promise<Page<Payment>> {
+  if (usePreviewFixtures) {
+    return { data: samplePayments, nextCursor: null };
+  }
+  return fetchPage("/payments", paymentPageSchema, merchantId, cursor);
+}
+
+export async function getPaymentDetail(
+  merchantId: string,
+  id: string,
+): Promise<PaymentDetail | undefined> {
+  if (usePreviewFixtures) {
+    return samplePaymentDetail(id);
+  }
+  // A non-uuid id (a typo in the URL) is "not found", never a 500.
+  if (!z.uuid().safeParse(id).success) {
+    return undefined;
+  }
+  try {
+    return await apiGet(`/payments/${encodeURIComponent(id)}`, paymentDetailSchema, { merchantId });
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      (error.status === HTTP_NOT_FOUND || error.status === HTTP_BAD_REQUEST)
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+const inboxPageSchema = z.object({
+  data: z.array(inboxEventSchema),
+  next_cursor: z.string().nullable(),
+});
+
+export async function listInbox(merchantId: string, cursor?: string): Promise<Page<InboxEvent>> {
+  if (usePreviewFixtures) {
+    return { data: sampleInbox, nextCursor: null };
+  }
+  return fetchPage("/webhooks/inbox", inboxPageSchema, merchantId, cursor);
+}
+
+const teamPageSchema = z.object({
+  data: z.array(teamMemberSchema),
+  next_cursor: z.string().nullable(),
+});
+
+export async function listTeam(merchantId: string, cursor?: string): Promise<Page<TeamMember>> {
+  if (usePreviewFixtures) {
+    return { data: sampleTeam, nextCursor: null };
+  }
+  return fetchPage("/team", teamPageSchema, merchantId, cursor);
+}
+
+export async function getEvalRuns(merchantId: string): Promise<EvalRun[]> {
+  if (usePreviewFixtures) {
+    return sampleEvalRuns;
+  }
+  // The agents service and its evals arrive in a later phase; until then only a
+  // 404 (no such route yet) is the empty state — anything else must surface.
+  try {
+    return await apiGet("/agents/evals", z.array(evalRunSchema), { merchantId });
+  } catch (error) {
+    if (error instanceof ApiError && error.status === HTTP_NOT_FOUND) {
+      return [];
+    }
+    throw error;
+  }
+}

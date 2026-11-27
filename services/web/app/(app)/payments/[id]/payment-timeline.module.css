@@ -1,0 +1,77 @@
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+}
+
+/* The connector line between dots. */
+.step:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 14px;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--border-strong);
+}
+
+.dot {
+  width: 11px;
+  height: 11px;
+  margin-top: 3px;
+  border-radius: 50%;
+  border: 2px solid var(--surface);
+  box-shadow: 0 0 0 1.5px currentColor;
+}
+
+.dot[data-tone="positive"] {
+  color: var(--status-positive-fg);
+  background: var(--status-positive-fg);
+}
+.dot[data-tone="info"] {
+  color: var(--status-info-fg);
+  background: var(--status-info-fg);
+}
+.dot[data-tone="pending"] {
+  color: var(--status-pending-fg);
+  background: var(--status-pending-fg);
+}
+.dot[data-tone="danger"] {
+  color: var(--status-danger-fg);
+  background: var(--status-danger-fg);
+}
+.dot[data-tone="neutral"] {
+  color: var(--text-faint);
+  background: var(--text-faint);
+}
+
+.line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.status {
+  font-weight: 500;
+}
+
+.source {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.time {
+  display: block;
+  margin-top: 1px;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
