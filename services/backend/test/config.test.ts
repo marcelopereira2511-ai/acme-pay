@@ -10,6 +10,7 @@ describe("loadConfig", () => {
       HOST: "0.0.0.0",
       PORT: 8080,
       LOG_LEVEL: "info",
+      TRUST_PROXY_HOPS: 0,
     });
   });
 

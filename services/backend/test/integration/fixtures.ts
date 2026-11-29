@@ -20,6 +20,13 @@ import { buildWorkerServer } from "../../src/worker/server.ts";
 import { bearer, issueToken, type TokenOptions, testVerifier } from "../helpers/tokens.ts";
 
 export const STEP_UP_MAX_AGE_SECONDS = 300;
+
+/**
+ * Budget for the servers built here. These tests exercise payments, refunds and
+ * webhooks with one user and one address making dozens of requests, which the
+ * real limits would refuse. The limits have their own tests (rate-limit*.test.ts).
+ */
+const UNLIMITED = 1_000_000;
 export const WEBHOOK_SECRET = "whsec_integration_test_secret";
 export const TASK_TOKEN = "integration-test-task-token-0123456789";
 /** After this many failed attempts the inbox sets an event aside. */
@@ -231,6 +238,7 @@ async function build(
           webhookSecret: WEBHOOK_SECRET,
           toleranceSeconds: 300,
           now,
+          rateLimits: { ipPerMinute: UNLIMITED },
         });
   const webhooksUrl =
     webhooks === undefined ? undefined : await webhooks.listen({ host: "127.0.0.1", port: 0 });
@@ -259,6 +267,7 @@ async function build(
     verifyToken: testVerifier,
     now,
     stepUpMaxAgeSeconds: STEP_UP_MAX_AGE_SECONDS,
+    rateLimits: { userPerMinute: UNLIMITED, sensitive: {} },
   });
 
   const base: TestEnvironment = {

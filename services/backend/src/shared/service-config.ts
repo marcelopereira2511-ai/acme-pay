@@ -23,6 +23,12 @@ export const databaseEnv = {
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(MAX_POOL_MAX).default(DEFAULT_POOL_MAX),
 };
 
+/** Environment of every service that counts requests to limit them. */
+export const rateLimitEnv = {
+  /** Where the counters live, shared by every instance of every service. */
+  REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+};
+
 /** Environment of every service that calls the payment provider. */
 export const providerEnv = {
   /**

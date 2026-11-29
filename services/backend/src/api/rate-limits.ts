@@ -1,0 +1,52 @@
+import type { FastifyRequest } from "fastify";
+import type { LimitResolution } from "../shared/rate-limit.ts";
+
+/**
+ * Requests a minute per signed-in user. The numbers are what a merchant's own
+ * server and a person using the dashboard stay well under; they are not a
+ * measured capacity.
+ *
+ * There is deliberately no per-address limit here. The dashboard calls this API
+ * from its own server, so every dashboard user arrives from one address and
+ * would share one budget: a single person reloading pages would lock out every
+ * other. Floods of anonymous requests are the cloud edge's job (ADR 0014).
+ */
+export interface ApiRateLimits {
+  /** For any route not listed in `sensitive`. */
+  readonly userPerMinute: number;
+  /**
+   * Routes that move money, call the provider or change who may do what get
+   * their own, smaller budget, keyed "METHOD /full/route/pattern".
+   */
+  readonly sensitive: Readonly<Record<string, number>>;
+}
+
+export const API_RATE_LIMITS: ApiRateLimits = {
+  userPerMinute: 120,
+  sensitive: {
+    "POST /v1/payments": 30,
+    "POST /v1/payments/:paymentId/refresh": 30,
+    "POST /v1/payments/:paymentId/refunds": 10,
+    "PATCH /v1/team/:userId": 10,
+    "POST /v1/terms/accept": 10,
+  },
+};
+
+const GENERAL_GROUP = "general";
+
+/**
+ * Who is counted and with what budget: the user, under the route's own budget
+ * if it is sensitive and the general one otherwise.
+ */
+export function resolveUserLimit(
+  request: FastifyRequest,
+  userId: string,
+  limits: ApiRateLimits,
+): LimitResolution {
+  const route = `${request.method} ${request.routeOptions.url ?? ""}`;
+  const sensitive = limits.sensitive[route];
+  if (sensitive !== undefined) {
+    return { key: `${userId}:${route}`, perMinute: sensitive };
+  }
+  return { key: `${userId}:${GENERAL_GROUP}`, perMinute: limits.userPerMinute };
+}

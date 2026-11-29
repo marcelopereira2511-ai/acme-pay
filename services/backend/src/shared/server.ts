@@ -12,7 +12,21 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_INTERNAL_ERROR = 500;
 
+const SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "x-content-type-options": "nosniff",
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "cross-origin-resource-policy": "same-origin",
+  "strict-transport-security": "max-age=31536000",
+};
+
 export type ServiceName = "api" | "webhooks" | "worker" | "provider-simulator";
+
+/** Hop 0 is the socket peer. Trusting `hops` of them yields the address behind the last proxy. */
+function trustFirstHops(hops: number): (address: string, hop: number) => boolean {
+  return (_address, hop) => hop < hops;
+}
 
 function clientErrorStatus(error: FastifyError): number | undefined {
   const status = error.statusCode;
@@ -30,6 +44,10 @@ function clientErrorStatus(error: FastifyError): number | undefined {
 export function buildServer(serviceName: ServiceName, config: Config): FastifyInstance {
   const app = Fastify({
     bodyLimit: BODY_LIMIT_BYTES,
+    // Trust the first N hops and no more; with none, use the socket. Fastify's
+    // numeric form is not honoured (it silently keeps the proxy's address), so
+    // the rule is spelled out as a function.
+    trustProxy: config.TRUST_PROXY_HOPS > 0 ? trustFirstHops(config.TRUST_PROXY_HOPS) : false,
     genReqId: () => `${TRACE_ID_PREFIX}${randomUUID()}`,
     logger:
       config.NODE_ENV === "test"
@@ -42,6 +60,19 @@ export function buildServer(serviceName: ServiceName, config: Config): FastifyIn
               req: (request) => ({ method: request.method, path: request.url.split("?")[0] }),
             },
           },
+  });
+
+  // Every response is JSON for a program, never a page for a browser: nothing
+  // should be sniffed, framed, cached or leak the address it was asked at.
+  // Strict-Transport-Security is sent from here and reaches the client through
+  // the TLS edge; a client that sees plain http ignores it, so it is harmless
+  // on a laptop.
+  app.addHook("onSend", async (_request, reply) => {
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) {
+      if (!reply.hasHeader(name)) {
+        reply.header(name, value);
+      }
+    }
   });
 
   app.get("/healthz", async () => ({ status: "ok", service: serviceName }));

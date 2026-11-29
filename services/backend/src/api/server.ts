@@ -1,8 +1,10 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { Config } from "../shared/config.ts";
 import { unauthenticated } from "../shared/errors.ts";
+import { addRateLimit, registerRateLimiter } from "../shared/rate-limit.ts";
 import { buildServer } from "../shared/server.ts";
 import type { ApiDependencies } from "./dependencies.ts";
+import { API_RATE_LIMITS, resolveUserLimit } from "./rate-limits.ts";
 import { registerAccountRoutes } from "./routes/account.ts";
 import { registerMerchantRoutes } from "./routes/merchant.ts";
 import { registerPaymentRoutes } from "./routes/payments.ts";
@@ -27,15 +29,34 @@ function bearerToken(request: FastifyRequest): string {
 export function buildApiServer(config: Config, deps: ApiDependencies): FastifyInstance {
   const app = buildServer("api", config);
 
+  const limits = deps.rateLimits ?? API_RATE_LIMITS;
+
   app.addHook("onClose", async () => {
     await deps.pool.end();
   });
+
+  registerRateLimiter(app, "api", deps.rateLimitRedis);
 
   app.register(
     async (v1) => {
       v1.decorateRequest("identity", undefined);
       v1.addHook("onRequest", async (request) => {
         request.identity = await deps.verifyToken(bearerToken(request));
+      });
+      // After the token is verified, so the budget follows the person. There is
+      // no per-address limit: the dashboard calls from one address, so it would
+      // be one budget for every user of it. If the counters are down, serve:
+      // the token check, the step-up rule and the database constraints still
+      // stand, and this layer only slows abuse down.
+      addRateLimit(v1, {
+        name: "user",
+        resolve: (request) => {
+          if (request.identity === undefined) {
+            throw new Error("the user limit ran before the token was verified");
+          }
+          return resolveUserLimit(request, request.identity.userId, limits);
+        },
+        onStoreFailure: "allow",
       });
 
       registerAccountRoutes(v1, deps);
