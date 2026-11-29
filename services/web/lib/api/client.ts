@@ -76,11 +76,11 @@ interface FetchOptions {
   readonly query?: string;
 }
 
-async function apiGet<T>(
+/** Fetches a path and returns the parsed JSON body, throwing on any API error. */
+async function apiGetBody(
   path: string,
-  schema: z.ZodType<T>,
-  options: FetchOptions = {},
-): Promise<T> {
+  options: FetchOptions,
+): Promise<{ data?: unknown; next_cursor?: unknown }> {
   const token = await accessToken();
   const headers: Record<string, string> = { authorization: `Bearer ${token}` };
   if (options.merchantId !== undefined) {
@@ -93,13 +93,37 @@ async function apiGet<T>(
   }
   const body = (await response.json()) as {
     data?: unknown;
+    next_cursor?: unknown;
     error?: { code: string; message: string };
   };
   if (!response.ok) {
     const error = body.error ?? { code: "error", message: "Request failed" };
     throw new ApiError(response.status, error.code, error.message);
   }
+  return body;
+}
+
+/** A single resource or a plain array: the API wraps it as `{ data: ... }`. */
+async function apiGet<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options: FetchOptions = {},
+): Promise<T> {
+  const body = await apiGetBody(path, options);
   return schema.parse(body.data);
+}
+
+/**
+ * A paginated list: the API answers `{ data: [...], next_cursor }`, so the
+ * schema describes the whole body. Unwrapping `data` here would drop the cursor.
+ */
+async function apiGetPage<T>(
+  path: string,
+  schema: z.ZodType<T>,
+  options: FetchOptions = {},
+): Promise<T> {
+  const body = await apiGetBody(path, options);
+  return schema.parse({ data: body.data, next_cursor: body.next_cursor ?? null });
 }
 
 const HTTP_NO_CONTENT = 204;
@@ -182,7 +206,7 @@ async function fetchPage<Item>(
   cursor: string | undefined,
 ): Promise<Page<Item>> {
   const read = async (c: string | undefined): Promise<Page<Item>> => {
-    const page = await apiGet(path, schema, { merchantId, query: pageQuery(c) });
+    const page = await apiGetPage(path, schema, { merchantId, query: pageQuery(c) });
     return { data: page.data, nextCursor: page.next_cursor };
   };
   try {
