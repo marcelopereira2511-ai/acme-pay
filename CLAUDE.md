@@ -24,22 +24,22 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Where the project stands (2026-11-16)
 
-| Phase                                                              | Status                                                                                                       |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                           |
-| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                           |
-| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                           |
-| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                           |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                    |
-| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built") |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + security headers built (see "Phase 5 as built"); the rest not started      |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                  |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                  |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                  |
+| Phase                                                              | Status                                                                                                                     |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                         |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                         |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                         |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                         |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                  |
+| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")               |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action built (see "Phase 5 as built"); the rest not started |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-408 tests pass locally (218 unit — 168 backend, 50 web; 190 integration against
+632 tests pass locally (442 unit — 168 backend, 274 web; 190 integration against
 real Postgres in Testcontainers). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
@@ -225,8 +225,8 @@ inbox, Agent evals; everything else is plain tables.
 ## Phase 5 as built so far (ADR 0014)
 
 Phase 5 is split into blocks, each its own PR: **5a** rate limits and security
-headers (built), then step-up in the dashboard and the refund screen, GDPR
-rights and retention, proof-of-work login (ALTCHA), legal texts and the threat
+headers and **5b** step-up in the dashboard and the refund screen (both built),
+then GDPR rights and retention, proof-of-work login (ALTCHA), legal texts and the threat
 model, then the usual security and code reviews. What 5a did:
 
 - **Rate limits.** `src/shared/rate-limit.ts` (one plugin registration per
@@ -269,6 +269,55 @@ model, then the usual security and code reviews. What 5a did:
   Radix component injects an unnonced `<style>`, add a hash or pass it the
   nonce. Also unverified: the right `TRUST_PROXY_HOPS` behind a real load
   balancer, which the Terraform does not set yet (phase 6 checklist).
+
+## Phase 5b as built: step-up and the refund action (ADR 0015)
+
+- **Where.** Code screen `app/(auth)/step-up/`; refund dialog
+  `app/(app)/payments/[id]/refund-dialog.tsx`; server actions
+  `lib/refund-actions.ts` and `lib/step-up-actions.ts` (both `"use server"`, so
+  they export only async functions and types; constants and shared words live in
+  `lib/step-up-messages.ts` and friends). All Supabase MFA calls are made by the
+  dashboard's server, so the browser never talks to Supabase.
+- **Refund rules live in small pure modules, each tested:** `lib/money-input.ts`
+  (text to minor units, no floats; `amountInputValue` is its inverse),
+  `lib/refund-errors.ts` (API status and code to a fixed message plus what to do
+  with the Idempotency-Key: `edit`, `fresh` or `same`), `lib/refund.ts` (what is
+  left to refund, who may), `lib/redirect.ts` (`safeNextPath`, `stepUpUrl`),
+  `lib/attempt-limit.ts` (per-person throttle, in memory, per instance).
+- **Gotchas found the hard way.**
+  - **React 19 resets a form that has an `action` after every run, including a
+    failed one.** Controlled text inputs survive and a `<select>` does not. The
+    dialog therefore keeps its fields in state and submits by hand inside
+    `startTransition`. Do not go back to `<form action={...}>` for a form whose
+    fields must survive an error.
+  - The API answers `200` to a repeated Idempotency-Key with the refund it
+    already made, even a refused one. `postRefund` reads `data.status`.
+  - A radix dialog injects a `<style>` for its scroll lock; the CSP blocks it
+    without a nonce. `components/StyleNonce.tsx` reads the nonce from the
+    document (never from a prop: a revalidation is a new request with a new
+    nonce) and hands it to `get-nonce`, which Radix consults.
+  - **`next dev` blocks `127.0.0.1`** ("Blocked cross-origin request to Next.js
+    dev resource"), so the page never hydrates. Open `http://localhost:3100`.
+  - Component tests (`*.test.tsx`) opt in to a DOM with a `// @vitest-environment
+    happy-dom` first line; the rest stay in plain Node. The DOM libraries are
+    pinned dev dependencies; `@testing-library/user-event` is not used (its latest
+    release was under two weeks old), `fireEvent` is.
+  - Never put a backtick inside a bash heredoc here (see the Phase 3 note); write
+    files with the Write or Edit tools.
+- **Repeating the live check of 5b** needs an authenticator app on a phone and
+  TOTP enabled in the Supabase project (Authentication, Sign In / Providers,
+  Multi-Factor). The local database has "Order 2001", a paid payment whose
+  provider session exists in the simulator (created through the simulator's
+  Stripe-shaped API with a `sk_test_` bearer, then written to the database with
+  SQL), so a refund there can complete. The other seeded payments have no session
+  at the simulator and end as "provider refused".
+- **Not verified yet.** The whole path with a real Supabase user, a real second
+  factor and a real token (also ADR 0006's open claim); the signed-in screens
+  under the production CSP. **Known limit, not code:** a session with only a
+  password can enrol its own authenticator on an account that has none, so
+  Supabase's enrolment emails and requiring the app at onboarding are the
+  mitigation. Focus is lost, and nothing announces success, when a full refund
+  removes the Refund button.
 
 ## Open items (from the plan, updated)
 

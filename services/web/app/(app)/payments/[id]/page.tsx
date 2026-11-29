@@ -9,10 +9,13 @@ import { Money } from "../../../../components/ui/Money";
 import { StatusPill } from "../../../../components/ui/StatusPill";
 import { getPaymentDetail } from "../../../../lib/api/client";
 import { requireActive } from "../../../../lib/api/session";
-import { formatDateTime, paymentTone } from "../../../../lib/format";
+import { formatDateTime, formatMoney, paymentTone } from "../../../../lib/format";
+import { amountInputValue } from "../../../../lib/money-input";
+import { canRefund, refundableMinor } from "../../../../lib/refund";
 import { LedgerTable } from "./ledger-table";
 import styles from "./payment-detail.module.css";
 import { PaymentTimeline } from "./payment-timeline";
+import { RefundDialog } from "./refund-dialog";
 import { RefundsTable } from "./refunds-table";
 
 type Params = Promise<{ id: string }>;
@@ -45,6 +48,10 @@ export default async function PaymentDetailPage({ params }: { params: Params }) 
   const net = payment.status === "paid" ? payment.amount_minor - payment.refunded_minor : null;
   const checkoutUrl = payment.checkout_url !== null ? safeHttpUrl(payment.checkout_url) : undefined;
 
+  // The button is for people the API would let refund; the API still decides.
+  const refundable = refundableMinor(payment);
+  const showRefund = canRefund(merchant.role) && refundable > 0;
+
   return (
     <>
       <Link href="/payments" className={styles.back}>
@@ -64,15 +71,26 @@ export default async function PaymentDetailPage({ params }: { params: Params }) 
           </h1>
           <p className={styles.desc}>{payment.description}</p>
         </div>
-        {checkoutUrl !== undefined && (
-          <Button asChild variant="secondary" size="sm">
-            <a href={checkoutUrl} target="_blank" rel="noopener noreferrer">
-              Open checkout
-              <ExternalIcon width={14} height={14} />
-              <span className="sr-only">(opens in a new tab)</span>
-            </a>
-          </Button>
-        )}
+        <div className={styles.actions}>
+          {showRefund && (
+            <RefundDialog
+              paymentId={payment.id}
+              currency={payment.currency}
+              leftToRefund={formatMoney(refundable, payment.currency)}
+              startingAmount={amountInputValue(refundable, payment.currency)}
+              idempotencyKey={crypto.randomUUID()}
+            />
+          )}
+          {checkoutUrl !== undefined && (
+            <Button asChild variant="secondary" size="sm">
+              <a href={checkoutUrl} target="_blank" rel="noopener noreferrer">
+                Open checkout
+                <ExternalIcon width={14} height={14} />
+                <span className="sr-only">(opens in a new tab)</span>
+              </a>
+            </Button>
+          )}
+        </div>
       </div>
 
       <dl className={styles.facts}>

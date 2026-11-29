@@ -13,6 +13,9 @@ export const PAYMENT_STATUSES = [
 ] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
+export const REFUND_REASONS = ["duplicate", "fraudulent", "requested_by_customer"] as const;
+export type RefundReason = (typeof REFUND_REASONS)[number];
+
 export const REFUND_STATUSES = ["created", "pending", "succeeded", "failed"] as const;
 export type RefundStatus = (typeof REFUND_STATUSES)[number];
 
@@ -54,7 +57,7 @@ export const refundSchema = z.object({
   status: z.enum(REFUND_STATUSES),
   amount_minor: z.number().int(),
   currency: z.string(),
-  reason: z.enum(["duplicate", "fraudulent", "requested_by_customer"]).nullable(),
+  reason: z.enum(REFUND_REASONS).nullable(),
   provider_refund_id: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),

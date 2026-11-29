@@ -25,7 +25,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 import nextConfig from "../next.config";
-import { proxy } from "../proxy";
+import { proxy, config as proxyConfig } from "../proxy";
 
 const REQUEST_HEADER_PREFIX = "x-middleware-request-";
 
@@ -118,6 +118,39 @@ describe("proxy: the Content-Security-Policy of every page", () => {
       expect(setCookie).toContain("sb-test-auth-token=refreshed");
       expect(setCookie.toLowerCase()).toContain("httponly");
     });
+  });
+});
+
+describe("proxy: which paths it covers", () => {
+  // The matcher is a path pattern whose body is a regular expression.
+  const covered = new RegExp(`^${proxyConfig.matcher[0]}$`);
+
+  it.each([
+    "/payments",
+    "/payments/0b6d0f0e-8b0a-4c5e-9a53-1c2f4d5e6a7b",
+    "/login",
+    "/step-up",
+    "/",
+  ])("covers the page %j", (path) => {
+    expect(covered.test(path)).toBe(true);
+  });
+
+  it.each(["/_next/static/chunks/app.js", "/_next/image", "/favicon.ico", "/healthz"])(
+    "leaves %j alone: nothing to protect and nothing to refresh",
+    (path) => {
+      expect(covered.test(path)).toBe(false);
+    },
+  );
+
+  it.each([
+    "/healthzx",
+    "/healthz/extra",
+    "/_next/staticfoo",
+    "/_next/imagefoo",
+    "/favicon.icoX",
+    "/faviconXico",
+  ])("does not let %j slip past on a look-alike prefix", (path) => {
+    expect(covered.test(path)).toBe(true);
   });
 });
 
