@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { baseEnvSchema, loadEnv } from "../shared/config.ts";
-import { databaseEnv, providerEnv } from "../shared/service-config.ts";
+import { databaseEnv, providerEnv, rateLimitEnv } from "../shared/service-config.ts";
 
 const DEFAULT_STEP_UP_MAX_AGE_SECONDS = 300;
 const MAX_STEP_UP_MAX_AGE_SECONDS = 3600;
 const apiEnvSchema = baseEnvSchema.extend({
   ...databaseEnv,
+  ...rateLimitEnv,
   /** Supabase Auth issuer, for example https://<ref>.supabase.co/auth/v1 */
   AUTH_ISSUER: z.url(),
   /** Where the issuer publishes its public signing keys. */

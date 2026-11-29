@@ -32,14 +32,14 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 | 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                           |
 | 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                    |
 | 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built") |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started                                                                                                  |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + security headers built (see "Phase 5 as built"); the rest not started      |
 | 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                  |
 | 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                  |
 | 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                  |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-348 tests pass locally (161 unit — 136 backend, 25 web; 187 integration against
+408 tests pass locally (218 unit — 168 backend, 50 web; 190 integration against
 real Postgres in Testcontainers). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
@@ -221,6 +221,54 @@ must be mapped to a fixed message before it is shown to a merchant.
 the frontend skills (`frontend-design-direction`, `dataviz` for charts) before
 writing UI code.** Only 3 screens get max polish: Payment detail, Webhook
 inbox, Agent evals; everything else is plain tables.
+
+## Phase 5 as built so far (ADR 0014)
+
+Phase 5 is split into blocks, each its own PR: **5a** rate limits and security
+headers (built), then step-up in the dashboard and the refund screen, GDPR
+rights and retention, proof-of-work login (ALTCHA), legal texts and the threat
+model, then the usual security and code reviews. What 5a did:
+
+- **Rate limits.** `src/shared/rate-limit.ts` (one plugin registration per
+  server, explicit checks per layer) and `src/api/rate-limits.ts` (the numbers).
+  The API limits **per user** after the token, with a smaller budget of its own
+  for sensitive routes; the webhook receiver limits **per address**. There is
+  deliberately **no per-address limit on the API**: the dashboard calls it from
+  one address, so every dashboard user would share one budget (this was in the
+  first draft and both reviews caught it). The API serves uncounted if Redis is
+  down, the receiver answers 503. `REDIS_URL` is required by the API and the
+  receiver; `TRUST_PROXY_HOPS` (default 0) is how many proxies to trust.
+- **Gotchas found the hard way.**
+  - Fastify 5's numeric `trustProxy` is silently ignored (it keeps the proxy
+    address), so `trustFirstHops` is a function.
+  - A custom `keyGenerator` bypasses the plugin's IPv6 /64 grouping; use
+    `addressKey`.
+  - Never log an ioredis error object: it carries the failed command, with the
+    Redis password or the caller's address. Use `describeStoreError`.
+  - The plugin's `skipOnError` swallows store errors silently, so it is not
+    used; the fail-open/closed choice is made in `addRateLimit`.
+  - The integration fixtures build the servers with huge budgets (`UNLIMITED` in
+    `test/integration/fixtures.ts`); without that, dozens of requests from one
+    user hit `429` and 32 unrelated tests fail. Phase 6's k6 needs its own
+    budgets the same way.
+  - `test/rate-limit.test.ts` fails if a key of the sensitive-route table names
+    no real route, or if a new `POST`/`PUT`/`PATCH`/`DELETE` under `/v1` has no
+    budget and no explicit exemption.
+  - `ip-address` (a dependency of the plugin) is pinned to 10.7.6 by an npm
+    override in the root `package.json`, because 10.7.7 was a day old. If
+    `npm install` ever drops its lockfile entry, the plugin stops loading.
+- **Headers.** One `onSend` hook in `src/shared/server.ts` for every backend
+  service. The dashboard's CSP (`lib/csp.ts`, set in `proxy.ts` with a fresh
+  nonce) keeps scripts and style elements strict and allows style _attributes_
+  inline; the static headers are in `next.config.ts`.
+- **Not verified yet.** The signed-in screens under the production CSP in a
+  browser (the production login page is clean). The preview build refuses
+  production mode on purpose, and in dev the Next overlay produces many
+  `style-src` warnings that are not ours. Check with DevTools open on the
+  running stack (`docker compose up --build`), including the account menu. If a
+  Radix component injects an unnonced `<style>`, add a hash or pass it the
+  nonce. Also unverified: the right `TRUST_PROXY_HOPS` behind a real load
+  balancer, which the Terraform does not set yet (phase 6 checklist).
 
 ## Open items (from the plan, updated)
 

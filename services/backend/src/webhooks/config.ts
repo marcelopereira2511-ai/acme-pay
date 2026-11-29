@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { baseEnvSchema, loadEnv } from "../shared/config.ts";
-import { databaseEnv } from "../shared/service-config.ts";
+import { databaseEnv, rateLimitEnv } from "../shared/service-config.ts";
 
 const DEFAULT_TOLERANCE_SECONDS = 300;
 const MAX_TOLERANCE_SECONDS = 600;
 
 const webhooksEnvSchema = baseEnvSchema.extend({
   ...databaseEnv,
+  ...rateLimitEnv,
   /**
    * The secret Stripe signs notifications with. It is the only thing that
    * tells a notification from Stripe apart from one made up by anybody who

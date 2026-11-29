@@ -18,6 +18,8 @@ x-backend: &backend
     # the migrate job uses the owner role.
     DATABASE_URL: postgres://acme_app:${APP_DATABASE_PASSWORD:-acme_app_local_only}@postgres:5432/acme_pay
     REDIS_URL: redis://redis:6379
+    # Reverse proxies in front of the service; none locally. See .env.example.
+    TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-0}
     PUBSUB_EMULATOR_HOST: pubsub:8085
     PUBSUB_PROJECT_ID: acme-pay-local
   depends_on:

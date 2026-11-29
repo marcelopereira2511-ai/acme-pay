@@ -426,14 +426,28 @@ describe("configuration of the event services", () => {
     PUBSUB_PROJECT_ID: "acme-pay-local",
   };
 
+  const webhooks = { ...database, REDIS_URL: "redis://redis:6379" };
+
   test("the webhook receiver does not start without a signing secret", () => {
-    expect(() => loadWebhooksConfig(database)).toThrow("STRIPE_WEBHOOK_SECRET");
-    expect(() => loadWebhooksConfig({ ...database, STRIPE_WEBHOOK_SECRET: "secret" })).toThrow(
+    expect(() => loadWebhooksConfig(webhooks)).toThrow("STRIPE_WEBHOOK_SECRET");
+    expect(() => loadWebhooksConfig({ ...webhooks, STRIPE_WEBHOOK_SECRET: "secret" })).toThrow(
       "STRIPE_WEBHOOK_SECRET",
     );
     expect(
-      loadWebhooksConfig({ ...database, STRIPE_WEBHOOK_SECRET: SECRET }).WEBHOOK_TOLERANCE_SECONDS,
+      loadWebhooksConfig({ ...webhooks, STRIPE_WEBHOOK_SECRET: SECRET }).WEBHOOK_TOLERANCE_SECONDS,
     ).toBe(300);
+  });
+
+  test("the webhook receiver does not start without somewhere to count requests", () => {
+    const withSecret = { ...database, STRIPE_WEBHOOK_SECRET: SECRET };
+
+    expect(() => loadWebhooksConfig(withSecret)).toThrow("REDIS_URL");
+    expect(() => loadWebhooksConfig({ ...withSecret, REDIS_URL: "http://redis:6379" })).toThrow(
+      "REDIS_URL",
+    );
+    expect(
+      loadWebhooksConfig({ ...withSecret, REDIS_URL: "rediss://default:x@host:6379" }).REDIS_URL,
+    ).toBe("rediss://default:x@host:6379");
   });
 
   test("the worker does not start without a task token of some length", () => {

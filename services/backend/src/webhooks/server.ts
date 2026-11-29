@@ -1,12 +1,21 @@
 import type { FastifyInstance } from "fastify";
+import type { Redis } from "ioredis";
 import type pg from "pg";
 import { type VerifiedEvent, verifyWebhook } from "../payments/stripe-webhooks.ts";
 import type { Config } from "../shared/config.ts";
 import { HttpError } from "../shared/errors.ts";
+import { addRateLimit, addressKey, registerRateLimiter } from "../shared/rate-limit.ts";
 import { buildServer } from "../shared/server.ts";
 
 const HTTP_BAD_REQUEST = 400;
 const SIGNATURE_HEADER = "stripe-signature";
+
+export interface WebhooksRateLimits {
+  /** Per address. Stripe sends a handful a second at most; this is far above that. */
+  readonly ipPerMinute: number;
+}
+
+export const WEBHOOKS_RATE_LIMITS: WebhooksRateLimits = { ipPerMinute: 300 };
 
 /** Everything the webhook receiver talks to. Tests pass their own. */
 export interface WebhooksDependencies {
@@ -15,6 +24,10 @@ export interface WebhooksDependencies {
   readonly webhookSecret: string;
   readonly toleranceSeconds: number;
   readonly now: () => Date;
+  /** Shared counters for the rate limit. Unset: counted in this process (tests). */
+  readonly rateLimitRedis?: Redis;
+  /** Unset: the defaults. Tests pass small budgets. */
+  readonly rateLimits?: WebhooksRateLimits;
 }
 
 /**
@@ -46,8 +59,20 @@ async function storeEvent(pool: pg.Pool, event: VerifiedEvent): Promise<boolean>
 export function buildWebhooksServer(config: Config, deps: WebhooksDependencies): FastifyInstance {
   const app = buildServer("webhooks", config);
 
+  const limits = deps.rateLimits ?? WEBHOOKS_RATE_LIMITS;
+
   app.addHook("onClose", async () => {
     await deps.pool.end();
+  });
+
+  registerRateLimiter(app, "webhooks", deps.rateLimitRedis);
+  // This is the only service reachable from the internet that writes to the
+  // database with nothing in front of it but a signature. If the counters are
+  // down it refuses: Stripe retries for days, and reconciliation covers the gap.
+  addRateLimit(app, {
+    name: "ip",
+    resolve: (request) => ({ key: addressKey(request), perMinute: limits.ipPerMinute }),
+    onStoreFailure: "refuse",
   });
 
   app.register(async (stripe) => {

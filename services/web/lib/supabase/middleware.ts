@@ -1,5 +1,5 @@
 import { type CookieOptions, createServerClient } from "@supabase/ssr";
-import { type NextRequest, NextResponse } from "next/server";
+import type { NextRequest, NextResponse } from "next/server";
 import { getSupabaseEnv, hasSupabaseEnv } from "../env";
 
 function harden(options: CookieOptions | undefined): CookieOptions {
@@ -21,8 +21,12 @@ function harden(options: CookieOptions | undefined): CookieOptions {
  * When Supabase is not configured (preview builds), it is a no-op: auth is
  * handled by the fixtures layer instead.
  */
-export async function updateSession(request: NextRequest): Promise<NextResponse> {
-  let response = NextResponse.next({ request });
+export async function updateSession(
+  request: NextRequest,
+  /** Builds the pass-through response, so the caller decides which headers it carries. */
+  next: () => NextResponse,
+): Promise<NextResponse> {
+  let response = next();
   if (!hasSupabaseEnv()) {
     return response;
   }
@@ -40,7 +44,7 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
           for (const { name, value } of cookiesToSet) {
             request.cookies.set(name, value);
           }
-          response = NextResponse.next({ request });
+          response = next();
           for (const { name, value, options } of cookiesToSet) {
             response.cookies.set(name, value, harden(options));
           }
