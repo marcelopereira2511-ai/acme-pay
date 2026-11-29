@@ -30,6 +30,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except static assets, image optimisation and the health check.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|healthz).*)"],
+  // Everything except static assets, image optimisation and the health check. Each
+  // exclusion is anchored: a bare prefix would also skip /healthzx or /_next/staticfoo,
+  // which would then get no policy and no session refresh.
+  matcher: ["/((?!_next/static/|_next/image$|favicon\\.ico$|healthz$).*)"],
 };

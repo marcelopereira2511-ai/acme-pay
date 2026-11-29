@@ -21,6 +21,7 @@ import {
   type PaymentDetail,
   paymentDetailSchema,
   paymentSchema,
+  type RefundReason,
   type TeamMember,
   teamMemberSchema,
 } from "./types";
@@ -58,6 +59,7 @@ export class ApiError extends Error {
 }
 
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_UNPROCESSABLE = 422;
 
 async function accessToken(): Promise<string> {
   const supabase = await createClient();
@@ -154,6 +156,97 @@ export async function acceptTerms(version: string): Promise<void> {
     return;
   }
   await apiPost("/terms/accept", { version });
+}
+
+/** What the API said to a refund request. Only the status and the code are kept. */
+export type RefundResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+export interface RefundRequest {
+  /** Whole minor units (1050 is 10.50), never a decimal. */
+  readonly amountMinor: number;
+  readonly reason: RefundReason | undefined;
+}
+
+// A refund is two provider calls at worst; past this the outcome is unknown and
+// the person is told to check the list, not that it failed.
+const REFUND_TIMEOUT_MS = 30_000;
+
+/**
+ * Asks the API to refund part or all of a payment. The Idempotency-Key makes a
+ * retry of the same request safe: the API answers it with the refund it already
+ * made instead of making another. An answer that never arrives is reported as
+ * status 0, because the refund may or may not have been made.
+ */
+export async function postRefund(
+  merchantId: string,
+  paymentId: string,
+  request: RefundRequest,
+  idempotencyKey: string,
+): Promise<RefundResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/v1/payments/${encodeURIComponent(paymentId)}/refunds`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "x-merchant-id": merchantId,
+        "idempotency-key": idempotencyKey,
+      },
+      body: JSON.stringify({
+        amount_minor: request.amountMinor,
+        ...(request.reason === undefined ? {} : { reason: request.reason }),
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(REFUND_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw new UnauthorizedError("api rejected the token");
+  }
+  // Any body, any shape: a literal null or a page of HTML must not throw here,
+  // after a refund that may already have been made.
+  const body: unknown = await response.json().catch(() => null);
+  if (response.ok) {
+    return refundOutcome(body);
+  }
+  return { ok: false, status: response.status, code: errorCodeOf(body) };
+}
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function errorCodeOf(body: unknown): string {
+  const code = recordOf(recordOf(body)?.error)?.code;
+  return typeof code === "string" ? code : "error";
+}
+
+/**
+ * The API answers 200 to a repeated Idempotency-Key with the refund it already
+ * made, whatever became of it. So a 200 is only a success if that refund is not
+ * refused (it is a refusal, shown as one) and not still unfinished (it may not
+ * exist at the provider yet, which is not something to call done).
+ */
+function refundOutcome(body: unknown): RefundResult {
+  const status = recordOf(recordOf(body)?.data)?.status;
+  if (status === "failed") {
+    return { ok: false, status: HTTP_UNPROCESSABLE, code: "provider_rejected" };
+  }
+  if (status === "created") {
+    return { ok: false, status: 0, code: "unconfirmed" };
+  }
+  return { ok: true };
 }
 
 const DEFAULT_PAGE_SIZE = 25;

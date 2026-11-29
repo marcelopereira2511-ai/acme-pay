@@ -18,6 +18,13 @@
   gap: var(--space-4);
 }
 
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 .idRow {
   display: flex;
   align-items: center;

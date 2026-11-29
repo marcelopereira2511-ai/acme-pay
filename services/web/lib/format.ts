@@ -15,15 +15,18 @@ function formatterFor(currency: string): Intl.NumberFormat {
   return formatter;
 }
 
+/** How many decimal places a currency has: 2 for EUR, 0 for JPY, 3 for KWD. */
+export function currencyExponent(currency: string): number {
+  return formatterFor(currency).resolvedOptions().maximumFractionDigits ?? 2;
+}
+
 /**
  * 4200, "EUR" → "€42.00". Display only; never used for arithmetic. The divisor
  * follows the currency's exponent (100 for EUR, 1 for JPY, 1000 for KWD), not a
  * fixed 100.
  */
 export function formatMoney(amountMinor: number, currency: string): string {
-  const formatter = formatterFor(currency);
-  const exponent = formatter.resolvedOptions().maximumFractionDigits ?? 2;
-  return formatter.format(amountMinor / 10 ** exponent);
+  return formatterFor(currency).format(amountMinor / 10 ** currencyExponent(currency));
 }
 
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
