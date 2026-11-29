@@ -24,22 +24,22 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Where the project stands (2026-11-16)
 
-| Phase                                                              | Status                                                                    |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                        |
-| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                        |
-| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                        |
-| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                        |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm |
-| 4. Dashboards (three max-polish screens + login)                   | **Mostly built** — all screens done and previewed; see "Phase 4 as built" |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started                                                               |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                               |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                               |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                               |
+| Phase                                                              | Status                                                                                                       |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                           |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                           |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                           |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                           |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                    |
+| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built") |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | Not started                                                                                                  |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                  |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                  |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                  |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-345 tests pass locally (158 unit — 136 backend, 22 web; 187 integration against
+348 tests pass locally (161 unit — 136 backend, 25 web; 187 integration against
 real Postgres in Testcontainers). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
@@ -136,8 +136,9 @@ one-shot job.
 
 ## Phase 4 as built (ADR 0013)
 
-The dashboard is built and previewed; what remains is owner-dependent
-verification and a few deferred items. How it is made:
+The dashboard is built, previewed, and (2026-11-29) checked by hand against the
+running stack with a real Supabase sign-in; what remains is a few deferred
+items. How it is made:
 
 - **Data flow.** Next.js 16 App Router. Server Components `fetch` the backend
   API (`API_URL`, server-only) with the user's Supabase token + `x-merchant-id`.
@@ -174,11 +175,25 @@ page (plus root `error.tsx`/`not-found.tsx`); `AccountMenu` transitions are
 awaited; `CopyId` has a live-region + timer cleanup; table links are underlined
 (WCAG 1.4.1) with accessible names; tables have `aria-label`; a skip link; UTC
 timestamps; inbox cursor clamped to bigint; `env.ts` is server-only with a
-preview guard. **Not done yet (next session):** the webhook-inbox read API has
-tests but the three list/inbox/evals screens are only proven against fixtures —
-run `docker compose up` and exercise the real API once an owner adds a Supabase
-user; a Playwright a11y/visual pass; and the refund-action UI (needs step-up,
-phase 5). CLAUDE.md's old design brief is preserved below for the corrections.
+preview guard. **Live check (2026-11-29):** real sign-in, empty states and
+screens with seeded rows all rendered correctly. It found two defects the
+fixtures could not: `docker-compose.yml` did not pass `NEXT_PUBLIC_SUPABASE_*`
+to the web service (500 on every page), and `apiGet` unwrapped `.data`, which
+dropped `next_cursor` of paginated lists (now `apiGetPage`, guarded by
+`services/web/test/client.test.ts`). **Not done yet:** a Playwright a11y/visual
+pass, and the refund-action UI (needs step-up, phase 5).
+
+**Repeating the live check.** A new Supabase user sees nothing until a row ties
+it to a merchant. The local DB ships one "Demo Merchant" with no members: insert
+`(merchant_id, user_id, role)` into `memberships` using the user's UID from
+Supabase (Authentication, Users). There is no create-payment UI and the API
+needs a Supabase JWT, so sample rows were written with SQL as the owner role
+`acme` after `set_config('app.merchant_id', ...)`. The state machine moved on in
+migration 0003 (Stripe): `failed` is reachable only from `pending`, and there is
+no `canceled`; a `paid` payment needs a balanced `payment_captured` ledger
+transaction in the same DB transaction. Webhook rows go in as `acme_webhook`
+(only some columns are granted) and are resolved as `acme_system`.
+CLAUDE.md's old design brief is preserved below for the corrections.
 
 ## Phase 4 / design brief (kept for reference)
 

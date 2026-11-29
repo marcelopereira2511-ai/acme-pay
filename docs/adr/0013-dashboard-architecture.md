@@ -69,7 +69,12 @@ merchant's data, because the API and RLS decide that, not the UI.
 
 Full end-to-end sign-in needs a real Supabase user and the running API, which
 are owner-dependent; the preview build is honest about standing in for them.
-The real sign-in flow is therefore not yet verified end to end (open item).
+The real sign-in flow was therefore unverified when this was written. Update,
+2026-11-29: it has since been checked by hand against the running stack, and
+doing so found two defects the preview build could not (the Compose file did
+not pass the Supabase variables to the web service; the client dropped the
+`next_cursor` of paginated lists). What stays open is an automated
+accessibility and visual pass.
 
 Three screens get the polish the plan reserves for them — Payment detail (the
 state-machine timeline and the double-entry ledger made visible), the Webhook
