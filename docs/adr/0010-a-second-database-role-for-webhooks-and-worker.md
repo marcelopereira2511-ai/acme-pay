@@ -36,12 +36,17 @@ A `SECURITY DEFINER` function that resolves a payment id to its merchant was als
 
 ## Consequences
 
-A flaw in the internet-facing receiver cannot read or move money at all: `acme_webhook` reaches nothing but the inbox, and only two columns of that for writing.
+A flaw in the internet-facing receiver cannot read or write a payment, a refund or the ledger directly: `acme_webhook` reaches nothing but the inbox, and only two columns of that for writing. (It can still write the instruction the worker obeys; see the update at the end.)
 
-A flaw in the API cannot be used to read the raw queues or to act across merchants.
+A flaw in the API cannot be used to read the raw queues. It can act across merchants if it is taken over, because it chooses the merchant its own transactions are confined to; see the update at the end.
 
 A flaw in the worker is still bounded: it can read every merchant's payments and refunds, and it can move a payment or a refund along its states, one merchant per transaction. It cannot change amounts, read who belongs to which merchant, or delete.
 
 Every new table now needs two answers to "who may do what". The integration tests try the forbidden statements as each role.
 
 The cross-merchant read is real and should not be understated: `acme_system` sees payment amounts and descriptions of all merchants. That is the price of reconciliation being one sweep instead of one job per merchant.
+
+**Update, 2026-11-30.** An independent review for the [threat model](../threat-model.md) showed that two sentences above promised more than the roles give.
+
+- **The inbox is an instruction.** The worker applies an event's own snapshot and checks it only against our own row (the id, amount and currency we stored); reconciliation looks only at payments that are `open` or `pending`, so a payment booked as paid is never checked against Stripe again. Whoever holds the webhook secret, or takes the receiver over (which can insert any payload as `acme_webhook`), can therefore book a payment they know the session id of as paid, with its ledger capture. "Cannot move money" is true of the role's direct reach and not of what an inbox row makes the worker do. Recorded as finding F13 of the threat model.
+- **A taken-over API is not confined to one merchant.** It chooses the setting its own row-level security reads, so it can name any merchant; it holds `INSERT` on the ledger tables and `UPDATE (status)` on payments and refunds, and the triggers accept anything consistent. The outbox policy that scopes its `INSERT` "to its own merchant" scopes it to whichever merchant it names. The bound is what the triggers check (a balanced, consistent record, no amount changed, nothing deleted), not who the records are about.

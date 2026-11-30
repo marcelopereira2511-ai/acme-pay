@@ -24,18 +24,18 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Where the project stands (2026-11-30)
 
-| Phase                                                              | Status                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                                                                                                                                 |
-| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                                                                                                                                 |
-| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                                                                                                                 |
-| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                                                                                                                 |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                          |
-| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                       |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights built (see "Phase 5 as built"); proof-of-work login, legal texts, threat model and the closing reviews not started |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                                                                                                        |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                        |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                        |
+| Phase                                                              | Status                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                                                                                                                                                                                                 |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                                                                                                                                                                                                 |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                                                                                                                                                                                 |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                                                                                                                                                                                 |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                          |
+| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                       |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights built, threat model written (see "Phase 5 as built" and "Threat model"); proof-of-work login, legal texts, the fixes the threat model asks for and the closing reviews not started |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                                                                                                                                                                        |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                                                                                        |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                        |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
@@ -441,6 +441,34 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   Supabase login alive; nothing deletes it for them.
 - **After a rebuild**, the simulator forgets its sessions (see "Phase 5b"): rebuilding
   the stack to see this change loses "Order 2002" too.
+
+## Threat model (docs/threat-model.md, 2026-11-30)
+
+Written from the code and the ADRs, then read against the code by an independent
+security review, which found the first draft overstated some controls and missed some
+threats (both corrected). Boundaries TB1-TB9, 80 entries (W web, A API, D database, H
+webhooks, K tasks, P provider, Q queue, S Supabase, C build and cloud, L lifecycle, N not
+built), each with control, evidence and a status, and findings F1-F18.
+
+- **Keep it true.** A new route, role, table, secret, component or dependency updates
+  it in the same PR; a `Mitigated` entry names its evidence and says if the test would
+  pass without the control. Where a test cannot fail for the reason cited, say so.
+- **What it changed about earlier records.** ADR 0010's "cannot move money" was true of
+  the role's direct reach only: a forged inbox row makes the worker book a payment as
+  paid (H8, F13), and a taken-over API can append consistent ledger records for any
+  merchant it names (D5). ADR 0010 now says so.
+- **What to do with it, in order.** Small now: F3 (log an allow-list of a Postgres
+  error's fields, not the whole object; with a test) and F14 (`HEAD` skips the budget of
+  a sensitive `GET`; extend the table test to every method). Phase 5: F13 (fetch from
+  Stripe once before a capture or a refund's ledger entry; test that forges a row as
+  `acme_webhook`), F5 (require the authenticator app at onboarding, and try `mfa.enroll`
+  with a password-only session), F6 (`npm audit` and an update bot in CI). Next: F15
+  (look at the Supabase project's sign-up, rate-limit and MFA settings and record them),
+  F12 (the live checks of 5c-2). Phase 6 with the cloud: F1 (one database secret per
+  role), F2 (constrain the CI identity to a branch and to the repository id), F4 (the
+  Terraform's missing secrets), F7, F8, F9 (and `TRUST_PROXY_HOPS`), F16, F17, F10. F11
+  (outbox forgery) before the warehouse.
+- **Not examined.** Supabase and GitHub settings, the cloud as built, any attack.
 
 ## Open items (from the plan, updated)
 
