@@ -24,22 +24,22 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Where the project stands (2026-11-16)
 
-| Phase                                                              | Status                                                                                                                     |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                         |
-| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                         |
-| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                         |
-| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                         |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                  |
-| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")               |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action built (see "Phase 5 as built"); the rest not started |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                |
+| Phase                                                              | Status                                                                                                                                     |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                                         |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                                         |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                         |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                         |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                  |
+| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                               |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention built (see "Phase 5 as built"); the rest not started |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-632 tests pass locally (442 unit — 168 backend, 274 web; 190 integration against
+684 tests pass locally (448 unit — 174 backend, 274 web; 236 integration against
 real Postgres in Testcontainers). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
@@ -78,7 +78,8 @@ Server Components read the backend API with the user's Supabase token (ADR
 is design tokens + CSS Modules + Radix, no UI kit. `services/agents`
 Python/FastAPI skeleton. Tenant isolation is Postgres
 RLS driven by transaction-local `set_config` (ADR 0005). Three service roles,
-none can bypass RLS nor DELETE (ADR 0010): `acme_app` (API); `acme_webhook`
+none can bypass RLS, and none can DELETE except the worker, on four tables and only
+rows past their retention period (ADR 0010, 0016): `acme_app` (API); `acme_webhook`
 (the internet-facing receiver, inbox INSERT + duplicate counter only, nothing
 else); `acme_system` (worker: owns the two queues, reads payments/refunds
 across merchants, writes only inside the merchant selected for the
@@ -225,8 +226,8 @@ inbox, Agent evals; everything else is plain tables.
 ## Phase 5 as built so far (ADR 0014)
 
 Phase 5 is split into blocks, each its own PR: **5a** rate limits and security
-headers and **5b** step-up in the dashboard and the refund screen (both built),
-then GDPR rights and retention, proof-of-work login (ALTCHA), legal texts and the threat
+headers, **5b** step-up in the dashboard and the refund screen, **5c** retention
+(built) and the data-subject rights (not yet), then proof-of-work login (ALTCHA), legal texts and the threat
 model, then the usual security and code reviews. What 5a did:
 
 - **Rate limits.** `src/shared/rate-limit.ts` (one plugin registration per
@@ -319,13 +320,68 @@ model, then the usual security and code reviews. What 5a did:
   mitigation. Focus is lost, and nothing announces success, when a full refund
   removes the Refund button.
 
+## Phase 5c as built: retention, then data-subject rights (ADR 0016)
+
+The owner approved the retention periods on 2026-11-29, and two PRs: **5c-1**
+retention (built), then **5c-2** the data-subject rights. Decisions already made
+for 5c-2, so they are not asked again: erasure also deletes the Supabase login
+through the admin API with a secret key held only by the API service and used only
+after the second factor and only for the token's own user; a user who is the last
+owner of a merchant is refused with a 409 that says to hand the ownership over
+first (the merchant's payments are accounting records and are not deleted);
+export and erasure both need a recent second factor. The terms acceptances and
+consents of an erased account stay unlinked for 3 years and are then deleted
+(a tombstone table, and a case in the retention job), which 5c-1 does not do yet.
+
+- **Periods.** Accounting records (payments, events, refunds, ledger) 10 years,
+  no job deletes them; audit log 5 years; idempotency keys 30 days; webhooks 90
+  days processed or ignored and 180 failed; published outbox events 30 days. An
+  unfinished webhook or an unpublished event is never deleted.
+- **They are enforced by the database, not by config.** `migrations/0005_retention.sql`
+  gives `acme_system` DELETE on four tables with a policy that allows only rows
+  older than the period, so the worker cannot delete a row younger than its period
+  or touch a payment. `src/worker/retention.ts` repeats the numbers only to choose
+  rows to try. **Changing a period is a migration plus the constant**, and the
+  boundary tests and the drift test (`test/integration/retention.test.ts`, which
+  compares the constants with `pg_policies`) must move with it.
+- **Job.** `POST /tasks/retention` on the worker (same token): per table, batches
+  of `RETENTION_BATCH_SIZE` (1000, at most 5000), up to ten, stopping at the first
+  that is not full, each in its own transaction with a per-table advisory lock. A
+  table that fails is reported (`failed`) and the others still run. One log line of
+  counts a run; a failure logs the table and the error code only. The local
+  scheduler calls it every `RETENTION_INTERVAL_SECONDS` (3600).
+- **Gotchas.**
+  - **A policy that reads a column the same role can UPDATE is not a guard.** The
+    first build let the worker `UPDATE ... SET processed_at = '1970-01-01'` and
+    then `DELETE` an unfinished webhook. Two triggers (`webhook_inbox_processed_at`,
+    `outbox_events_published_at`) now stamp those columns with `now()` the first
+    time they are set and refuse any later change. Any future age-gated policy must
+    be checked for this, and tested with an UPDATE then a DELETE.
+  - A policy that reads a column needs a SELECT policy with the same age
+    condition (the worker sees only rows too old to keep on the keys and the audit
+    log; it sees every webhook and outbox row because it works those queues).
+  - `FOR UPDATE` in the delete's subquery would need UPDATE rights, so it is not
+    used; the advisory lock does that job.
+  - The integration tests backdate rows through the superuser connection, because
+    the API and the worker roles cannot (and must not be able to) write old
+    timestamps.
+  - The corrected migration is edited in place (it was never pushed). If your local
+    database has an older draft of 0005, take it out first (drop the policies,
+    triggers, indexes and the `schema_migrations` row) before the migrate job runs.
+- **Measured, on this laptop:** 200 000 keys past their period, an index scan of
+  0.2 ms for a batch, 10 000 deleted in about 0.45 s a run.
+- **Not verified.** The periods against the accounting rules (to be confirmed by
+  an accountant or a lawyer; audit entries expire at 5 years, shorter than the 10
+  of the refunds they describe, and there is no legal hold); the scheduler's hourly
+  run in the running stack (the route was called by hand).
+
 ## Open items (from the plan, updated)
 
 - Product/repo name: "Acme Pay" / `acme-pay` still provisional.
 - Stripe account + test key (owner's task; registration is email-only).
 - Supabase: EU region + DPA accepted — owner created the project, region not
   yet confirmed in writing; real sign-in flow untested (phase 4).
-- Legal texts need a lawyer's review; retention periods to approve (phase 5).
+- Legal texts need a lawyer's review; the retention periods are approved but the accounting-record period still needs an accountant or lawyer to confirm it (phase 5).
 - Proof-of-work login library: ALTCHA suggested, not decided (phase 5).
 - Support hand-off screen: in evals only vs sixth screen (phase 8).
 - Vertex AI model choice (phase 8/9).

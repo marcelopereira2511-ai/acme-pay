@@ -22,7 +22,7 @@ What `acme_system` may do:
 - **The two queues are its own.** It reads, inserts and updates `webhook_inbox` and `outbox_events` without a merchant selected.
 - **It reads payments and refunds across merchants**, to find which merchant a notification belongs to and what is overdue.
 - **It writes a merchant's data only inside that merchant.** Updating a payment or a refund, adding a status event or a ledger entry all pass a policy that compares the row's merchant with the one selected for the transaction. With no merchant selected, or the wrong one, the update matches no row.
-- **Columns are limited.** On `payments` it may update `status` and `version`; not the amount, the provider's id or the checkout address. It cannot delete anything, and it has no access to memberships, the audit log, consents or the terms records.
+- **Columns are limited.** On `payments` it may update `status` and `version`; not the amount, the provider's id or the checkout address. Until phase 5 it could not delete anything. Since [ADR 0016](0016-retention-enforced-by-the-database.md) it may delete from four tables (idempotency keys, the inbox, the outbox and the audit log), and only rows older than each table's retention period. It still has no access to memberships, consents or the terms records, and it sees the audit log only as ids and dates.
 
 What `acme_app` gained: the `refunds` table, read access to its own merchant's rows of `webhook_inbox` (every column except `last_error`, which holds raw exception text), and the right to add to `outbox_events` (through the triggers of [ADR 0012](0012-inbox-outbox-and-reconciliation.md)). It cannot read the outbox, and it cannot see or change an inbox row that is not assigned to its merchant.
 

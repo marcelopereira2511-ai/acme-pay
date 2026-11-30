@@ -16,6 +16,7 @@ import { buildWebhooksServer } from "../../src/webhooks/server.ts";
 import type { InboxSummary } from "../../src/worker/inbox.ts";
 import type { OutboxEvent, OutboxSummary } from "../../src/worker/outbox.ts";
 import type { ReconcileSummary } from "../../src/worker/reconcile.ts";
+import type { RetentionSummary } from "../../src/worker/retention.ts";
 import { buildWorkerServer } from "../../src/worker/server.ts";
 import { bearer, issueToken, type TokenOptions, testVerifier } from "../helpers/tokens.ts";
 
@@ -28,6 +29,8 @@ export const STEP_UP_MAX_AGE_SECONDS = 300;
  */
 const UNLIMITED = 1_000_000;
 export const WEBHOOK_SECRET = "whsec_integration_test_secret";
+/** Rows the worker built here deletes from a table in one batch. */
+export const RETENTION_TEST_LIMIT = 100;
 export const TASK_TOKEN = "integration-test-task-token-0123456789";
 /** After this many failed attempts the inbox sets an event aside. */
 export const INBOX_MAX_ATTEMPTS = 3;
@@ -100,6 +103,7 @@ export interface EventsEnvironment extends TestEnvironment {
   runInbox: () => Promise<InboxSummary>;
   runOutbox: () => Promise<OutboxSummary>;
   runReconcile: () => Promise<ReconcileSummary>;
+  runRetention: () => Promise<RetentionSummary>;
 }
 
 export interface EnvironmentOptions {
@@ -344,6 +348,7 @@ async function build(
     // No waiting between attempts: a failed event is due again at once.
     inbox: { limit: 100, maxAttempts: INBOX_MAX_ATTEMPTS, retryBaseSeconds: 0 },
     outbox: { limit: 100, retryBaseSeconds: 0 },
+    retention: { limit: RETENTION_TEST_LIMIT },
     reconcile: {
       limit: 100,
       // Zero: anything unfinished is asked about on every run.
@@ -379,6 +384,7 @@ async function build(
     runInbox: () => runTask<InboxSummary>("inbox"),
     runOutbox: () => runTask<OutboxSummary>("outbox"),
     runReconcile: () => runTask<ReconcileSummary>("reconcile"),
+    runRetention: () => runTask<RetentionSummary>("retention"),
     close: async () => {
       await worker.close();
       // Closing the receiver also ends the webhook pool.

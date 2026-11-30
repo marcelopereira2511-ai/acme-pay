@@ -9,6 +9,10 @@ import {
 const MIN_TOKEN_LENGTH = 24;
 const MAX_BATCH = 500;
 const DEFAULT_BATCH = 100;
+// Retention deletes rows nobody reads, so a run may take more at a time.
+// Kept under what one DELETE can do inside the pool's statement timeout.
+const MAX_RETENTION_BATCH = 5000;
+const DEFAULT_RETENTION_BATCH = 1000;
 const DEFAULT_MAX_ATTEMPTS = 8;
 const MAX_MAX_ATTEMPTS = 20;
 const DEFAULT_RETRY_BASE_SECONDS = 30;
@@ -49,6 +53,13 @@ const workerEnvSchema = baseEnvSchema
       .regex(/^[A-Za-z][A-Za-z0-9._~-]{2,254}$/)
       .default("acme-pay-payment-events"),
     WORKER_BATCH_SIZE: z.coerce.number().int().min(1).max(MAX_BATCH).default(DEFAULT_BATCH),
+    /** Most rows retention deletes from each table in one run. */
+    RETENTION_BATCH_SIZE: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_RETENTION_BATCH)
+      .default(DEFAULT_RETENTION_BATCH),
     INBOX_MAX_ATTEMPTS: z.coerce
       .number()
       .int()

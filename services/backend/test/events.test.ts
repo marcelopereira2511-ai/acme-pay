@@ -457,6 +457,19 @@ describe("configuration of the event services", () => {
     expect(loadWorkerConfig(worker).RECONCILE_ORPHAN_AFTER_SECONDS).toBe(2400);
   });
 
+  test("the worker deletes a bounded batch of old rows a run, a thousand unless told otherwise", () => {
+    expect(loadWorkerConfig(worker).RETENTION_BATCH_SIZE).toBe(1000);
+    expect(loadWorkerConfig({ ...worker, RETENTION_BATCH_SIZE: "50" }).RETENTION_BATCH_SIZE).toBe(
+      50,
+    );
+    expect(() => loadWorkerConfig({ ...worker, RETENTION_BATCH_SIZE: "0" })).toThrow(
+      "RETENTION_BATCH_SIZE",
+    );
+    expect(() => loadWorkerConfig({ ...worker, RETENTION_BATCH_SIZE: "5001" })).toThrow(
+      "RETENTION_BATCH_SIZE",
+    );
+  });
+
   test("the worker refuses a live key", () => {
     expect(() => loadWorkerConfig({ ...worker, STRIPE_SECRET_KEY: "sk_live_abc" })).toThrow(
       "STRIPE_SECRET_KEY",

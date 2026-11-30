@@ -9,12 +9,20 @@ const MIN_TOKEN_LENGTH = 24;
 const MS_PER_SECOND = 1000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const MAX_INTERVAL_SECONDS = 3600;
+const MAX_RETENTION_INTERVAL_SECONDS = 86_400;
 
 const schedulerEnvSchema = z.object({
   WORKER_URL: z.url(),
   WORKER_TASK_TOKEN: z.string().min(MIN_TOKEN_LENGTH),
   QUEUE_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(MAX_INTERVAL_SECONDS).default(2),
   RECONCILE_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(MAX_INTERVAL_SECONDS).default(60),
+  // Retention is housekeeping: hourly is plenty, and a day is the longest worth asking for.
+  RETENTION_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(60)
+    .max(MAX_RETENTION_INTERVAL_SECONDS)
+    .default(3600),
 });
 
 function log(level: "info" | "error", message: string, detail: Record<string, unknown>): void {
@@ -57,9 +65,11 @@ function every(intervalSeconds: number, tasks: readonly string[]): void {
 
 every(env.QUEUE_INTERVAL_SECONDS, ["inbox", "outbox"]);
 every(env.RECONCILE_INTERVAL_SECONDS, ["reconcile"]);
+every(env.RETENTION_INTERVAL_SECONDS, ["retention"]);
 log("info", "scheduler started", {
   queue_interval_seconds: env.QUEUE_INTERVAL_SECONDS,
   reconcile_interval_seconds: env.RECONCILE_INTERVAL_SECONDS,
+  retention_interval_seconds: env.RETENTION_INTERVAL_SECONDS,
 });
 
 for (const signal of ["SIGTERM", "SIGINT"] as const) {
