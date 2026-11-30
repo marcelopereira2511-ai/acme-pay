@@ -37,6 +37,7 @@ await runService(loadWorkerConfig, (config) => {
       retryBaseSeconds: config.RETRY_BASE_SECONDS,
     },
     outbox: { limit: config.WORKER_BATCH_SIZE, retryBaseSeconds: config.RETRY_BASE_SECONDS },
+    retention: { limit: config.RETENTION_BATCH_SIZE },
     reconcile: {
       limit: config.WORKER_BATCH_SIZE,
       paymentStaleSeconds: config.RECONCILE_PAYMENT_STALE_SECONDS,

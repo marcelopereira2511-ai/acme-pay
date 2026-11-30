@@ -40,6 +40,7 @@ const workerDependenciesWithoutDatabase: WorkerDependencies = {
   taskToken: "unit-test-task-token-0123456789",
   inbox: { limit: 10, maxAttempts: 3, retryBaseSeconds: 1 },
   outbox: { limit: 10, retryBaseSeconds: 1 },
+  retention: { limit: 10 },
   reconcile: {
     limit: 10,
     paymentStaleSeconds: 60,

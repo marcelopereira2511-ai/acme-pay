@@ -35,6 +35,6 @@ Only `400` and `422` from the provider count as a refusal. A wrong API key (`401
 
 If the second transaction fails after the provider accepted the payment, it is retried once. If that also fails, the payment stays in `created` while the provider holds an open payment. A retry with the same key recovers it for as long as the provider remembers its idempotency key; after that, only reconciliation (phase 3) can link the two. This is a known gap.
 
-Idempotency keys are kept indefinitely for now. A retention period arrives with the data lifecycle work in phase 5.
+Idempotency keys were kept indefinitely at first. They are now deleted 30 days after they were made, by the retention job, and the database itself refuses to let the worker delete a younger one ([ADR 0016](0016-retention-enforced-by-the-database.md)).
 
 The provider's idempotency behaviour is tested against the simulator. This record was written when the provider was Mollie; [ADR 0009](0009-stripe-instead-of-mollie.md) replaces it with Stripe and refines the provider key: it is the payment id plus an attempt counter, because Stripe replays a stored server error for the same key.

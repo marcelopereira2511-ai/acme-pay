@@ -8,6 +8,7 @@ import { buildServer } from "../shared/server.ts";
 import { type InboxOptions, processInbox } from "./inbox.ts";
 import { type EventPublisher, type OutboxOptions, publishOutbox } from "./outbox.ts";
 import { type ReconcileOptions, reconcile } from "./reconcile.ts";
+import { applyRetention, type RetentionOptions } from "./retention.ts";
 
 const BEARER_PREFIX = "Bearer ";
 
@@ -22,6 +23,7 @@ export interface WorkerDependencies {
   readonly inbox: InboxOptions;
   readonly outbox: OutboxOptions;
   readonly reconcile: ReconcileOptions;
+  readonly retention: RetentionOptions;
 }
 
 function digest(value: string): Buffer {
@@ -37,7 +39,7 @@ function isTaskToken(header: string | undefined, expected: string): boolean {
 }
 
 /**
- * Processes the inbox, publishes the outbox and reconciles. Work is triggered
+ * Processes the inbox, publishes the outbox, reconciles and applies retention. Work is triggered
  * over HTTP (a scheduler calling these routes) because Cloud Run scales to
  * zero and a polling loop would not run. Each route does one bounded batch
  * and reports what it did; calling one twice, or twice at once, is safe.
@@ -68,6 +70,15 @@ export function buildWorkerServer(config: Config, deps: WorkerDependencies): Fas
           request.log.warn(detail, message),
         ),
       }));
+
+      tasks.post("/retention", async (request) => {
+        const summary = await applyRetention(deps.pool, deps.retention, (detail, message) =>
+          request.log.warn(detail, message),
+        );
+        // Counts only: nothing about a row is logged.
+        request.log.info(summary, "retention run");
+        return { data: summary };
+      });
     },
     { prefix: "/tasks" },
   );
