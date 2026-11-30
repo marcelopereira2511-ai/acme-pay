@@ -1,12 +1,15 @@
 import type { Redis } from "ioredis";
 import type pg from "pg";
 import { createTokenVerifier, remoteKeys, type TokenVerifier } from "../auth/identity.ts";
+import { createIdentityAdmin, type IdentityAdmin } from "../auth/identity-admin.ts";
 import { createPool } from "../db/pool.ts";
 import type { PaymentProvider } from "../payments/provider.ts";
 import { createStripeProvider } from "../payments/stripe.ts";
 import { createRateLimitRedis } from "../shared/rate-limit.ts";
 import type { ApiConfig } from "./config.ts";
 import type { ApiRateLimits } from "./rate-limits.ts";
+
+const IDENTITY_ADMIN_TIMEOUT_MS = 10_000;
 
 /** Everything the API talks to. Tests pass their own; production builds it from config. */
 export interface ApiDependencies {
@@ -15,6 +18,11 @@ export interface ApiDependencies {
   readonly now: () => Date;
   readonly stepUpMaxAgeSeconds: number;
   readonly provider: PaymentProvider;
+  /**
+   * Deletes a person's login at the identity provider. Unset when no admin key
+   * is configured: account erasure then answers that it is unavailable.
+   */
+  readonly identityAdmin?: IdentityAdmin;
   /** Where the customer returns after paying. */
   readonly publicWebUrl: string;
   /** Shared counters for the rate limits. Unset: counted in this process (tests). */
@@ -49,6 +57,15 @@ export function createApiDependencies(
       timeoutMs: config.PROVIDER_TIMEOUT_MS,
       maxRetries: config.PROVIDER_MAX_RETRIES,
     }),
+    ...(config.AUTH_ADMIN_KEY === undefined
+      ? {}
+      : {
+          identityAdmin: createIdentityAdmin({
+            issuer: config.AUTH_ISSUER,
+            secretKey: config.AUTH_ADMIN_KEY,
+            timeoutMs: IDENTITY_ADMIN_TIMEOUT_MS,
+          }),
+        }),
     publicWebUrl: config.PUBLIC_WEB_URL.replace(/\/+$/, ""),
   };
 }

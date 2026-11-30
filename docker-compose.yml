@@ -110,6 +110,10 @@ services:
       # With the placeholders the API starts and answers 401 to every token.
       AUTH_ISSUER: ${AUTH_ISSUER:-https://auth.invalid/auth/v1}
       AUTH_JWKS_URL: ${AUTH_JWKS_URL:-https://auth.invalid/auth/v1/.well-known/jwks.json}
+      # Deletes a person's login when they erase their account (ADR 0017). Only
+      # the API gets it, never the webhook receiver or the worker. Empty: the API
+      # runs and account deletion answers that it is unavailable.
+      AUTH_ADMIN_KEY: ${AUTH_ADMIN_KEY:-}
       # By default payments go to the simulator below. To use Stripe's test
       # mode, set in .env an sk_test_ key and
       # STRIPE_API_BASE_URL=https://api.stripe.com

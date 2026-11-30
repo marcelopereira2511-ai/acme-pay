@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "../../components/ui/Button";
 import { acceptTerms } from "../../lib/actions";
 import { requireSession } from "../../lib/api/session";
@@ -27,6 +28,9 @@ export default async function TermsPage() {
             Accept and continue
           </Button>
         </form>
+        <p className={styles.footLink}>
+          <Link href="/account">Not now? Your data and account</Link>
+        </p>
       </div>
     </main>
   );

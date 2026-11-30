@@ -4,6 +4,7 @@ import pg from "pg";
 import { inject } from "vitest";
 import { CURRENT_TERMS_VERSION } from "../../src/api/legal.ts";
 import { buildApiServer } from "../../src/api/server.ts";
+import type { IdentityAdmin } from "../../src/auth/identity-admin.ts";
 import type { Role } from "../../src/auth/roles.ts";
 import { createPool } from "../../src/db/pool.ts";
 import type { PaymentProvider, ProviderRefundStatus } from "../../src/payments/provider.ts";
@@ -71,9 +72,36 @@ export interface TestSimulator {
   flush: (order?: "sent" | "reversed") => Promise<Delivery[]>;
 }
 
+/** Stands in for the identity provider's admin API, which is not reachable from tests. */
+export interface FakeIdentityAdmin extends IdentityAdmin {
+  /** The user ids it was asked to delete and did, in order. */
+  readonly deleted: string[];
+  /** Makes the next N deletions fail, as if the identity provider were down. */
+  failNext: (count: number) => void;
+}
+
+function createFakeIdentityAdmin(): FakeIdentityAdmin {
+  const deleted: string[] = [];
+  let failuresLeft = 0;
+  return {
+    deleted,
+    failNext: (count) => {
+      failuresLeft = count;
+    },
+    deleteUser: async (userId) => {
+      if (failuresLeft > 0) {
+        failuresLeft -= 1;
+        throw new Error("identity provider unavailable");
+      }
+      deleted.push(userId);
+    },
+  };
+}
+
 export interface TestEnvironment {
   app: FastifyInstance;
   simulator: TestSimulator;
+  identityAdmin: FakeIdentityAdmin;
   /** The pool the API uses, connected as the application role. */
   appPool: pg.Pool;
   /** Superuser connection for fixtures. Row-level security does not apply to it. */
@@ -264,8 +292,10 @@ async function build(
     maxRetries: 0,
   });
 
+  const identityAdmin = createFakeIdentityAdmin();
   const app = buildApiServer(testConfig, {
     provider,
+    identityAdmin,
     publicWebUrl: "https://dashboard.example.com",
     pool: appPool,
     verifyToken: testVerifier,
@@ -277,6 +307,7 @@ async function build(
   const base: TestEnvironment = {
     app,
     simulator: simulatorClient(simulatorUrl),
+    identityAdmin,
     appPool,
     admin,
     createMerchant: async ({ isDemo = false } = {}) => {

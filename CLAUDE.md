@@ -22,24 +22,24 @@ the plan apply to everything:
 created until phase 6 — its 90-day credit starts at creation and is the only
 window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compose.
 
-## Where the project stands (2026-11-16)
+## Where the project stands (2026-11-30)
 
-| Phase                                                              | Status                                                                                                                                     |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                                         |
-| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                                         |
-| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                         |
-| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                         |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                  |
-| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                               |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention built (see "Phase 5 as built"); the rest not started |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                |
+| Phase                                                              | Status                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                                                                                                                                 |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                                                                                                                                 |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                                                                                                                 |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                                                                                                                 |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                          |
+| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                       |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights built (see "Phase 5 as built"); proof-of-work login, legal texts, threat model and the closing reviews not started |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                                                                                                        |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                        |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                        |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-684 tests pass locally (448 unit — 174 backend, 274 web; 236 integration against
+865 tests pass locally (574 unit — 224 backend, 350 web; 291 integration against
 real Postgres in Testcontainers). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
@@ -78,8 +78,9 @@ Server Components read the backend API with the user's Supabase token (ADR
 is design tokens + CSS Modules + Radix, no UI kit. `services/agents`
 Python/FastAPI skeleton. Tenant isolation is Postgres
 RLS driven by transaction-local `set_config` (ADR 0005). Three service roles,
-none can bypass RLS, and none can DELETE except the worker, on four tables and only
-rows past their retention period (ADR 0010, 0016): `acme_app` (API); `acme_webhook`
+none can bypass RLS, and only two can DELETE: the worker, on six tables and only
+rows past their retention period (ADR 0010, 0016, 0017), and the API, only its own
+person's membership, terms acceptances and consents (ADR 0017): `acme_app` (API); `acme_webhook`
 (the internet-facing receiver, inbox INSERT + duplicate counter only, nothing
 else); `acme_system` (worker: owns the two queues, reads payments/refunds
 across merchants, writes only inside the merchant selected for the
@@ -227,7 +228,7 @@ inbox, Agent evals; everything else is plain tables.
 
 Phase 5 is split into blocks, each its own PR: **5a** rate limits and security
 headers, **5b** step-up in the dashboard and the refund screen, **5c** retention
-(built) and the data-subject rights (not yet), then proof-of-work login (ALTCHA), legal texts and the threat
+and the data-subject rights (both built), then proof-of-work login (ALTCHA), legal texts and the threat
 model, then the usual security and code reviews. What 5a did:
 
 - **Rate limits.** `src/shared/rate-limit.ts` (one plugin registration per
@@ -312,9 +313,17 @@ model, then the usual security and code reviews. What 5a did:
   Stripe-shaped API with a `sk_test_` bearer, then written to the database with
   SQL), so a refund there can complete. The other seeded payments have no session
   at the simulator and end as "provider refused".
-- **Not verified yet.** The whole path with a real Supabase user, a real second
-  factor and a real token (also ADR 0006's open claim); the signed-in screens
-  under the production CSP. **Known limit, not code:** a session with only a
+- **Verified live (2026-11-30).** The whole path with a real Supabase user, an
+  authenticator app and a real token: sign-in is password-only by design, Refund
+  redirected to the step-up screen, the factor was enrolled, and a full refund of
+  "Order 2002" (a paid payment in the simulator) ended `Succeeded` with a balanced
+  ledger. **The simulator keeps everything in memory**: recreating the containers
+  loses its sessions, and `provider_payment_id` cannot change once set (a trigger),
+  so a payment whose session was lost cannot be refunded; make a new one (create
+  the session at the simulator, insert the payment as `open`, then `POST
+  /simulate/payments/:id/status` with `paid` so the signed webhook and the worker
+  book it). Still not verified: the signed-in screens under the production CSP.
+  **Known limit, not code:** a session with only a
   password can enrol its own authenticator on an account that has none, so
   Supabase's enrolment emails and requiring the app at onboarding are the
   mitigation. Focus is lost, and nothing announces success, when a full refund
@@ -323,15 +332,15 @@ model, then the usual security and code reviews. What 5a did:
 ## Phase 5c as built: retention, then data-subject rights (ADR 0016)
 
 The owner approved the retention periods on 2026-11-29, and two PRs: **5c-1**
-retention (built), then **5c-2** the data-subject rights. Decisions already made
-for 5c-2, so they are not asked again: erasure also deletes the Supabase login
+retention (built), then **5c-2** the data-subject rights (built 2026-11-30, see
+"Phase 5c-2 as built" below). Decisions made for 5c-2, so they are not asked again: erasure also deletes the Supabase login
 through the admin API with a secret key held only by the API service and used only
 after the second factor and only for the token's own user; a user who is the last
 owner of a merchant is refused with a 409 that says to hand the ownership over
 first (the merchant's payments are accounting records and are not deleted);
 export and erasure both need a recent second factor. The terms acceptances and
 consents of an erased account stay unlinked for 3 years and are then deleted
-(a tombstone table, and a case in the retention job), which 5c-1 does not do yet.
+(a tombstone table, and a case in the retention job), which 5c-2 did.
 
 - **Periods.** Accounting records (payments, events, refunds, ledger) 10 years,
   no job deletes them; audit log 5 years; idempotency keys 30 days; webhooks 90
@@ -375,12 +384,82 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   of the refunds they describe, and there is no legal hold); the scheduler's hourly
   run in the running stack (the route was called by hand).
 
+## Phase 5c-2 as built: export and erasure (ADR 0017)
+
+- **Routes.** `GET /v1/me/export` and `POST /v1/me/erasure`, both about the token's
+  own user, both behind a recent second factor, checked before the database opens
+  (`src/api/routes/data-rights.ts`; `src/accounts/export.ts`, `erase.ts`). No merchant
+  and no accepted terms needed. Erasure without `AUTH_ADMIN_KEY` answers 503.
+- **Order.** Database first (one transaction, committed), then the Supabase admin call
+  (`src/auth/identity-admin.ts`). A failed second step is a 502 with the data already
+  gone, and asking again finishes it. The person must be able to ask again: see below.
+- **Migration `0006_data-subject-rights.sql`.** `unlinked_proofs` (written only by
+  `BEFORE DELETE` triggers on `terms_acceptances` and `consents`, which are
+  `SECURITY DEFINER`; the API role has no privilege on it), `erased_accounts` (the
+  marker), `keep_an_owner` (refuses removing the last owner, locks owners in order),
+  three read policies for the export, a narrowed INSERT grant on `audit_log`, retention
+  policies for the worker. Dates are **days** (`date_trunc('day', now())`), not
+  moments, or a join on them gives the person back.
+- **Every request takes the person's advisory lock shared and the erasure takes it
+  exclusively** (`withUserContext` in `src/api/context.ts`, option `erasing`), so a
+  request under way cannot write for an account that is being erased. An erased
+  account's token gets 401 with the code `account_erased`.
+- **Dashboard.** The account page lives in its own route group `app/(account)/`, which
+  asks only for a session (`accountState()` in `lib/api/session.ts`), so it opens for
+  someone with no merchant, with the terms not accepted, and for an erasure that stopped
+  half way: `requireSession` sends such an account to `/account` and the login page does
+  too, because sending it to sign-in loops (signing in works). `AccountErasedError`
+  extends `UnauthorizedError` so every other caller keeps working.
+- **Gotchas found the hard way.**
+  - **An export link must not have the `download` attribute**: the answer to a missing
+    second factor is a redirect, and a download would save it as a file.
+  - **A route handler must redirect with a relative `Location`.** `request.url` in Next
+    16 is built from the address the server was started on, which is `0.0.0.0` in the
+    container (see `app/(account)/account/export/route.ts`).
+  - **React runs a never-finishing async action against every later one.** A component
+    test that leaves a pending server action behind makes the next test's transitions
+    hang; resolve it in the test (see `delete-account-dialog.test.tsx`).
+  - **Policies are added together.** A read policy for one use (the export) widens every
+    merchant-scoped request unless it says `AND app_current_merchant_id() IS NULL`. A
+    query's own `WHERE` hides the widening, so test the policy directly (`asApp` in
+    `test/integration/data-rights.test.ts`).
+  - **A `SECURITY DEFINER` trigger that reads a table with forced RLS sees every row only
+    if its owner is not held back by RLS.** The tests and Compose migrate as a
+    superuser; the migration adds policies for the owner but that is not exercised.
+  - A new-style Supabase secret key (`sb_secret_…`) goes in the `apikey` header alone; a
+    legacy JWT key in both headers. A 404 from the admin API is "already deleted" only if
+    the body says `user_not_found`.
+  - `test/integration/fixtures.ts` gives every environment a fake `identityAdmin`
+    (`env.identityAdmin.deleted`, `.failNext(n)`).
+- **Not verified.** The Supabase admin call has never run for real (the first real use:
+  put a `sb_secret_…` key in `.env` as `AUTH_ADMIN_KEY`, create a throwaway user, erase
+  it, and check the key's header, the 404 body and that the user is gone). The migration
+  as a non-superuser (check `rolsuper`/`rolbypassrls` of the Cloud SQL `migrator`). The
+  account pages and the download in a browser under the production policy. The cost of
+  the per-person lock. `AUTH_ADMIN_KEY` is not in the Terraform.
+- **Known limit.** A half-finished erasure whose person never finishes it leaves their
+  Supabase login alive; nothing deletes it for them.
+- **After a rebuild**, the simulator forgets its sessions (see "Phase 5b"): rebuilding
+  the stack to see this change loses "Order 2002" too.
+
 ## Open items (from the plan, updated)
 
 - Product/repo name: "Acme Pay" / `acme-pay` still provisional.
-- Stripe account + test key (owner's task; registration is email-only).
-- Supabase: EU region + DPA accepted — owner created the project, region not
-  yet confirmed in writing; real sign-in flow untested (phase 4).
+- Stripe: the owner has a sandbox account, the test key and the webhook secret
+  in `.env`. Webhook checked against Stripe for real (2026-11-30): `stripe listen
+  --events <the seven types in worker/inbox.ts> --forward-to
+  http://localhost:8081/webhooks/stripe` (CLI 1.55 requires `--events`) gives the
+  `whsec_`; the signature verified. A `stripe trigger` session is in USD, which
+  the system refuses (EUR only), so it is stored as `ignored/unreadable_object`.
+  `STRIPE_API_BASE_URL` is empty (simulator); set it to `https://api.stripe.com`
+  to call Stripe. Nothing has yet created a payment at the real Stripe.
+- Supabase admin key for erasure: `AUTH_ADMIN_KEY` in `.env` (Project Settings, API
+  Keys, the "secret" key, `sb_secret_…`; it can delete any user, so it is a real secret).
+  Empty means erasure answers 503. Not yet set; see "Phase 5c-2 as built".
+- Supabase: project is in Central EU (Frankfurt), seen in the dashboard on
+  2026-11-30. The DPA (version 1, 1 Aug 2026) binds on accepting the Terms of
+  Service (clause 12.2), so there is nothing to sign; subscribing to the
+  sub-processor list is optional.
 - Legal texts need a lawyer's review; the retention periods are approved but the accounting-record period still needs an accountant or lawyer to confirm it (phase 5).
 - Proof-of-work login library: ALTCHA suggested, not decided (phase 5).
 - Support hand-off screen: in evals only vs sixth screen (phase 8).

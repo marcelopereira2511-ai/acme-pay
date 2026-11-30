@@ -106,6 +106,13 @@ export const RefreshIcon = (p: IconProps) => (
   </Base>
 );
 
+export const UserIcon = (p: IconProps) => (
+  <Base {...p}>
+    <circle cx="12" cy="8" r="4" />
+    <path d="M4 21a8 8 0 0 1 16 0" />
+  </Base>
+);
+
 export const LogOutIcon = (p: IconProps) => (
   <Base {...p}>
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />

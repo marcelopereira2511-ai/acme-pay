@@ -10,7 +10,15 @@ vi.mock("../lib/supabase/server", () => ({
   }),
 }));
 
-import { getMe, listPayments, postRefund, UnauthorizedError } from "../lib/api/client";
+import {
+  AccountErasedError,
+  getExport,
+  getMe,
+  listPayments,
+  postErasure,
+  postRefund,
+  UnauthorizedError,
+} from "../lib/api/client";
 import { samplePayments } from "../lib/api/fixtures";
 
 const MERCHANT_ID = "00000000-0000-4000-8000-000000000001";
@@ -232,5 +240,165 @@ describe("postRefund", () => {
     await postRefund(MERCHANT_ID, "../x?y=1", { amountMinor: 1, reason: undefined }, KEY);
 
     expect(sentRequest(fetchMock).url).toBe("http://api.test/v1/payments/..%2Fx%3Fy%3D1/refunds");
+  });
+});
+
+describe("a 401 that says the account was erased", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function answer(status: number, body: unknown): void {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify(body), { status })),
+    );
+  }
+
+  const erased = { error: { code: "account_erased", message: "Authentication required" } };
+
+  it("is told apart from any other 401, and is still an unauthorized error", async () => {
+    answer(401, erased);
+
+    const error = await getMe().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AccountErasedError);
+    expect(error).toBeInstanceOf(UnauthorizedError);
+  });
+
+  it.each([
+    ["a bad token", { error: { code: "unauthenticated", message: "Authentication required" } }],
+    ["no code at all", {}],
+    ["a body that is not an object", "null"],
+  ])("a 401 for %s is an unauthorized error and not an erased account", async (_what, body) => {
+    answer(401, body);
+
+    const error = await getMe().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(UnauthorizedError);
+    expect(error).not.toBeInstanceOf(AccountErasedError);
+  });
+
+  it("is told apart on the calls that do not read a page, too", async () => {
+    answer(401, erased);
+
+    await expect(getExport()).rejects.toBeInstanceOf(AccountErasedError);
+    await expect(
+      postRefund(
+        MERCHANT_ID,
+        "11111111-1111-4111-8111-111111111111",
+        { amountMinor: 1, reason: undefined },
+        "k",
+      ),
+    ).rejects.toBeInstanceOf(AccountErasedError);
+  });
+});
+
+describe("the calls about the person's own account", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubFetch(response: Response | Error) {
+    const fetchMock = vi.fn(async () => {
+      if (response instanceof Error) {
+        throw response;
+      }
+      return response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  function sentRequest(fetchMock: ReturnType<typeof stubFetch>) {
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    return { url, init, headers: init.headers as Record<string, string> };
+  }
+
+  describe("postErasure", () => {
+    it("asks the API to erase the token's own account, naming no one and no merchant", async () => {
+      const fetchMock = stubFetch(new Response(null, { status: 204 }));
+
+      const result = await postErasure();
+
+      const { url, init, headers } = sentRequest(fetchMock);
+      expect(result).toEqual({ ok: true });
+      expect(url).toBe("http://api.test/v1/me/erasure");
+      expect(init.method).toBe("POST");
+      expect(headers.authorization).toBe("Bearer test-token");
+      expect(headers["x-merchant-id"]).toBeUndefined();
+      expect(init.body).toBeUndefined();
+    });
+
+    it("keeps only the status and the code of a refusal", async () => {
+      stubFetch(
+        new Response(JSON.stringify({ error: { code: "last_owner", message: "Shop A, Shop B" } }), {
+          status: 409,
+        }),
+      );
+
+      expect(await postErasure()).toEqual({ ok: false, status: 409, code: "last_owner" });
+    });
+
+    it("reads a refusal whose body is not JSON without throwing", async () => {
+      stubFetch(new Response("<html>Bad gateway</html>", { status: 502 }));
+
+      expect(await postErasure()).toEqual({ ok: false, status: 502, code: "error" });
+    });
+
+    it("reports an answer that never came as status 0, which is safe to try again", async () => {
+      stubFetch(new Error("socket hang up"));
+
+      expect(await postErasure()).toEqual({ ok: false, status: 0, code: "network" });
+    });
+
+    it("raises an expired session instead of reporting it as a refusal", async () => {
+      stubFetch(new Response("{}", { status: 401 }));
+
+      await expect(postErasure()).rejects.toBeInstanceOf(UnauthorizedError);
+    });
+  });
+
+  describe("getExport", () => {
+    const data = { user_id: "u-1", memberships: [] };
+
+    it("reads the person's own data, with the token and without any cache", async () => {
+      const fetchMock = stubFetch(new Response(JSON.stringify({ data }), { status: 200 }));
+
+      const result = await getExport();
+
+      const { url, init, headers } = sentRequest(fetchMock);
+      expect(result).toEqual({ ok: true, data });
+      expect(url).toBe("http://api.test/v1/me/export");
+      expect(init.method ?? "GET").toBe("GET");
+      expect(init.cache).toBe("no-store");
+      expect(headers.authorization).toBe("Bearer test-token");
+    });
+
+    it("keeps only the status and the code of a refusal", async () => {
+      stubFetch(
+        new Response(JSON.stringify({ error: { code: "step_up_required", message: "no" } }), {
+          status: 403,
+        }),
+      );
+
+      expect(await getExport()).toEqual({ ok: false, status: 403, code: "step_up_required" });
+    });
+
+    it.each([
+      ["a page of HTML", "<html>Welcome</html>"],
+      ["JSON without data", "{}"],
+      ["data that is not an object", '{"data": 3}'],
+    ])("does not hand a file made of %s to the person", async (_name, text) => {
+      stubFetch(new Response(text, { status: 200 }));
+
+      expect(await getExport()).toEqual({ ok: false, status: 502, code: "bad_response" });
+    });
+
+    it("raises an expired session", async () => {
+      stubFetch(new Response("{}", { status: 401 }));
+
+      await expect(getExport()).rejects.toBeInstanceOf(UnauthorizedError);
+    });
   });
 });

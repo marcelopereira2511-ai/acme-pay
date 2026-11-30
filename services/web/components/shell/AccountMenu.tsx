@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { DropdownMenu } from "radix-ui";
 import { useTransition } from "react";
 import { selectMerchant, signOut } from "../../lib/actions";
 import type { Membership } from "../../lib/api/client";
 import { label } from "../../lib/format";
-import { CheckIcon, LogOutIcon } from "../ui/icons";
+import { CheckIcon, LogOutIcon, UserIcon } from "../ui/icons";
 import styles from "./AccountMenu.module.css";
 
 type Props = {
@@ -61,6 +62,14 @@ export function AccountMenu({ active, merchants }: Props) {
               <DropdownMenu.Separator className={styles.separator} />
             </>
           )}
+          <DropdownMenu.Item asChild className={styles.item}>
+            <Link href="/account">
+              <span className={styles.itemCheck}>
+                <UserIcon width={14} height={14} />
+              </span>
+              Account
+            </Link>
+          </DropdownMenu.Item>
           <DropdownMenu.Item
             className={styles.item}
             onSelect={() =>

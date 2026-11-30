@@ -19,6 +19,13 @@ export const RETENTION = {
   /** An outbox event, counted from when it was published. */
   outboxPublishedDays: 30,
   auditYears: 5,
+  /** An unlinked terms acceptance or consent, counted from the erasure (ADR 0017). */
+  unlinkedProofYears: 3,
+  /**
+   * The marker of an erased account. Longer than any token the project's
+   * identity provider can issue, so the marker outlives every token it guards against.
+   */
+  erasedAccountDays: 7,
 } as const;
 
 /**
@@ -33,7 +40,13 @@ export interface RetentionOptions {
   readonly limit: number;
 }
 
-type Table = "idempotency_keys" | "webhook_inbox" | "outbox_events" | "audit_log";
+type Table =
+  | "idempotency_keys"
+  | "webhook_inbox"
+  | "outbox_events"
+  | "audit_log"
+  | "unlinked_proofs"
+  | "erased_accounts";
 
 /** How many rows one run deleted from each table, and the tables that failed. */
 export type RetentionSummary = Record<Table, number> & { failed: Table[] };
@@ -90,6 +103,22 @@ const DELETES: Readonly<Record<Table, Delete>> = {
             ORDER BY occurred_at LIMIT $1)`,
     params: [RETENTION.auditYears],
   },
+  unlinked_proofs: {
+    sql: `DELETE FROM unlinked_proofs
+          WHERE id IN (
+            SELECT id FROM unlinked_proofs
+            WHERE erased_at < now() - make_interval(years => $2)
+            ORDER BY erased_at LIMIT $1)`,
+    params: [RETENTION.unlinkedProofYears],
+  },
+  erased_accounts: {
+    sql: `DELETE FROM erased_accounts
+          WHERE user_id IN (
+            SELECT user_id FROM erased_accounts
+            WHERE erased_at < now() - make_interval(days => $2)
+            ORDER BY erased_at LIMIT $1)`,
+    params: [RETENTION.erasedAccountDays],
+  },
 };
 
 const TABLES = Object.keys(DELETES) as Table[];
@@ -139,6 +168,8 @@ export async function applyRetention(
     webhook_inbox: 0,
     outbox_events: 0,
     audit_log: 0,
+    unlinked_proofs: 0,
+    erased_accounts: 0,
     failed: [],
   };
   for (const table of TABLES) {

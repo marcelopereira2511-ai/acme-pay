@@ -5,6 +5,7 @@ import type { Identity } from "../auth/identity.ts";
 import { hasPermission, type Permission, type Role } from "../auth/roles.ts";
 import { setMerchantScope, setUserScope, withTransaction } from "../db/tenant.ts";
 import { forbidden, HttpError, notFound, unauthenticated } from "../shared/errors.ts";
+
 import { CURRENT_TERMS_VERSION, TERMS_DOCUMENT } from "./legal.ts";
 
 const MERCHANT_HEADER = "x-merchant-id";
@@ -38,21 +39,76 @@ interface MembershipRow {
   status: string;
 }
 
-function requireIdentity(request: FastifyRequest): Identity {
+export function requireIdentity(request: FastifyRequest): Identity {
   if (request.identity === undefined) {
     throw unauthenticated();
   }
   return request.identity;
 }
 
+export interface UserContextOptions {
+  /**
+   * This request is the erasure of the account. It lets the token of an erased
+   * account through (a call that stopped before the identity provider was
+   * reached must be possible to repeat), and it holds the person's lock
+   * exclusively, so no other request of theirs is half way through while it runs.
+   */
+  readonly erasing?: boolean;
+}
+
+const HTTP_UNAUTHORIZED = 401;
+
+/**
+ * A token stays valid until it expires, which can be after its user was erased
+ * and deleted at the identity provider. Without this check it could write the
+ * person back in (accept the terms again, say). It is a 401 like any bad token,
+ * with a code of its own so the dashboard can tell the person whose erasure
+ * stopped half way that there is something left to finish. Only the holder of a
+ * signed token for that very account ever sees it.
+ */
+async function assertNotErased(client: pg.PoolClient, userId: string): Promise<void> {
+  const erased = await client.query("SELECT 1 FROM erased_accounts WHERE user_id = $1", [userId]);
+  if ((erased.rowCount ?? 0) > 0) {
+    throw new HttpError(HTTP_UNAUTHORIZED, "account_erased", "Authentication required");
+  }
+}
+
+/**
+ * Every request of a person takes their lock shared, and the erasure takes it
+ * exclusively. Without it, a request could pass the check above just before the
+ * erasure commits and then write a row for an account that has just been erased:
+ * the check is a read, and a read does not stop a commit. With it, such a
+ * request finishes first and the erasure then removes what it wrote, or the
+ * erasure finishes first and the request finds the marker and is refused. Held
+ * to the end of the transaction, and never across the call to the identity provider.
+ */
+async function lockAccount(
+  client: pg.PoolClient,
+  userId: string,
+  mode: "shared" | "exclusive",
+): Promise<void> {
+  const sql =
+    mode === "shared"
+      ? "SELECT pg_advisory_xact_lock_shared(hashtextextended($1::text, 0))"
+      : "SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))";
+  await client.query(sql, [userId]);
+}
+
 export async function withUserContext<Result>(
   pool: pg.Pool,
   request: FastifyRequest,
   work: (context: UserContext) => Promise<Result>,
+  options: UserContextOptions = {},
 ): Promise<Result> {
   const identity = requireIdentity(request);
   return withTransaction(pool, async (client) => {
     await setUserScope(client, identity.userId);
+    if (options.erasing === true) {
+      await lockAccount(client, identity.userId, "exclusive");
+    } else {
+      await lockAccount(client, identity.userId, "shared");
+      await assertNotErased(client, identity.userId);
+    }
     return work({ client, identity, traceId: request.id });
   });
 }
