@@ -47,6 +47,22 @@ export class UnauthorizedError extends Error {
   override readonly name = "UnauthorizedError";
 }
 
+/**
+ * The API said the account was erased (ADR 0017) while its sign-in still works:
+ * an erasure that stopped before the identity provider was reached. It is an
+ * unauthorized error too, so every caller that sends people to sign in keeps
+ * working, and the few that can tell them to finish deleting ask for this one first.
+ */
+export class AccountErasedError extends UnauthorizedError {}
+
+/** What a 401 means, read from its code: a bad token, or an account erased half way. */
+async function unauthorizedFrom(response: Response): Promise<UnauthorizedError> {
+  const body: unknown = await response.json().catch(() => null);
+  return errorCodeOf(body) === "account_erased"
+    ? new AccountErasedError("the account was erased")
+    : new UnauthorizedError("api rejected the token");
+}
+
 export class ApiError extends Error {
   override readonly name = "ApiError";
   readonly status: number;
@@ -91,7 +107,7 @@ async function apiGetBody(
   const url = `${apiUrl}/v1${path}${options.query ? `?${options.query}` : ""}`;
   const response = await fetch(url, { headers, cache: "no-store" });
   if (response.status === HTTP_UNAUTHORIZED) {
-    throw new UnauthorizedError("api rejected the token");
+    throw await unauthorizedFrom(response);
   }
   const body = (await response.json()) as {
     data?: unknown;
@@ -140,7 +156,7 @@ async function apiPost(path: string, body: unknown): Promise<void> {
     cache: "no-store",
   });
   if (response.status === HTTP_UNAUTHORIZED) {
-    throw new UnauthorizedError("api rejected the token");
+    throw await unauthorizedFrom(response);
   }
   if (!response.ok && response.status !== HTTP_NO_CONTENT) {
     const parsed = (await response.json().catch(() => ({}))) as {
@@ -210,7 +226,7 @@ export async function postRefund(
     return { ok: false, status: 0, code: "network" };
   }
   if (response.status === HTTP_UNAUTHORIZED) {
-    throw new UnauthorizedError("api rejected the token");
+    throw await unauthorizedFrom(response);
   }
   // Any body, any shape: a literal null or a page of HTML must not throw here,
   // after a refund that may already have been made.
@@ -247,6 +263,85 @@ function refundOutcome(body: unknown): RefundResult {
     return { ok: false, status: 0, code: "unconfirmed" };
   }
   return { ok: true };
+}
+
+/** What the API said to a request about the person's own account. Only the status and the code are kept. */
+export type AccountResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+export type ExportResult =
+  | { readonly ok: true; readonly data: Record<string, unknown> }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+// Erasing waits for the identity provider, and an export reads a few lists.
+const ACCOUNT_TIMEOUT_MS = 30_000;
+const HTTP_BAD_GATEWAY = 502;
+
+/**
+ * Asks the API to erase the signed-in person's own account (ADR 0017). It names
+ * no one and no merchant: the API reads who from the token. Asking twice is
+ * harmless, so an answer that never came is reported as status 0 and the person
+ * may simply try again.
+ */
+export async function postErasure(): Promise<AccountResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/v1/me/erasure`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(ACCOUNT_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw await unauthorizedFrom(response);
+  }
+  if (response.ok) {
+    return { ok: true };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  return { ok: false, status: response.status, code: errorCodeOf(body) };
+}
+
+/**
+ * Reads a copy of the signed-in person's own data. What comes back is checked
+ * to be what it should be before anyone is handed it as a file: a proxy's error
+ * page with a 200 must not be downloaded as "my data".
+ */
+export async function getExport(): Promise<ExportResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/v1/me/export`, {
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(ACCOUNT_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw await unauthorizedFrom(response);
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    return { ok: false, status: response.status, code: errorCodeOf(body) };
+  }
+  const data = recordOf(recordOf(body)?.data);
+  if (data === undefined || Array.isArray(data) || typeof data.user_id !== "string") {
+    return { ok: false, status: HTTP_BAD_GATEWAY, code: "bad_response" };
+  }
+  return { ok: true, data };
 }
 
 const DEFAULT_PAGE_SIZE = 25;

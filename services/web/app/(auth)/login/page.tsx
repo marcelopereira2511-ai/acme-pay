@@ -1,12 +1,20 @@
 import { redirect } from "next/navigation";
-import { getMe, UnauthorizedError } from "../../../lib/api/client";
+import { AccountErasedError, getMe, UnauthorizedError } from "../../../lib/api/client";
 import { usePreviewFixtures } from "../../../lib/env";
 import styles from "./login.module.css";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Sign in — Acme Pay" };
 
-export default async function LoginPage() {
+type Props = {
+  searchParams: Promise<{ erased?: string | string[] }>;
+};
+
+export default async function LoginPage({ searchParams }: Props) {
+  // Set by the account deletion that has just ended the session. Only the exact
+  // value shows the notice; anything else in the address is ignored.
+  const erased = (await searchParams).erased === "1";
+
   // Already signed in: skip straight to the dashboard. In a preview build auth
   // is bypassed, so the screen stays reachable with its "enter" shortcut.
   if (!usePreviewFixtures) {
@@ -14,6 +22,11 @@ export default async function LoginPage() {
       await getMe();
       redirect("/payments");
     } catch (error) {
+      // Signed in at the identity provider, but the account was erased and the
+      // deletion of the sign-in did not finish: showing the form would loop.
+      if (error instanceof AccountErasedError) {
+        redirect("/account");
+      }
       if (!(error instanceof UnauthorizedError)) {
         throw error;
       }
@@ -29,6 +42,11 @@ export default async function LoginPage() {
         </div>
         <h1 className={styles.heading}>Sign in</h1>
         <p className={styles.sub}>The payments dashboard. No real money, no card data.</p>
+        {erased && (
+          <p className={styles.notice} role="status">
+            Your account was deleted.
+          </p>
+        )}
         <LoginForm preview={usePreviewFixtures} />
       </div>
     </main>

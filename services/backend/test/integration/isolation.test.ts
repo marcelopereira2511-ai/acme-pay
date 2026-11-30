@@ -209,7 +209,6 @@ describe("privileges of the application role", () => {
     ["update the audit log", "UPDATE audit_log SET action = 'tampered'"],
     ["delete from the audit log", "DELETE FROM audit_log"],
     ["update a terms acceptance", "UPDATE terms_acceptances SET version = 'x'"],
-    ["delete a membership", "DELETE FROM memberships"],
     [
       "move a membership to another merchant",
       "UPDATE memberships SET merchant_id = gen_random_uuid()",
@@ -221,4 +220,27 @@ describe("privileges of the application role", () => {
 
     await expect(attempt).rejects.toThrow(/permission denied|must be owner/);
   });
+
+  // Since phase 5c-2 a person may leave a merchant and erase their own proofs
+  // (ADR 0017), but only as that person: with nobody in scope, nothing is theirs.
+  test.each([
+    ["a membership", "memberships"],
+    ["a terms acceptance", "terms_acceptances"],
+    ["a consent", "consents"],
+  ])(
+    "it deletes %s only as the person it belongs to, so with none in scope it deletes nothing",
+    async (_what, table) => {
+      const shop = await env.createMerchant();
+      const user = await env.createUser();
+      await env.addMember(shop, user, "analyst");
+      await env.admin.query(
+        "INSERT INTO consents (user_id, purpose, policy_version, status) VALUES ($1, 'agent_conversation_retention', 'v1', 'granted')",
+        [user.id],
+      );
+
+      const result = await env.appPool.query(`DELETE FROM ${table} WHERE user_id = $1`, [user.id]);
+
+      expect(result.rowCount).toBe(0);
+    },
+  );
 });

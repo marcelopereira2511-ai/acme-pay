@@ -96,12 +96,45 @@ const outboxExists = (aggregate: string) =>
 const auditExists = (action: string) =>
   present("SELECT 1 FROM audit_log WHERE action = $1", action);
 
+/** An unlinked proof (ADR 0017), erased `erasedAge` ago. Its subject names it in the assertions. */
+async function addProofAt(erasedAtSql: string): Promise<string> {
+  const subject = `test-${randomUUID()}`;
+  await env.admin.query(
+    `INSERT INTO unlinked_proofs (kind, subject, version, recorded_at, erased_at)
+     VALUES ('terms_acceptance', $1, 'v1', now() - interval '10 years', ${erasedAtSql})`,
+    [subject],
+  );
+  return subject;
+}
+
+const addProof = (erasedAge: string) => addProofAt(ago(erasedAge));
+
+/** The marker of an erased account, written `age` ago. */
+async function addMarker(age: string): Promise<string> {
+  const userId = randomUUID();
+  await env.admin.query(
+    `INSERT INTO erased_accounts (user_id, erased_at) VALUES ($1, ${ago(age)})`,
+    [userId],
+  );
+  return userId;
+}
+
+const proofExists = (subject: string) =>
+  present("SELECT 1 FROM unlinked_proofs WHERE subject = $1", subject);
+const markerExists = (userId: string) =>
+  present("SELECT 1 FROM erased_accounts WHERE user_id = $1", userId);
+
 /** Runs the job until it has nothing left to delete, so a test starts from a clean slate. */
 async function drain(): Promise<void> {
   for (let run = 0; run < 50; run += 1) {
     const summary = await env.runRetention();
     const deleted =
-      summary.idempotency_keys + summary.webhook_inbox + summary.outbox_events + summary.audit_log;
+      summary.idempotency_keys +
+      summary.webhook_inbox +
+      summary.outbox_events +
+      summary.audit_log +
+      summary.unlinked_proofs +
+      summary.erased_accounts;
     if (deleted === 0) {
       return;
     }
@@ -186,6 +219,49 @@ describe("the retention job", () => {
     expect(await auditExists(sixYears as string)).toBe(false);
   });
 
+  test("deletes unlinked proofs three years after the erasure, a day either side of the line", async () => {
+    const [recent, justUnder, justOver, ancient] = await Promise.all([
+      addProof("1 day"),
+      addProofAt("now() - interval '3 years' + interval '1 day'"),
+      addProofAt("now() - interval '3 years' - interval '1 day'"),
+      addProof("9 years"),
+    ]);
+
+    await env.runRetention();
+
+    expect(await proofExists(recent)).toBe(true);
+    expect(await proofExists(justUnder)).toBe(true);
+    expect(await proofExists(justOver)).toBe(false);
+    expect(await proofExists(ancient)).toBe(false);
+  });
+
+  test("counts the three years from the erasure, not from when the person accepted the text", async () => {
+    const subject = `test-${randomUUID()}`;
+    await env.admin.query(
+      `INSERT INTO unlinked_proofs (kind, subject, version, recorded_at, erased_at)
+       VALUES ('terms_acceptance', $1, 'v1', now() - interval '20 years', now() - interval '1 day')`,
+      [subject],
+    );
+
+    await env.runRetention();
+
+    expect(await proofExists(subject)).toBe(true);
+  });
+
+  test("deletes the marker of an erased account after seven days, which outlasts any token", async () => {
+    const [fresh, almost, over] = await Promise.all([
+      addMarker("1 hour"),
+      addMarker("6 days"),
+      addMarker("8 days"),
+    ]);
+
+    await env.runRetention();
+
+    expect(await markerExists(fresh)).toBe(true);
+    expect(await markerExists(almost)).toBe(true);
+    expect(await markerExists(over)).toBe(false);
+  });
+
   test("says how many it deleted from each, and that none failed", async () => {
     await drain();
     await addKey("100 days");
@@ -193,6 +269,8 @@ describe("the retention job", () => {
     await addInbox("processed", "100 days");
     await addOutbox("100 days");
     await addAudit("7 years");
+    await addProof("4 years");
+    await addMarker("10 days");
 
     const summary = await env.runRetention();
 
@@ -201,6 +279,8 @@ describe("the retention job", () => {
       webhook_inbox: 1,
       outbox_events: 1,
       audit_log: 1,
+      unlinked_proofs: 1,
+      erased_accounts: 1,
       failed: [],
     });
   });
@@ -301,6 +381,12 @@ describe("the periods in the job and in the database's policies", () => {
     expect(policy("audit_log_system_delete")).toContain(
       `'${RETENTION.auditYears} years'::interval`,
     );
+    expect(policy("unlinked_proofs_system_delete")).toContain(
+      `'${RETENTION.unlinkedProofYears} years'::interval`,
+    );
+    expect(policy("erased_accounts_system_delete")).toContain(
+      `'${RETENTION.erasedAccountDays} days'::interval`,
+    );
   });
 });
 
@@ -357,6 +443,54 @@ describe("the database's own guard, whatever the job asks", () => {
 
     expect(await auditExists(recent)).toBe(true);
     expect(await auditExists(old)).toBe(false);
+  });
+
+  test("the worker's role cannot delete a recent unlinked proof or a recent marker", async () => {
+    const [youngProof, oldProof] = [await addProof("1 year"), await addProof("4 years")];
+    const [youngMarker, oldMarker] = [await addMarker("1 day"), await addMarker("30 days")];
+
+    await run(env.systemPool, "DELETE FROM unlinked_proofs");
+    await run(env.systemPool, "DELETE FROM erased_accounts");
+
+    expect(await proofExists(youngProof)).toBe(true);
+    expect(await proofExists(oldProof)).toBe(false);
+    expect(await markerExists(youngMarker)).toBe(true);
+    expect(await markerExists(oldMarker)).toBe(false);
+  });
+
+  describe("what the worker can see and write of the tables of erased accounts", () => {
+    test("a young proof or marker is invisible to it", async () => {
+      await addProof("1 year");
+      const marker = await addMarker("1 day");
+
+      const proofs = await env.systemPool.query(
+        "SELECT id FROM unlinked_proofs WHERE erased_at > now() - interval '2 years'",
+      );
+      const markers = await env.systemPool.query(
+        "SELECT user_id FROM erased_accounts WHERE user_id = $1",
+        [marker],
+      );
+
+      expect(proofs.rowCount).toBe(0);
+      expect(markers.rowCount).toBe(0);
+    });
+
+    test.each([
+      ["what the proof was for", "SELECT subject FROM unlinked_proofs"],
+      ["which version of it", "SELECT version FROM unlinked_proofs"],
+      ["when it was accepted", "SELECT recorded_at FROM unlinked_proofs"],
+    ])("%s is not readable by it at all", async (_what, sql) => {
+      expect(await run(env.systemPool, sql)).toBe(PERMISSION_DENIED);
+    });
+
+    test.each([
+      "UPDATE unlinked_proofs SET erased_at = now()",
+      "INSERT INTO unlinked_proofs (kind, subject, version, recorded_at) VALUES ('consent', 'x', 'y', now())",
+      "UPDATE erased_accounts SET erased_at = now() - interval '1 year'",
+      "INSERT INTO erased_accounts (user_id) VALUES (gen_random_uuid())",
+    ])("it cannot rewrite them, so it cannot age a row to delete it: %s", async (sql) => {
+      expect(await run(env.systemPool, sql)).toBe(PERMISSION_DENIED);
+    });
   });
 
   describe("it cannot make a row look old and then delete it", () => {
@@ -487,7 +621,8 @@ describe("the database's own guard, whatever the job asks", () => {
     "outbox_events",
     "audit_log",
     "payments",
-    "memberships",
+    "refunds",
+    "ledger_entries",
   ])("the API's role cannot delete from %s", async (table) => {
     expect(await run(env.appPool, `DELETE FROM ${table}`)).toBe(PERMISSION_DENIED);
   });

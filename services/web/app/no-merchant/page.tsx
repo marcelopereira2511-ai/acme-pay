@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "../../components/ui/Button";
 import { signOut } from "../../lib/actions";
 import styles from "../(auth)/login/login.module.css";
@@ -22,6 +23,9 @@ export default function NoMerchantPage() {
             Sign out
           </Button>
         </form>
+        <p className={styles.footLink}>
+          <Link href="/account">Your data and account</Link>
+        </p>
       </div>
     </main>
   );
