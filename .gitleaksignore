@@ -7,3 +7,8 @@
 # header says HS256, the payload a role, the signature the word "signature".
 # The line was rewritten in the next commit so it no longer has that shape.
 3e01f11dd9f879ffc60ed3d65e25edf4e4ccf26d:services/backend/test/identity-admin.test.ts:jwt:8
+
+# A made-up Stripe-style session id in the test of the log allow-list: a Postgres
+# error's detail must not reach the log, and the test needs a value to look for. Not a
+# credential. Renamed in the next commit so it no longer has this shape.
+857025eafb9d3f2dfec3fbc300f9d4a0696ae28c:services/backend/test/log-error.test.ts:generic-api-key:10
