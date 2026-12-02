@@ -15,8 +15,8 @@ import {
   createPayment,
   inboxRecord,
   ledgerSum,
-  paymentDetail,
   payAtProvider,
+  paymentDetail,
   postEvent,
   sessionObject,
 } from "./flows.ts";
