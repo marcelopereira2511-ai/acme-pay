@@ -71,13 +71,9 @@ export function createProofService(options: ProofOptions): ProofService {
       if (typeof payload !== "string" || payload === "") {
         return false;
       }
-      const result = await verify(
-        payload,
-        deriveKey,
-        options.secret,
-        await keySecret,
-        spent,
-      ).catch(() => undefined);
+      const result = await verify(payload, deriveKey, options.secret, await keySecret, spent).catch(
+        () => undefined,
+      );
       return result?.error === null && result.verification?.verified === true;
     },
   };
