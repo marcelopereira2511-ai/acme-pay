@@ -3,10 +3,12 @@ import "server-only";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
+import { authenticatorState } from "../second-factor";
 import { AccountErasedError, getMe, type Me, type Membership, UnauthorizedError } from "./client";
 
 const MERCHANT_COOKIE = "acme_merchant";
 const ACCOUNT_PATH = "/account";
+const AUTHENTICATOR_PATH = "/set-up-authenticator";
 
 /**
  * The signed-in account, memoised for the request. Redirects to sign-in when
@@ -63,7 +65,8 @@ export interface ActiveContext {
 /**
  * The account plus the merchant it is acting as: the one named by the
  * `acme_merchant` cookie when it is one of the account's, otherwise the first.
- * Redirects to sign-in, the no-merchant screen, or the terms gate as needed.
+ * Redirects to sign-in, the no-merchant screen, the terms gate, or the screen that
+ * sets up the authenticator app, as needed.
  */
 export const requireActive = cache(async (): Promise<ActiveContext> => {
   const me = await requireSession();
@@ -72,6 +75,9 @@ export const requireActive = cache(async (): Promise<ActiveContext> => {
   }
   if (!me.terms.accepted) {
     redirect("/terms");
+  }
+  if ((await authenticatorState()) !== "ready") {
+    redirect(AUTHENTICATOR_PATH);
   }
   const store = await cookies();
   const chosen = store.get(MERCHANT_COOKIE)?.value;
