@@ -7,7 +7,7 @@ import { loadConfig } from "../src/shared/config.ts";
 import { describeError } from "../src/shared/log-error.ts";
 import { buildServer } from "../src/shared/server.ts";
 
-const KEY_VALUE = "cs_test_a1B2c3D4e5F6g7H8";
+const LEAKED_VALUE = "cs_test_a1B2c3D4e5F6g7H8";
 const DESCRIPTION = "Order 2001 for Jane Doe, 12 Example Street";
 
 function uniqueViolation(): pg.DatabaseError {
@@ -20,7 +20,7 @@ function uniqueViolation(): pg.DatabaseError {
   error.constraint = "payments_provider_payment_id_key";
   error.table = "payments";
   error.schema = "public";
-  error.detail = `Key (provider_payment_id)=(${KEY_VALUE}) already exists.`;
+  error.detail = `Key (provider_payment_id)=(${LEAKED_VALUE}) already exists.`;
   return error;
 }
 
@@ -48,7 +48,7 @@ describe("describeError", () => {
       constraint: "payments_provider_payment_id_key",
       table: "payments",
     });
-    expect(JSON.stringify(described)).not.toContain(KEY_VALUE);
+    expect(JSON.stringify(described)).not.toContain(LEAKED_VALUE);
   });
 
   test("drops the failing row of a check violation, including the free-text description", () => {
@@ -116,7 +116,7 @@ describe("the unhandled-error handler", () => {
 
     expect(response.statusCode).toBe(500);
     expect(logged).toHaveLength(1);
-    expect(JSON.stringify(logged)).not.toContain(KEY_VALUE);
+    expect(JSON.stringify(logged)).not.toContain(LEAKED_VALUE);
     expect(JSON.stringify(logged)).toContain("payments_provider_payment_id_key");
   });
 });
