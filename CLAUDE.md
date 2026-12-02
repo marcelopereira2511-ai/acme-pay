@@ -24,13 +24,12 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Next step (updated 2026-12-02; change this line when it moves)
 
-**Phase 5 is built; what keeps it from being closed is the owner's.** The work of
-the last blocks is committed locally, one branch per block, stacked in this order, and
-none of it is pushed: `fix/f3-f14-error-log-and-head-budget` (log allow-list, `HEAD`
-counted as its `GET`), `fix/f13-verify-with-provider` (ADR 0018), `feat/f5-require-authenticator`
-(ADR 0019), `ci/f6-audit-and-updates` (ADR 0020), `feat/pow-login` (ADR 0021), and on top of
-it the commit with the fixes from the two closing reviews. `main` has none of it; open the
-pull requests in that order, each against the one before (or squash the stack into one).
+**Phase 5 is built and on `main`; what keeps it from being closed is the owner's.** All of
+it is merged and CI was green on every job: F3/F14 (PR #10), F13 (ADR 0018), F5 (ADR 0019),
+F6 (ADR 0020), the proof-of-work login (ADR 0021) and the fixes from the two closing
+reviews (PR #15, which carried the whole stack: #11 to #14 had each been merged into the
+branch below it, not into `main`, so check a stacked PR's base before merging it). Biome
+has now run for real in CI and is clean.
 
 Only the owner can do:
 
@@ -50,8 +49,8 @@ Only the owner can do:
    advisory (test tooling, Windows only) expires on 2026-12-12; after that CI fails until the
    fix is taken (`npm update cross-spawn`, then delete the entry in `audit-exceptions.json`).
    Dependabot's file has never been read by GitHub, so look at its first pull requests.
-   Biome (`npm run lint`) could not run on the machine this was built on (Windows App Control
-   blocks `biome.exe`), so the first CI run may ask for small formatting fixes.
+   Biome (`npm run lint`) cannot run on the machine this was built on (Windows App Control
+   blocks `biome.exe`): CI is where formatting is checked, so push and read it.
 
 Then phase 6 (the cloud). The Google Cloud account stays uncreated until then. Carry into it:
 the Terraform has no `ALTCHA_HMAC_SECRET` (and the Compose default is public), the replay
@@ -417,9 +416,10 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   - The integration tests backdate rows through the superuser connection, because
     the API and the worker roles cannot (and must not be able to) write old
     timestamps.
-  - The corrected migration is edited in place (it was never pushed). If your local
-    database has an older draft of 0005, take it out first (drop the policies,
-    triggers, indexes and the `schema_migrations` row) before the migrate job runs.
+  - The corrected migration was edited in place before it was ever pushed; it is on
+    `main` now, so any change from here is a new migration. If your local database
+    has an older draft of 0005, take it out first (drop the policies, triggers,
+    indexes and the `schema_migrations` row) before the migrate job runs.
 - **Measured, on this laptop:** 200 000 keys past their period, an index scan of
   0.2 ms for a batch, 10 000 deleted in about 0.45 s a run.
 - **Not verified.** The periods against the accounting rules (to be confirmed by
