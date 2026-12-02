@@ -18,9 +18,26 @@ the plan apply to everything:
 2. **Synthetic data and test mode.** No customer data, no card data, no live keys.
 3. **Every decision gets an ADR**, with the rejected alternative ([docs/adr](docs/adr)).
 
-**Zero cost rule:** only free accounts. The Google Cloud account must NOT be
-created until phase 6 — its 90-day credit starts at creation and is the only
-window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compose.
+**Zero cost rule:** only free accounts. The owner created the Google Cloud account in
+November 2026 (less than a month before 2026-12-02); its 90-day credit is the only window
+for cloud work, so the deploy should follow soon after the code is ready.
+
+## Owner's decisions of 2026-12-02 (do not ask again)
+
+- **Finish the project now, without stopping for the owner.** Claude builds phases 6 to 9
+  and the remaining polish in one run; what is left to the owner is their own tests
+  (Supabase settings, a real sign-in, the real erasure, the cloud apply and the cloud
+  repeat of the load tests) and the publication.
+- **Git.** Claude may commit, push, open a PR per block and merge it into `main` once CI is
+  green and the security and code reviews have run. Not stacked PRs.
+- **No legal texts.** Out of scope for a test-mode demo; the README says so plainly.
+- **Cloud.** Claude does not touch the owner's Google Cloud account. The Terraform is
+  validated and planned with placeholders, with a step-by-step for the owner to apply.
+- **Phase 7.** dbt runs against a local database during development, with models written
+  to stay compatible with BigQuery, which is used only at deploy.
+- **Phases 8 and 9.** Code is written for Vertex AI and tested locally with a fake model;
+  the real evals are the owner's to run after the deploy, and until then the README says
+  "not measured yet".
 
 ## Next step (updated 2026-12-02; change this line when it moves)
 
@@ -43,11 +60,12 @@ Only the owner can do:
    rebuilt stack with DevTools open, under the production policy; and one real sign-in
    through the proof of work, which was never exercised (it would send credentials to
    Supabase).
-4. **The legal texts** (need a lawyer) and the accounting period of ten years (an
-   accountant or a lawyer).
+4. The accounting period of ten years (an accountant or a lawyer). No legal texts (see the
+   owner's decisions above).
 5. **Two dates and a file.** The audit gate's exception for the critical `cross-spawn`
-   advisory (test tooling, Windows only) expires on 2026-12-12; after that CI fails until the
-   fix is taken (`npm update cross-spawn`, then delete the entry in `audit-exceptions.json`).
+   advisory (test tooling, Windows only) expires on 2026-12-20; after that CI fails until the
+   fix is taken. Its last release, 7.1.2, is two weeks old on 2026-12-13: from then, run
+   `npm update cross-spawn` and delete the entry in `audit-exceptions.json`.
    Dependabot's file has never been read by GitHub, so look at its first pull requests.
    Biome (`npm run lint`) cannot run on the machine this was built on (Windows App Control
    blocks `biome.exe`): CI is where formatting is checked, so push and read it.
