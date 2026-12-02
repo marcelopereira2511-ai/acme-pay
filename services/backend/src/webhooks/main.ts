@@ -1,4 +1,5 @@
 import { createPool } from "../db/pool.ts";
+import { describeError } from "../shared/log-error.ts";
 import { createRateLimitRedis, describeStoreError } from "../shared/rate-limit.ts";
 import { runService } from "../shared/run.ts";
 import { loadWebhooksConfig } from "./config.ts";
@@ -21,7 +22,8 @@ await runService(loadWebhooksConfig, (config) => {
     toleranceSeconds: config.WEBHOOK_TOLERANCE_SECONDS,
     now: () => new Date(),
   });
-  reportIdleError = (error) => app.log.error({ err: error }, "idle database connection failed");
+  reportIdleError = (error) =>
+    app.log.error({ error: describeError(error) }, "idle database connection failed");
   // Never the error object: ioredis attaches the failed command, which for a
   // rejected login holds the Redis password.
   reportStoreError = (error) =>

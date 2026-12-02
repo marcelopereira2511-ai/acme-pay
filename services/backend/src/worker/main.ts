@@ -1,5 +1,6 @@
 import { createPool } from "../db/pool.ts";
 import { createStripeProvider } from "../payments/stripe.ts";
+import { describeError } from "../shared/log-error.ts";
 import { runService } from "../shared/run.ts";
 import { loadWorkerConfig } from "./config.ts";
 import { createPubSubPublisher } from "./pubsub.ts";
@@ -45,6 +46,7 @@ await runService(loadWorkerConfig, (config) => {
       refundAfterSeconds: config.RECONCILE_REFUND_AFTER_SECONDS,
     },
   });
-  reportIdleError = (error) => app.log.error({ err: error }, "idle database connection failed");
+  reportIdleError = (error) =>
+    app.log.error({ error: describeError(error) }, "idle database connection failed");
   return app;
 });

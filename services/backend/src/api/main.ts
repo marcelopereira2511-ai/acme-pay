@@ -1,3 +1,4 @@
+import { describeError } from "../shared/log-error.ts";
 import { describeStoreError } from "../shared/rate-limit.ts";
 import { runService } from "../shared/run.ts";
 import { loadApiConfig } from "./config.ts";
@@ -15,7 +16,8 @@ await runService(loadApiConfig, (config) => {
     (error) => reportStoreError(error),
   );
   const app = buildApiServer(config, deps);
-  reportIdleError = (error) => app.log.error({ err: error }, "idle database connection failed");
+  reportIdleError = (error) =>
+    app.log.error({ error: describeError(error) }, "idle database connection failed");
   // Never the error object: ioredis attaches the failed command, which for a
   // rejected login holds the Redis password.
   reportStoreError = (error) =>

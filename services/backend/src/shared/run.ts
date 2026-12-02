@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { Config } from "./config.ts";
+import { describeError } from "./log-error.ts";
 
 const SHUTDOWN_SIGNALS = ["SIGTERM", "SIGINT"] as const;
 
@@ -8,7 +9,7 @@ function shutDown(app: FastifyInstance, signal: string): void {
   app.close().then(
     () => process.exit(0),
     (error: unknown) => {
-      app.log.error({ err: error }, "shutdown failed");
+      app.log.error({ error: describeError(error) }, "shutdown failed");
       process.exit(1);
     },
   );

@@ -46,7 +46,10 @@ export function resolveUserLimit(
   userId: string,
   limits: ApiRateLimits,
 ): LimitResolution {
-  const route = `${request.method} ${request.routeOptions.url ?? ""}`;
+  // Fastify answers HEAD on every GET route by running its handler, so a HEAD
+  // spends the budget of the GET it mirrors and cannot be a second budget.
+  const method = request.method === "HEAD" ? "GET" : request.method;
+  const route = `${method} ${request.routeOptions.url ?? ""}`;
   const sensitive = limits.sensitive[route];
   if (sensitive !== undefined) {
     return { key: `${userId}:${route}`, perMinute: sensitive };

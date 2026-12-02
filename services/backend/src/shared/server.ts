@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import Fastify, { type FastifyError, type FastifyInstance } from "fastify";
 import type { Config } from "./config.ts";
 import { errorBody, HttpError } from "./errors.ts";
+import { describeError } from "./log-error.ts";
 
 export const BODY_LIMIT_BYTES = 64 * 1024;
 
@@ -89,7 +90,7 @@ export function buildServer(serviceName: ServiceName, config: Config): FastifyIn
     }
     const status = clientErrorStatus(error);
     if (status === undefined) {
-      request.log.error({ err: error }, "unhandled error");
+      request.log.error({ error: describeError(error) }, "unhandled error");
       reply
         .code(HTTP_INTERNAL_ERROR)
         .send(errorBody("internal_error", "Internal server error", request.id));
