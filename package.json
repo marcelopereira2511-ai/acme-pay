@@ -15,7 +15,9 @@
     "format": "biome check --write .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "test:scripts": "node --test \"scripts/*.test.mjs\"",
+    "audit:gate": "node scripts/audit-gate.mjs"
   },
   "overrides": {
     "ip-address": "10.7.6"

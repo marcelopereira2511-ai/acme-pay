@@ -6,7 +6,7 @@ WORKDIR /repo
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY services/backend/package.json services/backend/
 COPY services/web/package.json services/web/
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY services/backend services/backend
 RUN npm run build --workspace @acme-pay/backend
 
@@ -15,7 +15,7 @@ WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY services/backend/package.json services/backend/
 COPY services/web/package.json services/web/
-RUN npm ci --workspace @acme-pay/backend --omit=dev
+RUN npm ci --workspace @acme-pay/backend --omit=dev --ignore-scripts
 
 FROM node:24-alpine
 ENV NODE_ENV=production

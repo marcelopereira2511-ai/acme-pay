@@ -7,7 +7,7 @@ WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY services/backend/package.json services/backend/
 COPY services/web/package.json services/web/
-RUN npm ci
+RUN npm ci --ignore-scripts
 COPY services/web services/web
 RUN npm run build --workspace @acme-pay/web
 
