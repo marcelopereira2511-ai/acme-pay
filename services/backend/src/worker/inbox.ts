@@ -4,8 +4,8 @@ import { setMerchantScope, withTransaction } from "../db/tenant.ts";
 import {
   type PaymentProvider,
   type ProviderPayment,
-  ProviderRejectedError,
   type ProviderRefund,
+  ProviderRejectedError,
 } from "../payments/provider.ts";
 import {
   readRefund,
