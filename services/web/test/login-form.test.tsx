@@ -87,20 +87,21 @@ describe("the sign-in form's security check", () => {
   it("starts on a new challenge after an attempt, because each one is good for a single try", async () => {
     actions.signIn.mockResolvedValue({ error: "Those credentials did not match." });
     render(<LoginForm preview={false} />);
-    const element = await widget();
-    const reset = vi.fn();
-    const verify = vi.fn().mockResolvedValue(undefined);
-    Object.assign(element, { reset, verify });
+    const first = await widget();
     act(() => {
-      element.dispatchEvent(state("verified"));
+      first.dispatchEvent(state("verified"));
     });
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     });
 
-    await waitFor(() => expect(reset).toHaveBeenCalled());
-    expect(verify).toHaveBeenCalled();
+    // The spent widget is gone and a new one has taken its place.
+    await waitFor(() => {
+      const current = document.querySelector("altcha-widget");
+      expect(current).not.toBeNull();
+      expect(current).not.toBe(first);
+    });
     const button = screen.getByRole("button", { name: "Sign in" }) as HTMLButtonElement;
     expect(button.disabled).toBe(true);
   });

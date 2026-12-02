@@ -4,8 +4,8 @@ import { setMerchantScope, withTransaction } from "../db/tenant.ts";
 import {
   type PaymentProvider,
   type ProviderPayment,
-  ProviderRejectedError,
   type ProviderRefund,
+  ProviderRejectedError,
 } from "../payments/provider.ts";
 import {
   readRefund,
@@ -80,16 +80,22 @@ function providerMismatch(): HttpError {
   return new HttpError(HTTP_BAD_GATEWAY, "provider_mismatch", "Provider data does not match");
 }
 
+// The statuses of a session that close it for good. A payment that is booked as
+// expired can no longer be paid, so a forged one would leave a customer's real
+// payment unbooked, which is as bad as booking one nobody made.
+const CONFIRMED_SESSION_STATUSES = ["paid", "expired"];
+
 /**
- * Asks the provider about a payment an event says was paid, and answers with
- * what the provider says. The event row is written by the internet-facing
- * receiver's role, so a forged row (a leaked signing secret, or that role taken
- * over) must not be able to book money (threat model F13, ADR 0018).
+ * Asks the provider about a payment an event says was paid or expired, and
+ * answers with what the provider says. The event row is written by the
+ * internet-facing receiver's role, so a forged row (a leaked signing secret, or
+ * that role taken over) must not be able to book money, or to close a payment
+ * that is still open (threat model F13, ADR 0018).
  *
  * `undefined`: the provider does not confirm it. A provider that cannot be
  * reached throws, and the event is retried later like any other failure.
  */
-async function confirmPaid(
+async function confirmSession(
   provider: PaymentProvider,
   reported: ProviderPayment,
 ): Promise<ProviderPayment | undefined> {
@@ -99,7 +105,7 @@ async function confirmPaid(
     }
     throw error;
   });
-  if (fetched === undefined || fetched.status !== "paid") {
+  if (fetched === undefined || fetched.status !== reported.status) {
     return undefined;
   }
   if (fetched.amountMinor !== reported.amountMinor || fetched.currency !== reported.currency) {
@@ -108,10 +114,16 @@ async function confirmPaid(
   return fetched;
 }
 
-/** The same for a refund an event says succeeded. */
-async function confirmRefundSucceeded(
+/**
+ * The same for a refund, and it must also be ours. A refund is found by the
+ * provider's id or by the id of ours that rode along in the event's metadata, so
+ * a forged row could name a real refund of someone else's with the same amount.
+ * The provider's own copy has to carry our refund's id.
+ */
+async function confirmRefund(
   provider: PaymentProvider,
   reported: ProviderRefund,
+  ourRefundId: string,
 ): Promise<ProviderRefund | undefined> {
   const fetched = await provider.getRefund(reported.id).catch((error: unknown) => {
     if (error instanceof ProviderRejectedError) {
@@ -119,7 +131,11 @@ async function confirmRefundSucceeded(
     }
     throw error;
   });
-  if (fetched === undefined || fetched.status !== "succeeded") {
+  if (
+    fetched === undefined ||
+    fetched.status !== reported.status ||
+    fetched.ourRefundId !== ourRefundId
+  ) {
     return undefined;
   }
   if (fetched.amountMinor !== reported.amountMinor || fetched.currency !== reported.currency) {
@@ -179,10 +195,11 @@ async function handleSession(
   if (event.event_type === ASYNC_FAILED && reported.status !== "pending") {
     return { status: "ignored", outcome: "inconsistent_event", ...ids };
   }
-  if (reported.status === "paid") {
-    // A capture books money: take the provider's word for it, not the row's.
-    // Asked before any write, so a failure here leaves nothing to undo.
-    const confirmed = await confirmPaid(provider, reported);
+  if (CONFIRMED_SESSION_STATUSES.includes(reported.status)) {
+    // A capture books money and an expiry closes a payment for good: take the
+    // provider's word for it, not the row's. Asked before any write, so a
+    // failure here leaves nothing to undo.
+    const confirmed = await confirmSession(provider, reported);
     if (confirmed === undefined) {
       return { status: "ignored", outcome: NOT_CONFIRMED, ...ids };
     }
@@ -222,8 +239,13 @@ async function handleRefund(
   // refund was asked for: the provider can notify before the API has stored
   // the id it was just given.
   const ownId = asUuid(stripeRefund.metadata?.refund_id) ?? null;
-  const found = await client.query<{ id: string; merchant_id: string; payment_id: string }>(
-    `SELECT id, merchant_id, payment_id FROM refunds
+  const found = await client.query<{
+    id: string;
+    merchant_id: string;
+    payment_id: string;
+    provider_refund_id: string | null;
+  }>(
+    `SELECT id, merchant_id, payment_id, provider_refund_id FROM refunds
      WHERE provider_refund_id = $1 OR (id = $2::uuid AND provider_refund_id IS NULL)
      ORDER BY provider_refund_id IS NULL
      LIMIT 1`,
@@ -236,10 +258,13 @@ async function handleRefund(
 
   const ids = { merchantId: refund.merchant_id, paymentId: refund.payment_id };
   let reported = eventRefund;
-  if (reported.status === "succeeded") {
-    // A succeeded refund books its ledger entries: ask the provider first, and
-    // only about a refund that is ours, before any write.
-    const confirmed = await confirmRefundSucceeded(provider, reported);
+  // A refund that succeeds books its ledger entries and one that fails frees its
+  // amount to be refunded again, and neither can be taken back. An event that
+  // would also be the first to say what the provider's id of our refund is has
+  // to be right about that, or the real id would never match again.
+  const consequential = reported.status !== "pending" || refund.provider_refund_id === null;
+  if (consequential) {
+    const confirmed = await confirmRefund(provider, reported, refund.id);
     if (confirmed === undefined) {
       return { status: "ignored", outcome: NOT_CONFIRMED, ...ids };
     }

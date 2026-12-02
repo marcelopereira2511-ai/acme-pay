@@ -77,7 +77,7 @@ describe("a forged event that says a payment was paid", () => {
     });
   });
 
-  test("books nothing when the session id is made up, however well the rest fits", async () => {
+  test("an id of a session we never created finds no payment, however well the rest fits", async () => {
     const payment = await createPayment(env, owner);
 
     const eventId = await forgeInboxRow("checkout.session.completed", {
@@ -118,6 +118,134 @@ describe("a forged event that says a payment was paid", () => {
   });
 });
 
+/** A refund row the API never finished: it has no provider id yet. */
+async function insertUnfinishedRefund(paymentId: string, amountMinor: number): Promise<string> {
+  const inserted = await env.admin.query<{ id: string }>(
+    `INSERT INTO refunds (merchant_id, payment_id, amount_minor, currency, idempotency_key, created_by)
+     VALUES ($1, $2, $3, 'EUR', $4, $5) RETURNING id`,
+    [merchant.id, paymentId, amountMinor, randomUUID(), owner.id],
+  );
+  return inserted.rows[0]?.id ?? "";
+}
+
+function refundObject(
+  id: string,
+  status: string,
+  amount: number,
+  ours: { refundId: string; paymentId: string },
+): Record<string, unknown> {
+  return {
+    id,
+    object: "refund",
+    status,
+    amount,
+    currency: "eur",
+    metadata: { refund_id: ours.refundId, payment_id: ours.paymentId },
+  };
+}
+
+describe("a forged event that says a payment expired", () => {
+  test("leaves an open payment open, so a customer who then pays is still booked", async () => {
+    const payment = await createPayment(env, owner);
+
+    const eventId = await forgeInboxRow(
+      "checkout.session.expired",
+      sessionObject(payment, "expired", "unpaid"),
+    );
+    await env.runInbox();
+
+    expect((await paymentDetail(env, owner, payment.id)).status).toBe("open");
+    expect(await inboxRecord(env, eventId)).toMatchObject({
+      status: "ignored",
+      outcome: "not_confirmed_by_provider",
+    });
+    await env.simulator.setStatus(payment.provider_payment_id, "paid");
+    await env.runInbox();
+    expect((await paymentDetail(env, owner, payment.id)).status).toBe("paid");
+  });
+});
+
+describe("a forged event that says a refund failed", () => {
+  test("does not close a refund that is still going through, so its money is booked later", async () => {
+    const payment = await createPaidPayment(env, owner);
+    await env.simulator.setNextRefundStatus("pending");
+    const refund = (await requestRefund(env, owner, payment.id, { amount_minor: 300 })).json().data;
+
+    const eventId = await forgeInboxRow(
+      "refund.failed",
+      refundObject(refund.provider_refund_id, "failed", 300, {
+        refundId: refund.id,
+        paymentId: payment.id,
+      }),
+    );
+    await env.runInbox();
+    const stillPending = await paymentDetail(env, owner, payment.id);
+    await env.simulator.setRefundStatus(refund.provider_refund_id, "succeeded");
+    await env.runInbox();
+    const settled = await paymentDetail(env, owner, payment.id);
+
+    expect(stillPending.refunds).toMatchObject([{ id: refund.id, status: "pending" }]);
+    expect(await inboxRecord(env, eventId)).toMatchObject({ outcome: "not_confirmed_by_provider" });
+    expect(settled.refunds).toMatchObject([{ id: refund.id, status: "succeeded" }]);
+    expect(settled.refunded_minor).toBe(300);
+    expect(await ledgerSum(env)).toBe(0);
+  });
+});
+
+describe("a forged event that borrows another refund's id", () => {
+  test("does not book our unfinished refund with a real refund of the same amount", async () => {
+    // A refund that exists at the provider but is none of ours: made in its dashboard, say.
+    const first = await createPaidPayment(env, owner);
+    await env.simulator.setDelivery({ mode: "dropped" });
+    const foreign = await env.provider.createRefund({
+      idempotencyKey: `foreign:${randomUUID()}`,
+      providerPaymentId: first.provider_payment_id,
+      amountMinor: 400,
+      reason: undefined,
+      refundId: randomUUID(),
+      paymentId: first.id,
+    });
+    await env.simulator.setDelivery({ mode: "immediate" });
+    const second = await createPaidPayment(env, owner);
+    const ours = await insertUnfinishedRefund(second.id, 400);
+    const balanceBefore = await merchantBalance(env, merchant.id);
+
+    const eventId = await forgeInboxRow(
+      "refund.updated",
+      refundObject(foreign.id, "succeeded", 400, { refundId: ours, paymentId: second.id }),
+    );
+    await env.runInbox();
+    const row = await env.admin.query(
+      "SELECT status, provider_refund_id FROM refunds WHERE id = $1",
+      [ours],
+    );
+
+    expect(row.rows[0]).toMatchObject({ status: "created", provider_refund_id: null });
+    expect(await merchantBalance(env, merchant.id)).toBe(balanceBefore);
+    expect(await inboxRecord(env, eventId)).toMatchObject({ outcome: "not_confirmed_by_provider" });
+  });
+
+  test("does not adopt an id the provider has never heard of", async () => {
+    const payment = await createPaidPayment(env, owner);
+    const ours = await insertUnfinishedRefund(payment.id, 250);
+
+    const eventId = await forgeInboxRow(
+      "refund.created",
+      refundObject("re_forgedbyanattacker00", "pending", 250, {
+        refundId: ours,
+        paymentId: payment.id,
+      }),
+    );
+    await env.runInbox();
+    const row = await env.admin.query("SELECT provider_refund_id FROM refunds WHERE id = $1", [
+      ours,
+    ]);
+
+    expect(row.rows[0]).toMatchObject({ provider_refund_id: null });
+    expect(await inboxRecord(env, eventId)).toMatchObject({ outcome: "not_confirmed_by_provider" });
+  });
+});
+
 describe("a forged event that says a refund succeeded", () => {
   test("books nothing when the provider says the refund is still pending", async () => {
     const payment = await createPaidPayment(env, owner);
@@ -143,6 +271,30 @@ describe("a forged event that says a refund succeeded", () => {
       status: "ignored",
       outcome: "not_confirmed_by_provider",
     });
+  });
+
+  test("a refund the provider holds for another amount is retried, never booked", async () => {
+    const payment = await createPaidPayment(env, owner);
+    const refund = (await requestRefund(env, owner, payment.id, { amount_minor: 300 })).json().data;
+    // The provider's own notifications of this refund are handled first.
+    await env.runInbox();
+    const ledgerBefore = await ledgerSum(env);
+
+    const eventId = await forgeInboxRow(
+      "refund.updated",
+      refundObject(refund.provider_refund_id, "succeeded", 301, {
+        refundId: refund.id,
+        paymentId: payment.id,
+      }),
+    );
+    const summary = await env.runInbox();
+
+    expect(summary).toMatchObject({ processed: 0, retried: 1 });
+    expect(await inboxRecord(env, eventId)).toMatchObject({
+      status: "received",
+      last_error: "Provider data does not match",
+    });
+    expect(await ledgerSum(env)).toBe(ledgerBefore);
   });
 
   test("a refund the provider did complete is still booked", async () => {

@@ -21,8 +21,9 @@ const CHALLENGE_TTL_MS = 5 * 60 * MS_PER_SECOND;
 const COST = 5_000;
 const COUNTER_MIN = 2_500;
 const COUNTER_MAX = 5_000;
-// Solved challenges are remembered until they expire. Only a verified solution is
-// written, so filling this takes as many solved challenges as it holds.
+// The most recent solved challenges are remembered, so none is accepted twice; one
+// that falls out has long expired. Only a verified solution is written, so filling
+// this takes as many solved challenges as it holds.
 const SPENT_CHALLENGES_KEPT = 10_000;
 
 export interface ProofOptions {

@@ -15,8 +15,10 @@ export async function GET(): Promise<Response> {
     return Response.json(await createLoginChallenge(), {
       headers: { "cache-control": "no-store" },
     });
-  } catch {
-    // Not configured, or the secret is wrong: nothing about why goes to the caller.
+  } catch (error) {
+    // Not configured, or the secret is wrong: the operator sees the error's name, the
+    // caller sees nothing about why.
+    console.error("altcha challenge failed:", error instanceof Error ? error.name : "?");
     return Response.json({ error: "unavailable" }, { status: HTTP_UNAVAILABLE });
   }
 }

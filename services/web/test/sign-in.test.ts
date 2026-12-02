@@ -50,6 +50,21 @@ describe("signing in", () => {
     expect(supabase.signInWithPassword).not.toHaveBeenCalled();
   });
 
+  it("says so, and asks Supabase nothing, when the check is not set up", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    proof.verifyLoginProof.mockRejectedValue(
+      Object.assign(new Error("no secret"), { name: "ConfigError" }),
+    );
+
+    const result = await signIn({}, form({ ...CREDENTIALS, altcha: "solved" }));
+
+    expect(result.error).toMatch(/not available/);
+    expect(supabase.signInWithPassword).not.toHaveBeenCalled();
+    // The operator is told which kind of failure; the message of it stays out of the log.
+    expect(logged).toHaveBeenCalledWith(expect.any(String), "ConfigError");
+    logged.mockRestore();
+  });
+
   it("hands the form's payload to the check", async () => {
     await signIn({}, form({ ...CREDENTIALS, altcha: "the-payload" })).catch(() => undefined);
 

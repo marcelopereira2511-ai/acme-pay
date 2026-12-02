@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { advisoriesOf, checkExceptions, evaluate } from "./audit-gate.mjs";
+import { advisoriesOf, checkExceptions, checkReport, evaluate } from "./audit-gate.mjs";
 
 const TODAY = "2026-12-02";
 
@@ -78,6 +78,7 @@ describe("exceptions", () => {
   const found = report(["GHSA-aaaa-bbbb-cccc", "a-test-tool", "critical"]);
   const exception = {
     id: "GHSA-aaaa-bbbb-cccc",
+    scope: "development",
     reason: "Windows only; fixed release is a few days old",
     expires: "2026-12-12",
   };
@@ -110,6 +111,15 @@ describe("exceptions", () => {
     assert.match(result.problems[0], /stale exception/);
   });
 
+  test("an exception for development does not cover the same advisory in production", () => {
+    const both = report(["GHSA-aaaa-bbbb-cccc", "a-test-tool", "critical"]);
+
+    const result = run({ all: both, production: both, exceptions: [exception] });
+
+    assert.equal(result.problems.length, 1);
+    assert.match(result.problems[0], /is for development but the advisory is in production/);
+  });
+
   test("an exception for one advisory does not cover another", () => {
     const other = report(["GHSA-dddd-eeee-ffff", "a-test-tool", "critical"]);
 
@@ -120,17 +130,30 @@ describe("exceptions", () => {
 });
 
 describe("an exceptions file that could hide something is refused", () => {
-  const valid = { id: "GHSA-aaaa-bbbb-cccc", reason: "a reason", expires: "2026-12-12" };
+  const valid = {
+    id: "GHSA-aaaa-bbbb-cccc",
+    scope: "development",
+    reason: "a reason",
+    expires: "2026-12-12",
+  };
 
   test("the valid shape passes", () => {
-    assert.doesNotThrow(() => checkExceptions([valid]));
+    assert.doesNotThrow(() => checkExceptions([valid], TODAY));
   });
 
+  test("an exception may not run for longer than ninety days", () => {
+    const tooLong = { ...valid, expires: "2027-03-03" };
+    assert.throws(() => checkExceptions([tooLong], TODAY), /at most 90/);
+    assert.doesNotThrow(() => checkExceptions([{ ...valid, expires: "2027-03-02" }], TODAY));
+  });
   const refused = [
     ["no reason", { ...valid, reason: "  " }],
     ["no date", { ...valid, expires: undefined }],
     ["a date in another format", { ...valid, expires: "12/12/2026" }],
     ["a date that does not exist", { ...valid, expires: "2026-13-45" }],
+    ["a day the month does not have", { ...valid, expires: "2026-02-31" }],
+    ["no scope", { ...valid, scope: undefined }],
+    ["a scope that is neither", { ...valid, scope: "everywhere" }],
     ["an id that is not an advisory id", { ...valid, id: "left-pad" }],
   ];
   for (const [name, exception] of refused) {
@@ -141,6 +164,20 @@ describe("an exceptions file that could hide something is refused", () => {
 
   test("something that is not a list", () => {
     assert.throws(() => checkExceptions({}));
+  });
+});
+
+describe("an audit report that is not one", () => {
+  test("is refused, so an empty answer is never taken for a clean audit", () => {
+    for (const answer of [{}, [], null, "ok", { vulnerabilities: {} }]) {
+      assert.throws(() => checkReport(answer), /not its report/);
+    }
+  });
+
+  test("npm's own report with nothing in it is a clean one", () => {
+    const clean = { auditReportVersion: 2, vulnerabilities: {}, metadata: {} };
+
+    assert.equal(checkReport(clean), clean);
   });
 });
 

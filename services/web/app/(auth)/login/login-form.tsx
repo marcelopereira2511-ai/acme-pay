@@ -3,13 +3,26 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { Button } from "../../../components/ui/Button";
-import { signIn } from "../../../lib/actions";
+import { type SignInState, signIn } from "../../../lib/actions";
 import styles from "./login.module.css";
 import { ProofOfWork } from "./proof-of-work";
 
 export function LoginForm({ preview }: { preview: boolean }) {
-  const [state, action, pending] = useActionState(signIn, {});
   const [proofReady, setProofReady] = useState(false);
+  // Each attempt spends its challenge, win or lose: the widget is mounted anew, under
+  // a key that changes, and starts on a fresh one.
+  const [attempt, setAttempt] = useState(0);
+  const [state, action, pending] = useActionState(
+    async (previous: SignInState, formData: FormData): Promise<SignInState> => {
+      try {
+        return await signIn(previous, formData);
+      } finally {
+        setProofReady(false);
+        setAttempt((count) => count + 1);
+      }
+    },
+    {},
+  );
 
   if (preview) {
     return (
@@ -58,7 +71,7 @@ export function LoginForm({ preview }: { preview: boolean }) {
           aria-describedby={hasError ? "login-error" : undefined}
         />
       </div>
-      <ProofOfWork onVerifiedChange={setProofReady} resetKey={state} />
+      <ProofOfWork key={attempt} onVerifiedChange={setProofReady} />
       {hasError && (
         <p id="login-error" className={styles.error} role="alert">
           {state.error}
