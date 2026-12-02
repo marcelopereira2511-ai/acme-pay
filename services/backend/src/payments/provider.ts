@@ -27,6 +27,8 @@ export interface ProviderRefund {
   readonly status: ProviderRefundStatus;
   readonly amountMinor: number;
   readonly currency: Currency;
+  /** Our own refund id, as we sent it along when the refund was asked for. */
+  readonly ourRefundId?: string | undefined;
 }
 
 export interface CreateProviderRefund {

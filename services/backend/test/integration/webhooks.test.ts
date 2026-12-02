@@ -426,7 +426,8 @@ describe("an event that cannot be handled", () => {
     const healthy = await createPayment(env, developer);
     await payAtProvider(env, poisoned);
     await payAtProvider(env, healthy);
-    // Signed by the provider, but for another amount than the payment's.
+    // Signed by the provider, but for another amount than the one the provider holds
+    // for the payment: the worker's confirmation refuses it.
     const bad = await postEvent(
       env,
       "checkout.session.completed",

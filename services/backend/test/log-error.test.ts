@@ -91,6 +91,12 @@ describe("describeError", () => {
     expect(describeError(undefined)).toEqual({ name: "NonError", message: "unknown error" });
   });
 
+  test("keeps the message of a Node system error whose code merely looks like five capitals", () => {
+    const error = Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+
+    expect(describeError(error).message).toBe("operation not permitted");
+  });
+
   test("ignores a code that is not a string", () => {
     const error = Object.assign(new Error("odd"), { code: 42 });
 

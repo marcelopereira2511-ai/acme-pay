@@ -69,6 +69,10 @@ describe("buildContentSecurityPolicy", () => {
     expect(production.get("connect-src")).toEqual(["'self'"]);
   });
 
+  it("names workers on their own, because strict-dynamic makes browsers ignore self for scripts", () => {
+    expect(production.get("worker-src")).toEqual(["'self'"]);
+  });
+
   it("loads images and fonts from this origin, plus inline data images", () => {
     expect(production.get("img-src")).toEqual(["'self'", "data:"]);
     expect(production.get("font-src")).toEqual(["'self'"]);

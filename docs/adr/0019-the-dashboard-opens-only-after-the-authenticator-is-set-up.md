@@ -15,7 +15,7 @@ That leaves a gap the threat model records as F5. Every new account has no secon
 
 When Supabase cannot say, the account is treated as not ready, not as ready: the screen then shows that two-factor authentication is unavailable.
 
-The account page (`/account`, for export and erasure) is not behind the gate, because it must open for an account in any state, as ADR 0017 requires; the API still asks for a recent second factor before it exports or erases anything.
+The account page (`/account`, for export and erasure) and the code screen (`/step-up`) are not behind the gate, because the first must open for an account in any state, as ADR 0017 requires, and the second is where an account without an app adds one. The API still asks for a recent second factor before it exports or erases anything. A thief with only the password who reaches either page before the owner has ever opened the dashboard can therefore still add their own app: the gate protects accounts whose owner comes first.
 
 ## Alternative rejected
 

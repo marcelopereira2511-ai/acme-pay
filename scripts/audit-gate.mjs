@@ -17,6 +17,10 @@ import { fileURLToPath } from "node:url";
 const PRODUCTION_BLOCKS = ["high", "critical"];
 const ANY_BLOCKS = ["critical"];
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+// An exception is a decision for now, not a way to stop looking.
+const LONGEST_EXCEPTION_DAYS = 90;
+const SCOPES = ["development", "production"];
 const ADVISORY_ID = /GHSA-[0-9a-z-]+$/i;
 
 /** The advisories in an `npm audit --json` report, by id. */
@@ -35,8 +39,20 @@ export function advisoriesOf(report) {
   return found;
 }
 
-/** Throws on an exceptions file that could hide a problem: no reason, no date, a bad date. */
-export function checkExceptions(exceptions) {
+/** True for a real calendar day written YYYY-MM-DD: "2026-02-31" is not one. */
+function isCalendarDay(text) {
+  if (typeof text !== "string" || !DATE_PATTERN.test(text)) {
+    return false;
+  }
+  const parsed = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
+}
+
+/**
+ * Throws on an exceptions file that could hide a problem: no reason, no scope, a bad
+ * date, or a date further away than ninety days from `today`.
+ */
+export function checkExceptions(exceptions, today) {
   if (!Array.isArray(exceptions)) {
     throw new Error("audit-exceptions.json must be a list");
   }
@@ -48,12 +64,27 @@ export function checkExceptions(exceptions) {
     if (typeof exception.reason !== "string" || exception.reason.trim() === "") {
       throw new Error(`${where}: it needs a reason`);
     }
-    const validDate =
-      DATE_PATTERN.test(exception.expires ?? "") && !Number.isNaN(Date.parse(exception.expires));
-    if (!validDate) {
+    if (!SCOPES.includes(exception.scope)) {
+      throw new Error(`${where}: "scope" must be "development" or "production"`);
+    }
+    if (!isCalendarDay(exception.expires)) {
       throw new Error(`${where}: "expires" must be a date written YYYY-MM-DD`);
     }
+    if (today !== undefined) {
+      const days = (Date.parse(exception.expires) - Date.parse(today)) / MS_PER_DAY;
+      if (days > LONGEST_EXCEPTION_DAYS) {
+        throw new Error(`${where}: it may last at most ${LONGEST_EXCEPTION_DAYS} days`);
+      }
+    }
   }
+}
+
+/** Throws unless a parsed `npm audit --json` looks like npm's report: `{}` is not a clean one. */
+export function checkReport(report) {
+  if (report === null || typeof report !== "object" || report.metadata === undefined) {
+    throw new Error("npm audit answered with something that is not its report");
+  }
+  return report;
 }
 
 /**
@@ -61,7 +92,7 @@ export function checkExceptions(exceptions) {
  * `production` the one without development dependencies. `today` is YYYY-MM-DD.
  */
 export function evaluate({ all, production, exceptions, today }) {
-  checkExceptions(exceptions);
+  checkExceptions(exceptions, today);
   const inProduction = new Set(advisoriesOf(production).keys());
   const advisories = advisoriesOf(all);
   const problems = [];
@@ -74,6 +105,12 @@ export function evaluate({ all, production, exceptions, today }) {
     }
     const exception = exceptions.find((candidate) => candidate.id === advisory.id);
     const where = inProduction.has(advisory.id) ? "production" : "development";
+    if (exception !== undefined && exception.scope !== where) {
+      problems.push(
+        `exception is for ${exception.scope} but the advisory is in ${where}: ${advisory.id}`,
+      );
+      continue;
+    }
     const label = `${advisory.id} (${advisory.severity}, ${advisory.name}, ${where}): ${advisory.title}`;
     if (exception === undefined) {
       problems.push(`not excepted: ${label}`);
@@ -120,7 +157,7 @@ function readReport(extraArguments) {
   if (report.error !== undefined) {
     throw new Error(`npm audit could not run: ${report.error.summary ?? report.error.code}`);
   }
-  return report;
+  return checkReport(report);
 }
 
 function main() {

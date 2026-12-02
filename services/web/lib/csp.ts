@@ -43,6 +43,9 @@ export function buildContentSecurityPolicy({ nonce, development }: PolicyOptions
     `script-src ${scriptSources.join(" ")}`,
     `style-src 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
+    // The proof-of-work worker is a script bundled from this origin. 'strict-dynamic'
+    // makes browsers ignore 'self' in script-src, so workers are named on their own.
+    "worker-src 'self'",
     "img-src 'self' data:",
     "font-src 'self'",
     "connect-src 'self'",
