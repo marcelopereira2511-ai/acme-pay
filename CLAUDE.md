@@ -22,6 +22,28 @@ the plan apply to everything:
 created until phase 6 — its 90-day credit starts at creation and is the only
 window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compose.
 
+## Next step (updated 2026-12-02; change this line when it moves)
+
+The threat model (PR #8) was merged on 2026-12-02, so `main` has it. Start new
+work from a fresh branch off `main`, in this order (details in "Threat model"):
+
+1. **F3 and F14**, one small PR with tests: log an allow-list of a Postgres error's
+   fields instead of the whole error object; give `HEAD` the budget of the `GET` it
+   mirrors and extend the table test to every method.
+2. **F13**, its own block with an ADR that revisits ADR 0012: a forged webhook event
+   is believed, so fetch the object from Stripe once before a capture or a refund
+   is booked, with a test that forges an inbox row as `acme_webhook`.
+3. **F5 and F15**: require the authenticator app at onboarding, and look at the
+   Supabase project's sign-up, rate-limit and MFA settings (the owner's task).
+4. **F6** (`npm audit` and an update bot in CI), then the proof-of-work login (the
+   owner has not chosen the library), the legal texts (need a lawyer) and the
+   closing reviews of phase 5. Then phase 6.
+
+Only the owner can do: the first real Supabase deletion (set `AUTH_ADMIN_KEY` to a
+`sb_secret_…` key and erase a throwaway user), and a look at `/account` in the
+rebuilt stack with DevTools open. The Google Cloud account stays uncreated until
+phase 6.
+
 ## Where the project stands (2026-11-30)
 
 | Phase                                                              | Status                                                                                                                                                                                                                                                                                             |
@@ -58,14 +80,18 @@ started (`C:\Program Files\Docker\Docker\Docker Desktop.exe`); terraform is at
 `marcelopereira2511-ai/acme-pay`, CI on every push (5 jobs). Terraform is
 validated and planned with placeholder values only — never applied (ADR 0004).
 
-`.env` (git-ignored) currently holds the real Supabase project values
-(AUTH_ISSUER / AUTH_JWKS_URL and the NEXT_PUBLIC_* pair; the project's signing
-key is ES256, confirmed compatible). `STRIPE_SECRET_KEY` and
-`STRIPE_WEBHOOK_SECRET` are still empty: no Stripe account yet, so nothing has
-run against Stripe's real API and no webhook has come from it — everything
-runs against the simulator (`services/backend/src/simulator`), which also
-sends the signed webhooks. Mollie was
-abandoned because it issues no test key without business details (ADR 0009).
+`.env` (git-ignored) holds the real Supabase project values (AUTH_ISSUER /
+AUTH_JWKS_URL and the NEXT_PUBLIC_* pair; the project's signing key is ES256,
+confirmed compatible), a Stripe sandbox test key (`sk_test_…`) and a webhook
+signing secret (`whsec_…`, from `stripe listen`, so it is only valid for that
+CLI session and changes if you log in to another account). `STRIPE_API_BASE_URL`
+is empty, so payments and refunds still go to the simulator
+(`services/backend/src/simulator`), which also sends the signed webhooks; set it
+to `https://api.stripe.com` to call Stripe itself. A real Stripe webhook has been
+received and its signature verified (2026-11-30), but **nothing has yet created a
+payment at the real Stripe**. `AUTH_ADMIN_KEY` is empty, so account erasure
+answers 503 (see "Phase 5c-2 as built"). Mollie was abandoned because it issues no
+test key without business details (ADR 0009).
 
 ## Architecture in one paragraph
 
