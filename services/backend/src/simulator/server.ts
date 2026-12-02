@@ -47,7 +47,7 @@ const faultsSchema = z.strictObject({
   fail_next_requests: z.number().int().min(0).max(MAX_FAULTS),
 });
 const deliverySchema = z.strictObject({
-  mode: z.enum(["immediate", "held"]),
+  mode: z.enum(["immediate", "held", "dropped"]),
   duplicates: z.number().int().min(0).max(MAX_DUPLICATES).default(0),
   delay_ms: z.number().int().min(0).max(MAX_DELAY_MS).default(0),
 });

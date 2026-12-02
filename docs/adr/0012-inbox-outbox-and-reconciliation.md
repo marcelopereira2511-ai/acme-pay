@@ -1,6 +1,6 @@
 # 0012. Inbox, outbox and reconciliation
 
-- Status: accepted
+- Status: accepted; the rule that the worker never calls the provider for an event is superseded for events that move money by [0018](0018-confirm-money-events-with-the-provider.md)
 - Date: 2026-11-16
 
 ## Context

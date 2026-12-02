@@ -16,6 +16,7 @@ import {
   inboxRecord,
   ledgerSum,
   paymentDetail,
+  payAtProvider,
   postEvent,
   sessionObject,
 } from "./flows.ts";
@@ -190,6 +191,7 @@ describe("a payment paid at the provider", () => {
 
   test("the inbox row ends up attached to the payment and its merchant", async () => {
     const payment = await createPayment(env, developer);
+    await payAtProvider(env, payment);
     const { eventId } = await postEvent(
       env,
       "checkout.session.completed",
@@ -238,6 +240,7 @@ describe("the same notification delivered more than once", () => {
 
   test("a duplicate that arrives after the event was handled is not handled again", async () => {
     const payment = await createPayment(env, developer);
+    await payAtProvider(env, payment);
     const object = sessionObject(payment, "complete", "paid");
     const first = await postEvent(env, "checkout.session.completed", object);
     await env.runInbox();
@@ -258,6 +261,7 @@ describe("the same notification delivered more than once", () => {
 
   test("ten workers running at once handle one event once", async () => {
     const payment = await createPayment(env, developer);
+    await payAtProvider(env, payment);
     await postEvent(env, "checkout.session.completed", sessionObject(payment, "complete", "paid"));
 
     const summaries = await Promise.all(Array.from({ length: 10 }, () => env.runInbox()));
@@ -420,6 +424,8 @@ describe("an event that cannot be handled", () => {
   test("is retried, then set aside, and never blocks the events behind it", async () => {
     const poisoned = await createPayment(env, developer);
     const healthy = await createPayment(env, developer);
+    await payAtProvider(env, poisoned);
+    await payAtProvider(env, healthy);
     // Signed by the provider, but for another amount than the payment's.
     const bad = await postEvent(
       env,
@@ -654,6 +660,7 @@ describe("the webhook inbox read API", () => {
 
   test("lists a merchant's events, newest first, without the raw error text", async () => {
     const payment = await createPayment(env, developer);
+    await payAtProvider(env, payment);
     await postEvent(env, "checkout.session.completed", sessionObject(payment, "complete", "paid"));
     await env.runInbox();
 
