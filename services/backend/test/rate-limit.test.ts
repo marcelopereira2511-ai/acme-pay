@@ -1,6 +1,6 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { afterEach, describe, expect, test } from "vitest";
-import { API_RATE_LIMITS } from "../src/api/rate-limits.ts";
+import { API_RATE_LIMITS, resolveUserLimit } from "../src/api/rate-limits.ts";
 import { buildApiServer } from "../src/api/server.ts";
 import { addRateLimit, describeStoreError, registerRateLimiter } from "../src/shared/rate-limit.ts";
 import { buildServer } from "../src/shared/server.ts";
@@ -16,6 +16,10 @@ afterEach(async () => {
 
 const ADDRESS = "10.0.0.1";
 const LIMIT = 3;
+
+function requestFor(method: string, url: string): FastifyRequest {
+  return { method, routeOptions: { url } } as unknown as FastifyRequest;
+}
 
 function server(): FastifyInstance {
   return app as FastifyInstance;
@@ -276,6 +280,45 @@ describe("API: the table of sensitive routes", () => {
       .map((route) => `${route.method} ${route.url}`)
       .filter((key) => !(key in API_RATE_LIMITS.sensitive) && !exempt.includes(key));
     expect(unbudgeted).toEqual([]);
+  });
+
+  test("a HEAD request has the budget of the GET it mirrors, for every sensitive GET", async () => {
+    const sensitiveGets = Object.keys(API_RATE_LIMITS.sensitive).filter((key) =>
+      key.startsWith("GET "),
+    );
+    expect(sensitiveGets.length).toBeGreaterThan(0);
+
+    for (const key of sensitiveGets) {
+      const url = key.slice("GET ".length);
+      const get = resolveUserLimit(requestFor("GET", url), "user", API_RATE_LIMITS);
+      const head = resolveUserLimit(requestFor("HEAD", url), "user", API_RATE_LIMITS);
+
+      expect(head.perMinute, key).toBe(get.perMinute);
+      // Same counter, so a HEAD cannot be used to get a second budget.
+      expect(head.key, key).toBe(get.key);
+    }
+  });
+
+  test("a HEAD request is rate limited like its GET through the whole server", async () => {
+    const limits = {
+      ...API_RATE_LIMITS,
+      sensitive: { ...API_RATE_LIMITS.sensitive, "GET /v1/me/export": 2 },
+    };
+    app = buildApiServer(testConfig(), testApiDeps({ rateLimits: limits }));
+    const token = await issueToken({ userId: "33333333-3333-4333-8333-333333333333" });
+    const send = (method: "GET" | "HEAD") =>
+      server().inject({
+        method,
+        url: "/v1/me/export",
+        headers: { authorization: `Bearer ${token}` },
+        remoteAddress: ADDRESS,
+      });
+
+    await send("GET");
+    await send("HEAD");
+    const third = await send("HEAD");
+
+    expect(third.statusCode).toBe(429);
   });
 });
 

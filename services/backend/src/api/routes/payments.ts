@@ -22,6 +22,7 @@ import {
 import { applyProviderStatus } from "../../payments/sync.ts";
 import { refundsOf, toRefundResponse } from "../../refunds/records.ts";
 import { HttpError, notFound } from "../../shared/errors.ts";
+import { describeError } from "../../shared/log-error.ts";
 import { parseInput } from "../../shared/validation.ts";
 import { withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
@@ -131,7 +132,10 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
       if (error instanceof HttpError) {
         throw error;
       }
-      request.log.warn({ payment_id: payment.id, err: error }, "retrying the second transaction");
+      request.log.warn(
+        { payment_id: payment.id, error: describeError(error) },
+        "retrying the second transaction",
+      );
       return finish();
     });
     if (response === undefined) {

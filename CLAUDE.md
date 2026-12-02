@@ -24,18 +24,18 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Next step (updated 2026-12-02; change this line when it moves)
 
-The threat model (PR #8) was merged on 2026-12-02, so `main` has it. Start new
-work from a fresh branch off `main`, in this order (details in "Threat model"):
+The threat model (PR #8) was merged on 2026-12-02, so `main` has it. F3 and F14
+are built on branch `fix/f3-f14-error-log-and-head-budget` (log allow-list in
+`shared/log-error.ts`; `HEAD` counted as its `GET` in `resolveUserLimit`), pending
+review and merge. Start new work from a fresh branch off `main`, in this order
+(details in "Threat model"):
 
-1. **F3 and F14**, one small PR with tests: log an allow-list of a Postgres error's
-   fields instead of the whole error object; give `HEAD` the budget of the `GET` it
-   mirrors and extend the table test to every method.
-2. **F13**, its own block with an ADR that revisits ADR 0012: a forged webhook event
+1. **F13**, its own block with an ADR that revisits ADR 0012: a forged webhook event
    is believed, so fetch the object from Stripe once before a capture or a refund
    is booked, with a test that forges an inbox row as `acme_webhook`.
-3. **F5 and F15**: require the authenticator app at onboarding, and look at the
+2. **F5 and F15**: require the authenticator app at onboarding, and look at the
    Supabase project's sign-up, rate-limit and MFA settings (the owner's task).
-4. **F6** (`npm audit` and an update bot in CI), then the proof-of-work login (the
+3. **F6** (`npm audit` and an update bot in CI), then the proof-of-work login (the
    owner has not chosen the library), the legal texts (need a lawyer) and the
    closing reviews of phase 5. Then phase 6.
 
@@ -61,7 +61,7 @@ phase 6.
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-865 tests pass locally (574 unit — 224 backend, 350 web; 291 integration against
+876 tests pass locally (585 unit — 235 backend, 350 web; 291 integration against
 real Postgres in Testcontainers). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
@@ -483,9 +483,8 @@ built), each with control, evidence and a status, and findings F1-F18.
   the role's direct reach only: a forged inbox row makes the worker book a payment as
   paid (H8, F13), and a taken-over API can append consistent ledger records for any
   merchant it names (D5). ADR 0010 now says so.
-- **What to do with it, in order.** Small now: F3 (log an allow-list of a Postgres
-  error's fields, not the whole object; with a test) and F14 (`HEAD` skips the budget of
-  a sensitive `GET`; extend the table test to every method). Phase 5: F13 (fetch from
+- **What to do with it, in order.** F3 and F14 are built (see "Next
+  step"). Phase 5: F13 (fetch from
   Stripe once before a capture or a refund's ledger entry; test that forges a row as
   `acme_webhook`), F5 (require the authenticator app at onboarding, and try `mfa.enroll`
   with a password-only session), F6 (`npm audit` and an update bot in CI). Next: F15

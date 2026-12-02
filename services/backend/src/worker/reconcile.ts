@@ -4,6 +4,7 @@ import { type PaymentProvider, ProviderUnavailableError } from "../payments/prov
 import { PAYMENT_COLUMNS, type PaymentRow, recordStatusChange } from "../payments/records.ts";
 import { applyProviderStatus } from "../payments/sync.ts";
 import { applyRefundStatus, markRefundFailed } from "../refunds/sync.ts";
+import { describeError } from "../shared/log-error.ts";
 
 export interface ReconcileOptions {
   /** Most rows looked at per kind of check in one run. */
@@ -85,7 +86,10 @@ async function checkPayments(
       summary.payments_changed += synced.changed ? 1 : 0;
     } catch (error) {
       summary.errors += 1;
-      log({ payment_id: payment.id, err: error }, "payment could not be reconciled");
+      log(
+        { payment_id: payment.id, error: describeError(error) },
+        "payment could not be reconciled",
+      );
       if (error instanceof ProviderUnavailableError) {
         // The provider is down: the rest of the list would fail the same way.
         return;
@@ -136,7 +140,7 @@ async function failOrphans(
       // One stuck row (a lock timeout, say) must not abort the whole task and
       // skip the refund checks that follow; it is tried again next run.
       summary.errors += 1;
-      log({ payment_id: orphan.id, err: error }, "orphan could not be failed");
+      log({ payment_id: orphan.id, error: describeError(error) }, "orphan could not be failed");
     }
   }
 }
@@ -191,7 +195,7 @@ async function checkRefunds(
       summary.refunds_changed += synced.changed ? 1 : 0;
     } catch (error) {
       summary.errors += 1;
-      log({ refund_id: refund.id, err: error }, "refund could not be reconciled");
+      log({ refund_id: refund.id, error: describeError(error) }, "refund could not be reconciled");
       if (error instanceof ProviderUnavailableError) {
         return;
       }
