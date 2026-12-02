@@ -73,9 +73,10 @@ async function currentUserId(supabase: Awaited<ReturnType<typeof createClient>>)
  * factor is refused: adding another is not something to do from a button.
  *
  * Known limit: an account with no factor can add one from a session that has
- * only a password, so someone who steals the password can add their own app
- * before the owner does. Supabase's enrolment emails and requiring the app at
- * onboarding are the answer, and neither is code here (ADR 0015).
+ * only a password, so someone who steals the password could add their own app
+ * before the owner does. The dashboard now makes the owner set the app up on
+ * the first visit (ADR 0019), which leaves a window only before that visit;
+ * Supabase's enrolment emails are the other half and are a project setting.
  */
 export async function startEnrolment(_previous: EnrolmentState): Promise<EnrolmentState> {
   const supabase = await createClient();

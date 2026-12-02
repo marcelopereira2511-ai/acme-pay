@@ -31,8 +31,10 @@ are built on branch `fix/f3-f14-error-log-and-head-budget` (log allow-list in
 capture or a refund; `forged-events.test.ts`), both committed locally and not yet
 pushed. Start new work from a fresh branch, in this order (details in "Threat model"):
 
-1. **F5 and F15**: require the authenticator app at onboarding, and look at the
-   Supabase project's sign-up, rate-limit and MFA settings (the owner's task).
+1. **F5 and F15**: F5's gate is built (ADR 0019, branch `feat/f5-require-authenticator`);
+   what is left is the owner's: look at the Supabase project's sign-up, rate-limit
+   and MFA settings, and try `mfa.enroll` with a password-only session on an account
+   that has a verified factor.
 2. **F6** (`npm audit` and an update bot in CI), then the proof-of-work login (the
    owner has not chosen the library), the legal texts (need a lawyer) and the
    closing reviews of phase 5. Then phase 6.
@@ -347,10 +349,11 @@ model, then the usual security and code reviews. What 5a did:
   the session at the simulator, insert the payment as `open`, then `POST
   /simulate/payments/:id/status` with `paid` so the signed webhook and the worker
   book it). Still not verified: the signed-in screens under the production CSP.
-  **Known limit, not code:** a session with only a
-  password can enrol its own authenticator on an account that has none, so
-  Supabase's enrolment emails and requiring the app at onboarding are the
-  mitigation. Focus is lost, and nothing announces success, when a full refund
+  **Known limit:** a session with only a password can
+  enrol its own authenticator on an account that has none. The dashboard now makes
+  the owner set the app up on the first visit (ADR 0019, `requireActive`); Supabase's
+  enrolment emails and whether Supabase refuses a second enrolment from a
+  password-only session are still to be checked by the owner. Focus is lost, and nothing announces success, when a full refund
   removes the Refund button.
 
 ## Phase 5c as built: retention, then data-subject rights (ADR 0016)

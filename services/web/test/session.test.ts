@@ -17,7 +17,10 @@ const api = vi.hoisted(() => {
 });
 vi.mock("../lib/api/client", () => api);
 
-import { accountState, requireSession } from "../lib/api/session";
+const factor = vi.hoisted(() => ({ authenticatorState: vi.fn() }));
+vi.mock("../lib/second-factor", () => factor);
+
+import { accountState, requireActive, requireSession } from "../lib/api/session";
 
 const ME = {
   user_id: "u-1",
@@ -38,6 +41,7 @@ async function redirectedTo(run: () => Promise<unknown>): Promise<string | undef
 beforeEach(() => {
   vi.clearAllMocks();
   api.getMe.mockResolvedValue(ME);
+  factor.authenticatorState.mockResolvedValue("ready");
 });
 
 // The sequence that must not loop: an erasure stops before the identity provider
@@ -87,5 +91,50 @@ describe("the account page's state for someone who can sign in", () => {
 
     expect(state.kind).toBe("active");
     expect(navigation.redirect).not.toHaveBeenCalled();
+  });
+});
+
+// F5: sign-in is password-only, so a new account has no second factor until it adds
+// one, and whoever holds a stolen password could add theirs first. The dashboard
+// therefore does not open for an account that has not set up its authenticator app.
+describe("the dashboard for an account without an authenticator app", () => {
+  const MEMBER = { ...ME, memberships: [{ merchant_id: "m-1", role: "owner" }] };
+
+  beforeEach(() => {
+    api.getMe.mockResolvedValue(MEMBER);
+  });
+
+  it("opens for an account that has one", async () => {
+    const active = await requireActive();
+
+    expect(active.merchant).toEqual({ merchant_id: "m-1", role: "owner" });
+  });
+
+  it("sends an account with no app to set one up", async () => {
+    factor.authenticatorState.mockResolvedValue("missing");
+
+    expect(await redirectedTo(() => requireActive())).toBe("/set-up-authenticator");
+  });
+
+  it("does not open it when the factors could not be checked", async () => {
+    factor.authenticatorState.mockResolvedValue("unavailable");
+
+    expect(await redirectedTo(() => requireActive())).toBe("/set-up-authenticator");
+  });
+
+  it("asks for the terms first, and for a merchant before that", async () => {
+    factor.authenticatorState.mockResolvedValue("missing");
+    api.getMe.mockResolvedValue({ ...MEMBER, terms: { ...ME.terms, accepted: false } });
+    expect(await redirectedTo(() => requireActive())).toBe("/terms");
+
+    api.getMe.mockResolvedValue({ ...ME, memberships: [] });
+    expect(await redirectedTo(() => requireActive())).toBe("/no-merchant");
+  });
+
+  it("does not gate the account page, which an account without an app must still reach", async () => {
+    factor.authenticatorState.mockResolvedValue("missing");
+
+    expect((await accountState()).kind).toBe("active");
+    expect(factor.authenticatorState).not.toHaveBeenCalled();
   });
 });
