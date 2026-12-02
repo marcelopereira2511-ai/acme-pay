@@ -67,7 +67,10 @@ export interface TestSimulator {
   /** What later became of a refund. */
   setRefundStatus: (providerRefundId: string, status: ProviderRefundStatus) => Promise<void>;
   /** Holds notifications back, or sends each more than once. */
-  setDelivery: (delivery: { mode: "immediate" | "held"; duplicates?: number }) => Promise<void>;
+  setDelivery: (delivery: {
+    mode: "immediate" | "held" | "dropped";
+    duplicates?: number;
+  }) => Promise<void>;
   /** Sends the notifications held back, in order or backwards. */
   flush: (order?: "sent" | "reversed") => Promise<Delivery[]>;
 }
