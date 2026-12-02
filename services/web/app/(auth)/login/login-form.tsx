@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "../../../components/ui/Button";
 import { signIn } from "../../../lib/actions";
 import styles from "./login.module.css";
+import { ProofOfWork } from "./proof-of-work";
 
 export function LoginForm({ preview }: { preview: boolean }) {
   const [state, action, pending] = useActionState(signIn, {});
+  const [proofReady, setProofReady] = useState(false);
 
   if (preview) {
     return (
@@ -56,6 +58,7 @@ export function LoginForm({ preview }: { preview: boolean }) {
           aria-describedby={hasError ? "login-error" : undefined}
         />
       </div>
+      <ProofOfWork onVerifiedChange={setProofReady} resetKey={state} />
       {hasError && (
         <p id="login-error" className={styles.error} role="alert">
           {state.error}
@@ -65,7 +68,7 @@ export function LoginForm({ preview }: { preview: boolean }) {
         type="submit"
         variant="primary"
         size="md"
-        disabled={pending}
+        disabled={pending || !proofReady}
         className={styles.submit}
       >
         {pending ? "Signing in…" : "Sign in"}

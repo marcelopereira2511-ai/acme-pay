@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { acceptTerms as acceptTermsApi } from "./api/client";
+import { verifyLoginProof } from "./altcha";
 import { MERCHANT_COOKIE } from "./api/session";
 import { usePreviewFixtures } from "./env";
 import { createClient } from "./supabase/server";
@@ -19,6 +20,9 @@ export interface SignInState {
   readonly error?: string;
 }
 
+const PROOF_FAILED =
+  "The security check did not pass. Wait for it to finish, then try signing in again.";
+
 /**
  * Signs in with email and password on the server, so Supabase's session (the
  * access and refresh tokens) is written as httpOnly cookies a page script
@@ -32,6 +36,11 @@ export async function signIn(_previous: SignInState, formData: FormData): Promis
   });
   if (!parsed.success) {
     return { error: "Enter your email and password." };
+  }
+  // Before Supabase is asked anything: a guess at a password costs the guesser one
+  // solved challenge, and each is good for one attempt (ADR 0021).
+  if (!(await verifyLoginProof(formData.get("altcha")))) {
+    return { error: PROOF_FAILED };
   }
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);

@@ -213,6 +213,7 @@ services:
       API_URL: http://api:8080
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
+      ALTCHA_HMAC_SECRET: ${ALTCHA_HMAC_SECRET:-altcha_hmac_secret_local_only_0123456789}
     depends_on:
       api:
         condition: service_healthy
