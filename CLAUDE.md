@@ -35,14 +35,18 @@ pushed. Start new work from a fresh branch, in this order (details in "Threat mo
    what is left is the owner's: look at the Supabase project's sign-up, rate-limit
    and MFA settings, and try `mfa.enroll` with a password-only session on an account
    that has a verified factor.
-2. **F6** (`npm audit` and an update bot in CI), then the proof-of-work login (the
-   owner has not chosen the library), the legal texts (need a lawyer) and the
-   closing reviews of phase 5. Then phase 6.
+2. **F6** is built (ADR 0020, branch `ci/f6-audit-and-updates`: `scripts/audit-gate.mjs`,
+   `audit-exceptions.json`, `pip-audit`, Dependabot with a 14-day cooldown,
+   `--ignore-scripts`). Then the proof-of-work login, the legal texts (need a lawyer)
+   and the closing reviews of phase 5. Then phase 6.
 
 Only the owner can do: the first real Supabase deletion (set `AUTH_ADMIN_KEY` to a
 `sb_secret_…` key and erase a throwaway user), and a look at `/account` in the
-rebuilt stack with DevTools open. The Google Cloud account stays uncreated until
-phase 6.
+rebuilt stack with DevTools open. Two dates to keep: the audit gate's exception for the
+critical `cross-spawn` advisory (test tooling, Windows only) expires on 2026-12-12, after
+which CI fails until the fix is taken (`npm update cross-spawn`, then delete the entry in
+`audit-exceptions.json`); and Dependabot's file has never been read by GitHub, so look at
+its first pull requests. The Google Cloud account stays uncreated until phase 6.
 
 ## Where the project stands (2026-11-30)
 
@@ -61,8 +65,8 @@ phase 6.
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-882 tests pass locally (585 unit — 235 backend, 350 web; 297 integration against
-real Postgres in Testcontainers). The README's "What the tests prove" table is
+914 tests pass locally (597 unit — 235 backend, 362 web; 297 integration against
+real Postgres in Testcontainers; 20 more for the CI audit script, `npm run test:scripts`). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
 ## How to run and verify

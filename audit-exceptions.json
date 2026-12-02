@@ -1,0 +1,7 @@
+[
+  {
+    "id": "GHSA-ghv9-86vm-4v8m",
+    "reason": "cross-spawn 7.0.6, command injection when spawning batch files on Windows. Reached only through the test tool testcontainers (archiver, glob, foreground-child); it is not in any image and CI runs on Linux. The fixed release 7.1.0 is from 2026-11-28 and 7.1.1 and 7.1.2 followed within hours, which is the pattern the two-week rule is there to wait out. Take the fix once it is two weeks old.",
+    "expires": "2026-12-12"
+  }
+]
