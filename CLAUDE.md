@@ -24,45 +24,60 @@ window for cloud work. Phases 0–5 run entirely on the laptop via Docker Compos
 
 ## Next step (updated 2026-12-02; change this line when it moves)
 
-The threat model (PR #8) was merged on 2026-12-02, so `main` has it. F3 and F14
-are built on branch `fix/f3-f14-error-log-and-head-budget` (log allow-list in
-`shared/log-error.ts`; `HEAD` counted as its `GET` in `resolveUserLimit`), pending
-review and merge. Start new work from a fresh branch off `main`, in this order
-(details in "Threat model"):
+**Phase 5 is built; what keeps it from being closed is the owner's.** The work of
+the last blocks is committed locally, one branch per block, stacked in this order, and
+none of it is pushed: `fix/f3-f14-error-log-and-head-budget` (log allow-list, `HEAD`
+counted as its `GET`), `fix/f13-verify-with-provider` (ADR 0018), `feat/f5-require-authenticator`
+(ADR 0019), `ci/f6-audit-and-updates` (ADR 0020), `feat/pow-login` (ADR 0021), and on top of
+it the commit with the fixes from the two closing reviews. `main` has none of it; open the
+pull requests in that order, each against the one before (or squash the stack into one).
 
-1. **F13**, its own block with an ADR that revisits ADR 0012: a forged webhook event
-   is believed, so fetch the object from Stripe once before a capture or a refund
-   is booked, with a test that forges an inbox row as `acme_webhook`.
-2. **F5 and F15**: require the authenticator app at onboarding, and look at the
-   Supabase project's sign-up, rate-limit and MFA settings (the owner's task).
-3. **F6** (`npm audit` and an update bot in CI), then the proof-of-work login (the
-   owner has not chosen the library), the legal texts (need a lawyer) and the
-   closing reviews of phase 5. Then phase 6.
+Only the owner can do:
 
-Only the owner can do: the first real Supabase deletion (set `AUTH_ADMIN_KEY` to a
-`sb_secret_…` key and erase a throwaway user), and a look at `/account` in the
-rebuilt stack with DevTools open. The Google Cloud account stays uncreated until
-phase 6.
+1. **Supabase project (F15, F5, S4).** Look at its sign-up, rate-limit and MFA settings and
+   record them in the threat model; try `mfa.enroll` with a password-only session on an
+   account that already has a verified factor and record the answer. Turn on its enrolment
+   e-mails.
+2. **The first real deletion.** Set `AUTH_ADMIN_KEY` to a `sb_secret_…` key and erase a
+   throwaway user (F12).
+3. **A browser pass with a real sign-in.** `/account` and the signed-in screens in the
+   rebuilt stack with DevTools open, under the production policy; and one real sign-in
+   through the proof of work, which was never exercised (it would send credentials to
+   Supabase).
+4. **The legal texts** (need a lawyer) and the accounting period of ten years (an
+   accountant or a lawyer).
+5. **Two dates and a file.** The audit gate's exception for the critical `cross-spawn`
+   advisory (test tooling, Windows only) expires on 2026-12-12; after that CI fails until the
+   fix is taken (`npm update cross-spawn`, then delete the entry in `audit-exceptions.json`).
+   Dependabot's file has never been read by GitHub, so look at its first pull requests.
+   Biome (`npm run lint`) could not run on the machine this was built on (Windows App Control
+   blocks `biome.exe`), so the first CI run may ask for small formatting fixes.
+
+Then phase 6 (the cloud). The Google Cloud account stays uncreated until then. Carry into it:
+the Terraform has no `ALTCHA_HMAC_SECRET` (and the Compose default is public), the replay
+memory of the proof of work is per instance, and a forged `async_payment_failed` can still
+leave a paid payment unbooked (H8): have reconciliation look again at payments that failed
+asynchronously.
 
 ## Where the project stands (2026-11-30)
 
-| Phase                                                              | Status                                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                                                                                                                                                                                                 |
-| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                                                                                                                                                                                                 |
-| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                                                                                                                                                                                 |
-| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                                                                                                                                                                                 |
-| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                          |
-| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                       |
-| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **In progress**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights built, threat model written (see "Phase 5 as built" and "Threat model"); proof-of-work login, legal texts, the fixes the threat model asks for and the closing reviews not started |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                                                                                                                                                                        |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                                                                                        |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                        |
+| Phase                                                              | Status                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 0. Foundations (repo, Compose, CI, Terraform written)              | **Done**, CI green                                                                                                                                                                                                                                                                                                                                                                                           |
+| 1. Identity & isolation (JWT, roles, RLS, step-up)                 | **Done**, CI green                                                                                                                                                                                                                                                                                                                                                                                           |
+| 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                                                                                                                                                                                                                                                                                           |
+| 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                                                                                                                                                                                                                                                                                           |
+| 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                                                                                                                                    |
+| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                                                                                                                                 |
+| 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
+| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-876 tests pass locally (585 unit — 235 backend, 350 web; 291 integration against
-real Postgres in Testcontainers). The README's "What the tests prove" table is
+955 tests pass locally (626 unit: 236 backend, 390 web; 302 integration against
+real Postgres in Testcontainers; 27 more for the CI audit script, `npm run test:scripts`). The README's "What the tests prove" table is
 the contract: keep it truthful, extend it each phase.
 
 ## How to run and verify
@@ -254,8 +269,9 @@ inbox, Agent evals; everything else is plain tables.
 
 Phase 5 is split into blocks, each its own PR: **5a** rate limits and security
 headers, **5b** step-up in the dashboard and the refund screen, **5c** retention
-and the data-subject rights (both built), then proof-of-work login (ALTCHA), legal texts and the threat
-model, then the usual security and code reviews. What 5a did:
+and the data-subject rights (both built), then the threat model and its fixes and the
+proof-of-work login ("Phase 5d as built"), the legal texts (not built), and the usual security
+and code reviews. What 5a did:
 
 - **Rate limits.** `src/shared/rate-limit.ts` (one plugin registration per
   server, explicit checks per layer) and `src/api/rate-limits.ts` (the numbers).
@@ -349,10 +365,11 @@ model, then the usual security and code reviews. What 5a did:
   the session at the simulator, insert the payment as `open`, then `POST
   /simulate/payments/:id/status` with `paid` so the signed webhook and the worker
   book it). Still not verified: the signed-in screens under the production CSP.
-  **Known limit, not code:** a session with only a
-  password can enrol its own authenticator on an account that has none, so
-  Supabase's enrolment emails and requiring the app at onboarding are the
-  mitigation. Focus is lost, and nothing announces success, when a full refund
+  **Known limit:** a session with only a password can
+  enrol its own authenticator on an account that has none. The dashboard now makes
+  the owner set the app up on the first visit (ADR 0019, `requireActive`); Supabase's
+  enrolment emails and whether Supabase refuses a second enrolment from a
+  password-only session are still to be checked by the owner. Focus is lost, and nothing announces success, when a full refund
   removes the Refund button.
 
 ## Phase 5c as built: retention, then data-subject rights (ADR 0016)
@@ -468,6 +485,49 @@ consents of an erased account stay unlinked for 3 years and are then deleted
 - **After a rebuild**, the simulator forgets its sessions (see "Phase 5b"): rebuilding
   the stack to see this change loses "Order 2002" too.
 
+## Phase 5d as built: the threat model's fixes and the proof-of-work login (ADR 0018-0021)
+
+- **F3 and F14.** `shared/log-error.ts` (`describeError`) is the only way an error reaches the
+  log: name, code, constraint and table, and for a database error no message or stack except
+  our own trigger exceptions (`P0001`). `test/log-error.test.ts` fails if any file in `src` logs
+  under the `err` key. `resolveUserLimit` counts `HEAD` as the `GET` it mirrors.
+- **F13 (ADR 0018).** `worker/inbox.ts` asks the provider before it books a capture, closes a
+  payment as expired, books or closes a refund, or attaches a provider refund to ours, and the
+  provider's refund must carry our refund's id (`ourRefundId`). `processInbox` takes the provider.
+  Tests that post a hand-made `paid` event must first make the provider agree:
+  `payAtProvider` in `test/integration/flows.ts` uses the simulator's new `dropped` delivery
+  mode. `test/integration/forged-events.test.ts` inserts rows as `acme_webhook`.
+- **F5 (ADR 0019).** `requireActive` sends an account without a confirmed authenticator app to
+  `/set-up-authenticator` (`lib/second-factor.ts`). `/account` and `/step-up` stay outside it.
+- **F6 (ADR 0020).** `scripts/audit-gate.mjs` (tests: `npm run test:scripts`), exceptions in
+  `audit-exceptions.json` with a scope, a reason and an end date at most 90 days away,
+  `pip-audit` pinned, Dependabot with a 14-day cooldown, `npm ci --ignore-scripts` in CI and in
+  both Dockerfiles.
+- **Proof of work (ADR 0021).** `lib/altcha.ts` (issues and checks, signed with
+  `ALTCHA_HMAC_SECRET`), `app/altcha/challenge/route.ts`, `app/(auth)/login/proof-of-work.tsx`
+  (the widget, mounted again under a new key after every attempt) and `pbkdf2-worker.ts` (bundled
+  by Next, served from this origin; the CSP gained `worker-src 'self'`). Measured on the build
+  machine: median 3.1 s a challenge (8 runs, 2.2 to 3.4), after a first setting at 5.5 to 7.3 s.
+  The built image was opened in the desktop app's browser: verified, no console or policy errors.
+- **Gotchas found the hard way.**
+  - A review found two attacks the first F13 build allowed (a forged `refund.failed`, and a forged
+    refund event borrowing a real refund of someone else's by metadata). Both are tests now.
+    The lookup prefers a row that already holds the provider's id, so a test for the second has
+    to use a provider refund that has no row of ours.
+  - In altcha-lib's deterministic mode the proof is the pre-signed derived key, so changing a
+    solution's `counter` proves nothing; a forged solution has to change `derivedKey`.
+  - The widget's default bundle makes its worker from a `blob:` address, which the strict CSP
+    refuses; use `altcha/external` and bundle the worker (the web image copies no `public/`).
+  - `node --test` takes a glob (`scripts/*.test.mjs`), not a folder, and has no `test.for`.
+  - **Biome cannot run here** (Windows App Control blocks `biome.exe`; so do the `pip-audit` and
+    other `.exe` shims in a venv: run `python -m pip_audit`). Format by hand to 100 columns with
+    sorted imports and read the reviews' Biome points; CI is the first real run.
+  - Backticks in a bash heredoc break the Bash tool here (see Phase 3); write the script with the
+    Write tool and run it.
+- **Not verified.** A real sign-in through the proof of work; Supabase's rule for a second
+  enrolment; Dependabot's file; Biome; the worst-case time of an inbox run against a provider that
+  does not answer (bounded, not measured); the proof of work on a slow phone.
+
 ## Threat model (docs/threat-model.md, 2026-11-30)
 
 Written from the code and the ADRs, then read against the code by an independent
@@ -480,19 +540,16 @@ built), each with control, evidence and a status, and findings F1-F18.
   it in the same PR; a `Mitigated` entry names its evidence and says if the test would
   pass without the control. Where a test cannot fail for the reason cited, say so.
 - **What it changed about earlier records.** ADR 0010's "cannot move money" was true of
-  the role's direct reach only: a forged inbox row makes the worker book a payment as
-  paid (H8, F13), and a taken-over API can append consistent ledger records for any
+  the role's direct reach only: a forged inbox row made the worker book a payment as
+  paid (H8, F13, closed by ADR 0018), and a taken-over API can append consistent ledger records for any
   merchant it names (D5). ADR 0010 now says so.
-- **What to do with it, in order.** F3 and F14 are built (see "Next
-  step"). Phase 5: F13 (fetch from
-  Stripe once before a capture or a refund's ledger entry; test that forges a row as
-  `acme_webhook`), F5 (require the authenticator app at onboarding, and try `mfa.enroll`
-  with a password-only session), F6 (`npm audit` and an update bot in CI). Next: F15
-  (look at the Supabase project's sign-up, rate-limit and MFA settings and record them),
+- **What to do with it, in order.** F3, F14, F13, F5 (built, waits for the owner's live check of
+  Supabase's enrolment rule) and F6 are done (see "Next step" and "Phase 5d as built"). Next:
+  F15 (look at the Supabase project's sign-up, rate-limit and MFA settings and record them),
   F12 (the live checks of 5c-2). Phase 6 with the cloud: F1 (one database secret per
   role), F2 (constrain the CI identity to a branch and to the repository id), F4 (the
-  Terraform's missing secrets), F7, F8, F9 (and `TRUST_PROXY_HOPS`), F16, F17, F10. F11
-  (outbox forgery) before the warehouse.
+  Terraform's missing secrets, now including `ALTCHA_HMAC_SECRET`), F7, F8, F9 (and
+  `TRUST_PROXY_HOPS`), F16, F17, F10. F11 (outbox forgery) before the warehouse.
 - **Not examined.** Supabase and GitHub settings, the cloud as built, any attack.
 
 ## Open items (from the plan, updated)
@@ -514,7 +571,7 @@ built), each with control, evidence and a status, and findings F1-F18.
   Service (clause 12.2), so there is nothing to sign; subscribing to the
   sub-processor list is optional.
 - Legal texts need a lawyer's review; the retention periods are approved but the accounting-record period still needs an accountant or lawyer to confirm it (phase 5).
-- Proof-of-work login library: ALTCHA suggested, not decided (phase 5).
+- Proof-of-work login library: ALTCHA, decided and built (ADR 0021).
 - Support hand-off screen: in evals only vs sixth screen (phase 8).
 - Vertex AI model choice (phase 8/9).
 

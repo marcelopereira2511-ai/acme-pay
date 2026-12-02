@@ -2,6 +2,12 @@ import type pg from "pg";
 import { z } from "zod";
 import { setMerchantScope, withTransaction } from "../db/tenant.ts";
 import {
+  type PaymentProvider,
+  type ProviderPayment,
+  type ProviderRefund,
+  ProviderRejectedError,
+} from "../payments/provider.ts";
+import {
   readRefund,
   readSession,
   refundToProviderRefund,
@@ -9,6 +15,7 @@ import {
 } from "../payments/stripe-shapes.ts";
 import { applyProviderStatus } from "../payments/sync.ts";
 import { applyRefundStatus } from "../refunds/sync.ts";
+import { HttpError } from "../shared/errors.ts";
 import { backoffSeconds } from "./backoff.ts";
 
 const MAX_ERROR_LENGTH = 500;
@@ -65,6 +72,78 @@ class NotYet extends Error {
 
 const uuid = z.uuid();
 
+const HTTP_BAD_GATEWAY = 502;
+/** The outcome shown in the inbox when the provider does not back an event up. */
+const NOT_CONFIRMED = "not_confirmed_by_provider";
+
+function providerMismatch(): HttpError {
+  return new HttpError(HTTP_BAD_GATEWAY, "provider_mismatch", "Provider data does not match");
+}
+
+// The statuses of a session that close it for good. A payment that is booked as
+// expired can no longer be paid, so a forged one would leave a customer's real
+// payment unbooked, which is as bad as booking one nobody made.
+const CONFIRMED_SESSION_STATUSES = ["paid", "expired"];
+
+/**
+ * Asks the provider about a payment an event says was paid or expired, and
+ * answers with what the provider says. The event row is written by the
+ * internet-facing receiver's role, so a forged row (a leaked signing secret, or
+ * that role taken over) must not be able to book money, or to close a payment
+ * that is still open (threat model F13, ADR 0018).
+ *
+ * `undefined`: the provider does not confirm it. A provider that cannot be
+ * reached throws, and the event is retried later like any other failure.
+ */
+async function confirmSession(
+  provider: PaymentProvider,
+  reported: ProviderPayment,
+): Promise<ProviderPayment | undefined> {
+  const fetched = await provider.getPayment(reported.id).catch((error: unknown) => {
+    if (error instanceof ProviderRejectedError) {
+      return undefined;
+    }
+    throw error;
+  });
+  if (fetched === undefined || fetched.status !== reported.status) {
+    return undefined;
+  }
+  if (fetched.amountMinor !== reported.amountMinor || fetched.currency !== reported.currency) {
+    throw providerMismatch();
+  }
+  return fetched;
+}
+
+/**
+ * The same for a refund, and it must also be ours. A refund is found by the
+ * provider's id or by the id of ours that rode along in the event's metadata, so
+ * a forged row could name a real refund of someone else's with the same amount.
+ * The provider's own copy has to carry our refund's id.
+ */
+async function confirmRefund(
+  provider: PaymentProvider,
+  reported: ProviderRefund,
+  ourRefundId: string,
+): Promise<ProviderRefund | undefined> {
+  const fetched = await provider.getRefund(reported.id).catch((error: unknown) => {
+    if (error instanceof ProviderRejectedError) {
+      return undefined;
+    }
+    throw error;
+  });
+  if (
+    fetched === undefined ||
+    fetched.status !== reported.status ||
+    fetched.ourRefundId !== ourRefundId
+  ) {
+    return undefined;
+  }
+  if (fetched.amountMinor !== reported.amountMinor || fetched.currency !== reported.currency) {
+    throw providerMismatch();
+  }
+  return fetched;
+}
+
 function asUuid(value: unknown): string | undefined {
   const parsed = uuid.safeParse(value);
   return parsed.success ? parsed.data : undefined;
@@ -77,7 +156,11 @@ function asUuid(value: unknown): string | undefined {
  * that is older than what we already know is not a step forward and changes
  * nothing.
  */
-async function handleSession(client: pg.PoolClient, event: InboxRow): Promise<Handled> {
+async function handleSession(
+  client: pg.PoolClient,
+  provider: PaymentProvider,
+  event: InboxRow,
+): Promise<Handled> {
   const session = readSession(event.payload.object);
   if (session === undefined) {
     return { status: "ignored", outcome: "unreadable_object" };
@@ -103,16 +186,28 @@ async function handleSession(client: pg.PoolClient, event: InboxRow): Promise<Ha
     return { status: "ignored", outcome: "no_matching_payment" };
   }
 
-  // From here on every write is confined to this payment's merchant.
-  await setMerchantScope(client, payment.merchant_id);
-  const reported = sessionToPayment(session);
   const ids = { merchantId: payment.merchant_id, paymentId: payment.id };
+  let reported = sessionToPayment(session);
 
   // An async failure's session must read as a settle-later payment (complete
-  // and unpaid). Anything else is a malformed event; reject it before writing.
+  // and unpaid). Anything else is a malformed event; reject it before asking the
+  // provider or writing anything.
   if (event.event_type === ASYNC_FAILED && reported.status !== "pending") {
     return { status: "ignored", outcome: "inconsistent_event", ...ids };
   }
+  if (CONFIRMED_SESSION_STATUSES.includes(reported.status)) {
+    // A capture books money and an expiry closes a payment for good: take the
+    // provider's word for it, not the row's. Asked before any write, so a
+    // failure here leaves nothing to undo.
+    const confirmed = await confirmSession(provider, reported);
+    if (confirmed === undefined) {
+      return { status: "ignored", outcome: NOT_CONFIRMED, ...ids };
+    }
+    reported = confirmed;
+  }
+
+  // From here on every write is confined to this payment's merchant.
+  await setMerchantScope(client, payment.merchant_id);
 
   let changed = (await applyProviderStatus(client, payment.id, reported, "webhook")).changed;
   if (event.event_type === ASYNC_FAILED) {
@@ -130,43 +225,67 @@ async function handleSession(client: pg.PoolClient, event: InboxRow): Promise<Ha
   return { status: "processed", outcome: changed ? "applied" : "no_change", ...ids };
 }
 
-async function handleRefund(client: pg.PoolClient, event: InboxRow): Promise<Handled> {
-  const reported = readRefund(event.payload.object);
-  if (reported === undefined) {
+async function handleRefund(
+  client: pg.PoolClient,
+  provider: PaymentProvider,
+  event: InboxRow,
+): Promise<Handled> {
+  const stripeRefund = readRefund(event.payload.object);
+  if (stripeRefund === undefined) {
     return { status: "ignored", outcome: "unreadable_object" };
   }
+  const eventRefund = refundToProviderRefund(stripeRefund);
   // By the provider's id, or by our own id that was sent along when the
   // refund was asked for: the provider can notify before the API has stored
   // the id it was just given.
-  const ownId = asUuid(reported.metadata?.refund_id) ?? null;
-  const found = await client.query<{ id: string; merchant_id: string; payment_id: string }>(
-    `SELECT id, merchant_id, payment_id FROM refunds
+  const ownId = asUuid(stripeRefund.metadata?.refund_id) ?? null;
+  const found = await client.query<{
+    id: string;
+    merchant_id: string;
+    payment_id: string;
+    provider_refund_id: string | null;
+  }>(
+    `SELECT id, merchant_id, payment_id, provider_refund_id FROM refunds
      WHERE provider_refund_id = $1 OR (id = $2::uuid AND provider_refund_id IS NULL)
      ORDER BY provider_refund_id IS NULL
      LIMIT 1`,
-    [reported.id, ownId],
+    [eventRefund.id, ownId],
   );
   const refund = found.rows[0];
   if (refund === undefined) {
     return { status: "ignored", outcome: "no_matching_refund" };
   }
 
+  const ids = { merchantId: refund.merchant_id, paymentId: refund.payment_id };
+  let reported = eventRefund;
+  // A refund that succeeds books its ledger entries and one that fails frees its
+  // amount to be refunded again, and neither can be taken back. An event that
+  // would also be the first to say what the provider's id of our refund is has
+  // to be right about that, or the real id would never match again.
+  const consequential = reported.status !== "pending" || refund.provider_refund_id === null;
+  if (consequential) {
+    const confirmed = await confirmRefund(provider, reported, refund.id);
+    if (confirmed === undefined) {
+      return { status: "ignored", outcome: NOT_CONFIRMED, ...ids };
+    }
+    reported = confirmed;
+  }
+
   await setMerchantScope(client, refund.merchant_id);
-  const synced = await applyRefundStatus(client, refund.id, refundToProviderRefund(reported));
-  return {
-    status: "processed",
-    outcome: synced.changed ? "applied" : "no_change",
-    merchantId: refund.merchant_id,
-    paymentId: refund.payment_id,
-  };
+  const synced = await applyRefundStatus(client, refund.id, reported);
+  return { status: "processed", outcome: synced.changed ? "applied" : "no_change", ...ids };
 }
 
-async function handle(client: pg.PoolClient, event: InboxRow): Promise<Handled> {
+async function handle(
+  client: pg.PoolClient,
+  provider: PaymentProvider,
+  event: InboxRow,
+): Promise<Handled> {
   if (SESSION_EVENTS.includes(event.event_type)) {
-    return handleSession(client, event);
+    return handleSession(client, provider, event);
   }
   if (REFUND_EVENTS.includes(event.event_type)) {
-    return handleRefund(client, event);
+    return handleRefund(client, provider, event);
   }
   return { status: "ignored", outcome: "unhandled_type" };
 }
@@ -182,7 +301,12 @@ type Step = "empty" | keyof InboxSummary;
  * SKIP LOCKED lets several workers run at once without waiting on each other
  * or taking the same event.
  */
-async function processNext(pool: pg.Pool, options: InboxOptions, dueBy: string): Promise<Step> {
+async function processNext(
+  pool: pg.Pool,
+  provider: PaymentProvider,
+  options: InboxOptions,
+  dueBy: string,
+): Promise<Step> {
   return withTransaction(pool, async (client) => {
     const due = await client.query<InboxRow>(
       `SELECT id, event_type, payload, attempts FROM webhook_inbox
@@ -201,7 +325,7 @@ async function processNext(pool: pg.Pool, options: InboxOptions, dueBy: string):
     // failure itself is still recorded on the event's row.
     await client.query("SAVEPOINT handling");
     try {
-      const handled = await handle(client, event);
+      const handled = await handle(client, provider, event);
       // The ledger and state-machine checks are DEFERRABLE and would otherwise
       // fire at COMMIT, outside this try, where a violation would roll the whole
       // run back and never count the attempt, leaving the event first in line
@@ -251,7 +375,11 @@ async function processNext(pool: pg.Pool, options: InboxOptions, dueBy: string):
  * fails during the run is due again later, never in the same run, so one run
  * cannot spend all of an event's attempts.
  */
-export async function processInbox(pool: pg.Pool, options: InboxOptions): Promise<InboxSummary> {
+export async function processInbox(
+  pool: pg.Pool,
+  provider: PaymentProvider,
+  options: InboxOptions,
+): Promise<InboxSummary> {
   const summary: InboxSummary = { processed: 0, ignored: 0, retried: 0, failed: 0 };
   const clock = await pool.query<{ now: string }>("SELECT now()::text AS now");
   const dueBy = clock.rows[0]?.now;
@@ -259,7 +387,7 @@ export async function processInbox(pool: pg.Pool, options: InboxOptions): Promis
     throw new Error("the database did not tell the time");
   }
   for (let handled = 0; handled < options.limit; handled += 1) {
-    const step = await processNext(pool, options, dueBy);
+    const step = await processNext(pool, provider, options, dueBy);
     if (step === "empty") {
       break;
     }

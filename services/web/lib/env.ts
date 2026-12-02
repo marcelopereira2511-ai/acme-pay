@@ -33,6 +33,21 @@ export function getSupabaseEnv(): PublicEnv {
   return parsed.data;
 }
 
+const altchaSecretSchema = z.string().min(32);
+
+/**
+ * The secret that signs the proof-of-work challenges in front of sign-in. Read
+ * lazily, like the Supabase values, so a build that never signs anyone in (the
+ * preview) does not need it. At least 32 characters.
+ */
+export function getAltchaSecret(): string {
+  const parsed = altchaSecretSchema.safeParse(process.env.ALTCHA_HMAC_SECRET);
+  if (!parsed.success) {
+    throw new ConfigError("ALTCHA_HMAC_SECRET is not set, or is shorter than 32 characters");
+  }
+  return parsed.data;
+}
+
 export function hasSupabaseEnv(): boolean {
   return (
     publicEnvSchema.safeParse({

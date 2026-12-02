@@ -59,7 +59,9 @@ export function buildWorkerServer(config: Config, deps: WorkerDependencies): Fas
         }
       });
 
-      tasks.post("/inbox", async () => ({ data: await processInbox(deps.pool, deps.inbox) }));
+      tasks.post("/inbox", async () => ({
+        data: await processInbox(deps.pool, deps.provider, deps.inbox),
+      }));
 
       tasks.post("/outbox", async () => ({
         data: await publishOutbox(deps.pool, deps.publisher, deps.outbox),

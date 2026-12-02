@@ -105,5 +105,6 @@ export function refundToProviderRefund(refund: StripeRefund): ProviderRefund {
     status: refundStatus(refund.status),
     amountMinor: refund.amount,
     currency: EUR,
+    ourRefundId: refund.metadata?.refund_id ?? undefined,
   };
 }

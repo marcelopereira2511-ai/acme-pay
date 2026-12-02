@@ -3,6 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
+import { verifyLoginProof } from "./altcha";
 import { acceptTerms as acceptTermsApi } from "./api/client";
 import { MERCHANT_COOKIE } from "./api/session";
 import { usePreviewFixtures } from "./env";
@@ -19,6 +20,10 @@ export interface SignInState {
   readonly error?: string;
 }
 
+const PROOF_FAILED =
+  "The security check did not pass. Wait for it to finish, then try signing in again.";
+const PROOF_UNAVAILABLE = "Signing in is not available right now. Try again later.";
+
 /**
  * Signs in with email and password on the server, so Supabase's session (the
  * access and refresh tokens) is written as httpOnly cookies a page script
@@ -32,6 +37,21 @@ export async function signIn(_previous: SignInState, formData: FormData): Promis
   });
   if (!parsed.success) {
     return { error: "Enter your email and password." };
+  }
+  // Before Supabase is asked anything: a guess at a password costs the guesser one
+  // solved challenge, and each is good for one attempt (ADR 0021).
+  let proven: boolean;
+  try {
+    proven = await verifyLoginProof(formData.get("altcha"));
+  } catch (error) {
+    // Not configured (no secret, or too short a one): the operator needs to know,
+    // the person only needs to know it is not their doing. The name, never the value.
+    const kind = error instanceof Error ? error.name : "?";
+    console.error("sign-in proof of work is unavailable:", kind);
+    return { error: PROOF_UNAVAILABLE };
+  }
+  if (!proven) {
+    return { error: PROOF_FAILED };
   }
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword(parsed.data);

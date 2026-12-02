@@ -24,10 +24,16 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # No dependency's install script runs: the four packages that have one are
+      # test tooling and nothing here needs them (ADR 0020).
+      - run: npm ci --ignore-scripts
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      - run: npm run test:scripts
+      # What fails the build, and the dated exceptions, are in scripts/audit-gate.mjs
+      # and audit-exceptions.json.
+      - run: npm run audit:gate
       # Real Postgres in a container: isolation between merchants, the
       # connection-pool test and step-up.
       - run: npm run test:integration --workspace @acme-pay/backend
@@ -48,6 +54,9 @@ jobs:
           cache: pip
           cache-dependency-path: services/agents/requirements-dev.txt
       - run: pip install -r requirements-dev.txt
+      # Pinned like every other dependency; chosen more than two weeks after release.
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit -r requirements.txt -r requirements-dev.txt
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest

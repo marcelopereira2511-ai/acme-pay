@@ -68,6 +68,20 @@ export async function createPaidPayment(
   return payment;
 }
 
+/**
+ * The customer paid at the provider and the provider's own notification was lost.
+ * For tests that send a notification of their own: the worker asks the provider
+ * before it books a capture, so the provider has to agree (F13).
+ */
+export async function payAtProvider(
+  env: EventsEnvironment,
+  payment: Pick<ApiPayment, "provider_payment_id">,
+): Promise<void> {
+  await env.simulator.setDelivery({ mode: "dropped" });
+  await env.simulator.setStatus(payment.provider_payment_id, "paid");
+  await env.simulator.setDelivery({ mode: "immediate" });
+}
+
 /** Asks for a refund as someone who has just verified their second factor. */
 export async function requestRefund(
   env: TestEnvironment,

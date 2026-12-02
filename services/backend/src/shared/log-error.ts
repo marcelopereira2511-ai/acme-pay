@@ -8,8 +8,9 @@ export interface LoggedError {
   readonly stack?: string | undefined;
 }
 
-// A Postgres error code (SQLSTATE) is five characters of digits and capitals.
-const SQLSTATE = /^[0-9A-Z]{5}$/;
+// A Postgres error code (SQLSTATE) is five characters of digits and capitals, with
+// at least one digit: Node's own EPERM, EBUSY and EPIPE are not one.
+const SQLSTATE = /^(?=.*[0-9])[0-9A-Z]{5}$/;
 // What RAISE EXCEPTION throws: our own triggers, whose messages carry ids and
 // amounts (never card data or free text) and say which rule was broken.
 const RAISE_EXCEPTION = "P0001";

@@ -19,8 +19,8 @@ export interface WebhookTarget {
  * than once, late, and out of order. These settings produce each on demand.
  */
 export interface DeliverySettings {
-  /** `held` keeps events back until they are flushed. */
-  readonly mode: "immediate" | "held";
+  /** `held` keeps events back until they are flushed; `dropped` loses them. */
+  readonly mode: "immediate" | "held" | "dropped";
   /** Extra deliveries of every event, on top of the first. */
   readonly duplicates: number;
   /** In `immediate` mode, how long to wait before sending. */
@@ -112,6 +112,10 @@ export function createWebhookEmitter(
           data: { object },
         }),
       };
+      if (settings.mode === "dropped") {
+        // A notification the provider never manages to send: reconciliation's case.
+        return;
+      }
       if (settings.mode === "held") {
         held = [...held, event].slice(-MAX_HELD);
         return;
