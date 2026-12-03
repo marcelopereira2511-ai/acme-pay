@@ -41,8 +41,9 @@ for cloud work, so the deploy should follow soon after the code is ready.
 
 ## Next step (updated 2026-12-03; change this line when it moves)
 
-**Phase 6a (the cloud wiring) is built** (ADR 0022, see "Phase 6 as built"); next are the
-k6 load tests measured on the laptop (6b), then phase 7, 8, 9, then the Playwright pass. The
+**Phase 6 is built**: 6a the cloud wiring (ADR 0022, see "Phase 6 as built"), 6b the k6 load
+tests measured on the laptop (`load-tests/README.md`). Next: phase 7 (F11 first, migration
+0008), then 8, 9, then the Playwright pass. The
 owner's decisions of 2026-12-02 above say how: one PR per block, merged once CI is green and
 the two reviews have run. Phase 5 is on `main`; what keeps it from being closed is the
 owner's.
@@ -83,7 +84,7 @@ Only the owner can do:
 | 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                                                                                                                                    |
 | 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                                                                                                                                 |
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
-| 6. Load tests (k6; cloud repeat inside credit window)              | **6a built** (cloud wiring, ADR 0022); 6b k6 on the laptop next; the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                                              |
+| 6. Load tests (k6; cloud repeat inside credit window)              | **Built**: 6a cloud wiring (ADR 0022), 6b k6 on the laptop (`load-tests/README.md`); the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                          |
 | 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -571,6 +572,12 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   one (F2); five log alerts that close themselves (F8). Plans with placeholders: 103
   resources. Never applied. `.github/workflows/deploy.yml` runs by hand only.
 - **Images** pinned by digest; CI keeps a CycloneDX bill of materials per image (F10).
+- **Load tests (6b)** in `load-tests/`: their own Compose project (`acme-pay-load`, own
+  database), a local token issuer the API trusts for the run (`setup.mjs keys`, then `seed`
+  writes 1,000 synthetic users), k6 pinned by digest. Measured: one API instance saturates at
+  about 470 to 500 reads a second, limited by its one Node process (110% CPU; a pool of 20 did
+  not help). With 200 users the per-user budget, not capacity, made the 429s: seed enough
+  users. In Git Bash set `MSYS_NO_PATHCONV=1` or `/scenarios/...` becomes a Windows path.
 - **Gotchas.** The service accounts are keyed by a static list (`local.service_names`): keyed
   by the services map, which names the scheduler and the topic, they make a cycle. A
   `for_each` over values known only after apply fails the plan; key by a fixed string. Cloud

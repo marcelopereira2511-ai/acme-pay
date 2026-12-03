@@ -1,0 +1,63 @@
+# Load-test overlay for the local stack, run as its own project so its database
+# is not the one used for development (paths are relative to the repository root):
+#   docker compose -p acme-pay-load -f docker-compose.yml -f load-tests/compose.load.yml ...
+# It points the API at a local token issuer (so k6 can sign in thousands of
+# synthetic users without touching Supabase), gives the receiver and the
+# simulator a known signing secret, and adds k6. Nothing here reaches the cloud.
+
+services:
+  # Serves the public half of the key setup.mjs made, where the API looks for it.
+  issuer:
+    image: python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+    command: ["python", "-m", "http.server", "8099", "--directory", "/srv"]
+    volumes:
+      - ./load-tests/.work/issuer:/srv:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8099/auth/v1/.well-known/jwks.json')",
+        ]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  api:
+    environment:
+      AUTH_ISSUER: http://issuer:8099/auth/v1
+      AUTH_JWKS_URL: http://issuer:8099/auth/v1/.well-known/jwks.json
+      # The payment create scenario calls the simulator, never Stripe, whatever .env says.
+      STRIPE_SECRET_KEY: sk_test_load
+      STRIPE_API_BASE_URL: http://provider-simulator:8080
+    depends_on:
+      issuer:
+        condition: service_healthy
+
+  worker:
+    environment:
+      STRIPE_SECRET_KEY: sk_test_load
+      STRIPE_API_BASE_URL: http://provider-simulator:8080
+
+  provider-simulator:
+    environment:
+      WEBHOOK_SECRET: whsec_load_test_only_secret
+
+  webhooks:
+    environment:
+      STRIPE_WEBHOOK_SECRET: whsec_load_test_only_secret
+      # k6 sends each virtual user's own X-Forwarded-For, as a proxy would, so the
+      # per-address limit counts virtual users instead of k6's one address.
+      TRUST_PROXY_HOPS: "1"
+
+  k6:
+    image: grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+    profiles: ["load"]
+    volumes:
+      - ./load-tests/scenarios:/scenarios:ro
+      - ./load-tests/.work:/work
+    environment:
+      API_URL: http://api:8080
+      WEBHOOKS_URL: http://webhooks:8080
+      WEBHOOK_SECRET: whsec_load_test_only_secret

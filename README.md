@@ -6,30 +6,32 @@ A payments dashboard that runs in test mode only: a modular monolith on Google C
 
 ## Status
 
-Phase 5 of 11 (hardening, built and not closed: rate limits, security headers, step-up, the refund action, retention, the data-subject rights, the threat model and its fixes, a proof of work in front of sign-in and an authenticator app required before the dashboard opens are done; the live checks against Supabase and a real sign-in are not). There are no legal texts (terms, privacy notice): this is a test-mode demonstration with synthetic data, not a service anyone signs up to, so they were left out on purpose. A payment is created, paid, notified, booked, refunded and reconciled in test mode against a simulator; a Next.js dashboard reads it all through the API, with sign-in, the three polished screens the plan asks for, and plain tables for the rest.
+Phase 6 of 11. The cloud is wired and planned but never applied (ADR 0022), and the load tests are measured on a laptop ([load-tests](load-tests/README.md)). Phase 5 (hardening) is built and not closed: rate limits, security headers, step-up, the refund action, retention, the data-subject rights, the threat model and its fixes, a proof of work in front of sign-in and an authenticator app required before the dashboard opens are done; the live checks against Supabase and a real sign-in are not. There are no legal texts (terms, privacy notice): this is a test-mode demonstration with synthetic data, not a service anyone signs up to, so they were left out on purpose. A payment is created, paid, notified, booked, refunded and reconciled in test mode against a simulator; a Next.js dashboard reads it all through the API, with sign-in, the three polished screens the plan asks for, and plain tables for the rest.
 
-| Exists today                                                                                                                           | Not built yet                                      |
-| -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| Test-mode payments through Stripe Checkout, with a local simulator standing in for Stripe                                              | Live checks against Supabase and a real sign-in    |
-| Idempotency keys: a repeated request returns the same response, never a second payment                                                 | The threat model's cloud findings (phase 6)        |
-| A payment state machine and a double-entry ledger, both enforced by the database                                                       | Load tests, warehouse, agents (phases 6 to 9)      |
-| Signed webhooks stored once in an inbox and processed by a worker                                                                      | Publishing events to Google Cloud itself (phase 6) |
-| Refunds, full or partial, capped by the database at the payment's amount                                                               |                                                    |
-| An outbox written by triggers and published to Pub/Sub (the local emulator)                                                            |                                                    |
-| Reconciliation against the provider for everything without a final answer                                                              |                                                    |
-| A Next.js dashboard: sign-in, payments, a polished payment detail, the webhook inbox, agent evals, team — all read through the API     |                                                    |
-| Design tokens as CSS custom properties (Geist, light and dark), AA contrast measured                                                   |                                                    |
-| Rate limits in a shared Redis; security headers and a nonce-based content-security policy                                              |                                                    |
-| Token verification, five roles from the database, step-up for sensitive actions                                                        |                                                    |
-| A refund action in the dashboard, behind a code from an authenticator app (Supabase MFA, called from the server)                       |                                                    |
-| Row-level security on every table; three service roles, none of which can bypass it                                                    |                                                    |
-| Retention: old idempotency keys, webhooks, outbox events and audit entries deleted on a schedule, the periods enforced by the database |                                                    |
-| Data-subject rights: a person downloads a copy of their data or erases their account, behind a code from an authenticator app          |                                                    |
-| A threat model: assets, actors, trust boundaries, 80 entries with their controls and evidence, 18 findings (`docs/threat-model.md`)    |                                                    |
-| Forged webhook rows cannot book money: the worker asks Stripe before a capture or a refund (ADR 0018)                                  |                                                    |
-| A proof of work in front of sign-in (ALTCHA) and an authenticator app required before the dashboard opens (ADR 0019, 0021)             |                                                    |
-| Dependencies audited in CI under a written policy, updates proposed by a bot, no install scripts (ADR 0020)                            |                                                    |
-| Docker Compose stack, CI, Terraform written but never applied                                                                          |                                                    |
+| Exists today                                                                                                                           | Not built yet                                   |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Test-mode payments through Stripe Checkout, with a local simulator standing in for Stripe                                              | Live checks against Supabase and a real sign-in |
+| Idempotency keys: a repeated request returns the same response, never a second payment                                                 | Applying the Terraform (the owner's)            |
+| A payment state machine and a double-entry ledger, both enforced by the database                                                       | Load tests in the cloud (the owner's)           |
+| Signed webhooks stored once in an inbox and processed by a worker                                                                      | Warehouse, agents (phases 7 to 9)               |
+| Refunds, full or partial, capped by the database at the payment's amount                                                               |                                                 |
+| An outbox written by triggers and published to Pub/Sub (the local emulator)                                                            |                                                 |
+| Reconciliation against the provider for everything without a final answer                                                              |                                                 |
+| A Next.js dashboard: sign-in, payments, a polished payment detail, the webhook inbox, agent evals, team — all read through the API     |                                                 |
+| Design tokens as CSS custom properties (Geist, light and dark), AA contrast measured                                                   |                                                 |
+| Rate limits in a shared Redis; security headers and a nonce-based content-security policy                                              |                                                 |
+| Token verification, five roles from the database, step-up for sensitive actions                                                        |                                                 |
+| A refund action in the dashboard, behind a code from an authenticator app (Supabase MFA, called from the server)                       |                                                 |
+| Row-level security on every table; three service roles, none of which can bypass it                                                    |                                                 |
+| Retention: old idempotency keys, webhooks, outbox events and audit entries deleted on a schedule, the periods enforced by the database |                                                 |
+| Data-subject rights: a person downloads a copy of their data or erases their account, behind a code from an authenticator app          |                                                 |
+| A threat model: assets, actors, trust boundaries, 80 entries with their controls and evidence, 18 findings (`docs/threat-model.md`)    |                                                 |
+| Forged webhook rows cannot book money: the worker asks Stripe before a capture or a refund (ADR 0018)                                  |                                                 |
+| A proof of work in front of sign-in (ALTCHA) and an authenticator app required before the dashboard opens (ADR 0019, 0021)             |                                                 |
+| Dependencies audited in CI under a written policy, updates proposed by a bot, no install scripts (ADR 0020)                            |                                                 |
+| The cloud wired: one database role per secret, the scheduler's own identity, Pub/Sub, alerts, a narrow deploy identity (ADR 0022)      |                                                 |
+| Load tests with k6 on the laptop: reads, payment creation and webhooks, with the numbers below                                         |                                                 |
+| Docker Compose stack, CI, Terraform planned but never applied                                                                          |                                                 |
 
 ### What the tests prove
 
@@ -155,14 +157,14 @@ Known limits:
 - Across different payments, events reach Pub/Sub in no particular order (within one payment they keep their order). Each message carries its status and an id that increases with the event's time for that payment.
 - A compromised API role could forge an outbox event about its own merchant (never another's). No consumer trusts the outbox yet; the triggers move to a dedicated role before the first one does, in phase 7.
 - A refund the provider reports as succeeded is final here. Stripe can, rarely, fail one afterwards; that would need a manual correcting entry.
-- The worker's routes are guarded by a shared token, and a webhook is acted on at the next scheduler call (two seconds locally). Both are placeholders for Cloud Run's signed identity and a direct nudge, in phase 6.
+- On the laptop the worker's routes are guarded by a shared token; in the cloud by the scheduler's signed identity (ADR 0022). A webhook is acted on at the next scheduler call: two seconds locally, up to a minute in the cloud, where no direct nudge is built.
 - An erasure that stops before the sign-in provider is reached leaves the person's login alive: the data is gone, every page leads them to finish deleting it, and if they never do, the login (e-mail and password hash, at Supabase) survives as a blank account once the seven-day marker expires. Nothing here deletes it for them; the worker has no key, on purpose.
 
 The gap listed here until phase 2 (a payment left `created` while the provider held an open checkout page) is closed: reconciliation marks it failed once that page has lapsed.
 
 The provider was Mollie until phase 2 was finished and was then replaced by Stripe, because Mollie issues no test key without business details. [ADR 0009](docs/adr/0009-stripe-instead-of-mollie.md) records what the change cost.
 
-No performance number has been measured. When one is, it will be listed here with how to reproduce it.
+Measured on one laptop (2026-12-03, one instance of each service, k6 on the same machine; method, every run and how to repeat it in [load-tests/README.md](load-tests/README.md)): reads served 400 requests a second with a p95 of 78 ms and none failed, and one API instance saturates at about 470 to 500 requests a second, limited by its one Node process; payment creation held 100 a second (p95 26 ms) and the webhook receiver 300 a second (p95 4 ms), neither pushed to its limit. Nothing has been measured in the cloud.
 
 ## Run it
 
