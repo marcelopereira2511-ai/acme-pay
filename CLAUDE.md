@@ -576,10 +576,9 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   `for_each` over values known only after apply fails the plan; key by a fixed string. Cloud
   Run's address is deterministic (`https://<service>-<project number>.<region>.run.app`),
   which is how services name each other in one apply.
-- **Biome runs in Docker** (it cannot run on Windows here). Before pushing:
-  `MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/repo" -w /repo node:24-alpine sh -c
-  "cd /tmp && npm i --silent @biomejs/biome@2.6.8 && cd /repo && /tmp/node_modules/.bin/biome
-  check --write <files>"`. It formats Markdown too (tables are realigned).
+- **Biome runs in Docker** (it cannot run on Windows here): `sh scripts/biome-docker.sh check
+  --write <files>` before pushing, `sh scripts/biome-docker.sh check .` for what CI sees. It
+  formats Markdown too (tables are realigned).
 
 ## Threat model (docs/threat-model.md, 2026-11-30)
 
