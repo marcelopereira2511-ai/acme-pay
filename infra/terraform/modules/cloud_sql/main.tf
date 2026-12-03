@@ -59,18 +59,10 @@ resource "google_sql_database" "app" {
   instance = google_sql_database_instance.main.name
 }
 
-# The migrator owns the schema. The application role, which has no BYPASSRLS,
-# is created by the migrations themselves (phase 1).
-resource "random_password" "migrator" {
-  length  = 32
-  special = false
-}
-
-resource "google_sql_user" "migrator" {
-  name     = "migrator"
-  instance = google_sql_database_instance.main.name
-  password = random_password.migrator.result
-}
+# The migrator, which owns the schema, is created by hand with a password that
+# never enters Terraform (threat model F7): see the README, "Before the first
+# apply". The service roles are created by the migrations themselves, without
+# BYPASSRLS, and get their passwords from the migration job.
 
 output "private_ip" {
   value = google_sql_database_instance.main.private_ip_address
@@ -78,9 +70,4 @@ output "private_ip" {
 
 output "database_name" {
   value = google_sql_database.app.name
-}
-
-output "migrator_password" {
-  value     = random_password.migrator.result
-  sensitive = true
 }

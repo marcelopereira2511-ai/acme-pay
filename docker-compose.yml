@@ -214,8 +214,12 @@ services:
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
       ALTCHA_HMAC_SECRET: ${ALTCHA_HMAC_SECRET:-altcha_hmac_secret_local_only_0123456789}
+      # Spent proof-of-work challenges, shared as they are in the cloud (ADR 0021).
+      REDIS_URL: redis://redis:6379
     depends_on:
       api:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     ports:
       - "127.0.0.1:3000:3000"

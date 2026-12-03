@@ -195,10 +195,13 @@ async function handleSession(
   if (event.event_type === ASYNC_FAILED && reported.status !== "pending") {
     return { status: "ignored", outcome: "inconsistent_event", ...ids };
   }
-  if (CONFIRMED_SESSION_STATUSES.includes(reported.status)) {
-    // A capture books money and an expiry closes a payment for good: take the
-    // provider's word for it, not the row's. Asked before any write, so a
-    // failure here leaves nothing to undo.
+  if (CONFIRMED_SESSION_STATUSES.includes(reported.status) || event.event_type === ASYNC_FAILED) {
+    // A capture books money, and an expiry or an async failure closes a payment
+    // for good: take the provider's word for it, not the row's. For a failure the
+    // provider's session still reads as waiting (it never says "failed"), so what
+    // this catches is a failure claimed for a payment the provider has meanwhile
+    // been paid for (H8). Asked before any write, so a failure here leaves
+    // nothing to undo.
     const confirmed = await confirmSession(provider, reported);
     if (confirmed === undefined) {
       return { status: "ignored", outcome: NOT_CONFIRMED, ...ids };

@@ -115,3 +115,28 @@ describe("the API's admin key for the identity provider", () => {
     ).toThrow(/AUTH_ADMIN_KEY/);
   });
 });
+
+describe("the API in the cloud", () => {
+  const cloud = {
+    ...baseEnv,
+    RUNTIME: "cloud",
+    REDIS_URL: "rediss://default:pw@redis.example:6380",
+  };
+
+  test("starts with TLS to Redis and the keys over https", () => {
+    expect(loadApiConfig(cloud).RUNTIME).toBe("cloud");
+  });
+
+  test("refuses plain Redis, which it accepts on the laptop", () => {
+    expect(() => loadApiConfig({ ...cloud, REDIS_URL: "redis://redis.example:6379" })).toThrow(
+      "REDIS_URL",
+    );
+    expect(loadApiConfig(baseEnv).REDIS_URL).toBe("redis://localhost:6379");
+  });
+
+  test("refuses fetching the signing keys in the clear", () => {
+    expect(() =>
+      loadApiConfig({ ...cloud, AUTH_JWKS_URL: "http://abc.supabase.co/auth/v1/jwks" }),
+    ).toThrow("AUTH_JWKS_URL");
+  });
+});

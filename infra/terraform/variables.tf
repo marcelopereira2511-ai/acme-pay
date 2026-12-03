@@ -36,14 +36,42 @@ variable "github_repository" {
   type        = string
 }
 
+variable "github_repository_id" {
+  description = "Numeric id of that repository (gh api repos/<owner>/<name> --jq .id). The deploy identity trusts the id, which cannot be renamed or reused."
+  type        = string
+}
+
+variable "deploy_branch" {
+  description = "The only branch whose workflows may deploy (threat model F2)."
+  type        = string
+  default     = "main"
+}
+
 variable "auth_issuer" {
   description = "Supabase Auth issuer, https://<project-ref>.supabase.co/auth/v1. Public value; the API only verifies tokens."
   type        = string
 }
 
-variable "public_web_url" {
-  description = "Public address of the dashboards, where the customer returns after paying. The web service's run.app URL, known after the first apply."
+variable "supabase_url" {
+  description = "Supabase project address, https://<project-ref>.supabase.co. Public value."
   type        = string
+}
+
+variable "supabase_publishable_key" {
+  description = "Supabase publishable key (sb_publishable_...). Public by design: row-level security protects the data, not this key."
+  type        = string
+}
+
+variable "auth_admin_key_enabled" {
+  description = "Give the API the Supabase secret key (secret auth-admin-key) so account erasure works. Off: erasure answers 503 (ADR 0017)."
+  type        = bool
+  default     = false
+}
+
+variable "trust_proxy_hops" {
+  description = "Proxies in front of the backend services. Cloud Run's front end is one. Measure it once deployed and record the value (threat model F9)."
+  type        = number
+  default     = 1
 }
 
 variable "alert_email" {

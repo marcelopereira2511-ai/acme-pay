@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Build context: services/agents.
 
-FROM python:3.12-slim
+FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/src
 # Pull in OS security fixes published after the base image was built.
 RUN apt-get update \

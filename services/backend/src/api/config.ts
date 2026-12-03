@@ -1,6 +1,12 @@
 import { z } from "zod";
 import { baseEnvSchema, loadEnv } from "../shared/config.ts";
-import { databaseEnv, providerEnv, rateLimitEnv } from "../shared/service-config.ts";
+import {
+  databaseEnv,
+  providerEnv,
+  rateLimitEnv,
+  requireStripeInCloud,
+  requireTlsRedisInCloud,
+} from "../shared/service-config.ts";
 
 const DEFAULT_STEP_UP_MAX_AGE_SECONDS = 300;
 const MAX_STEP_UP_MAX_AGE_SECONDS = 3600;
@@ -64,6 +70,16 @@ const apiEnvSchema = baseEnvSchema
     PUBLIC_WEB_URL: z.url(),
   })
   .superRefine((env, context) => {
+    requireTlsRedisInCloud(env, context);
+    requireStripeInCloud(env, context);
+    // The keys that decide who anybody is must not be fetched in the clear (F10).
+    if (env.RUNTIME === "cloud" && new URL(env.AUTH_JWKS_URL).protocol !== "https:") {
+      context.addIssue({
+        code: "custom",
+        path: ["AUTH_JWKS_URL"],
+        message: "in the cloud the signing keys are fetched over https",
+      });
+    }
     if (env.AUTH_ADMIN_KEY !== undefined && !issuerAcceptsAdminKey(env.AUTH_ISSUER)) {
       context.addIssue({
         code: "custom",

@@ -2,40 +2,90 @@ locals {
   registry      = "${var.region}-docker.pkg.dev/${var.project_id}/${google_artifact_registry_repository.containers.repository_id}"
   backend_image = "${local.registry}/backend:${var.image_tag}"
 
-  backend_secret_env = {
-    DATABASE_URL = "database-url"
-    REDIS_URL    = "redis-url"
+  # Cloud Run's deterministic address for a service, known before it exists, so
+  # services can name each other (and the scheduler the worker) in one apply.
+  service_names = ["api", "webhooks", "worker", "web", "agents"]
+  run_url       = { for name in local.service_names : name => "https://${var.name}-${name}-${var.project_number}.${var.region}.run.app" }
+
+  # Every backend service in the cloud: the checks that only make sense there,
+  # and how many proxies stand in front (Cloud Run's front end appends the
+  # caller to X-Forwarded-For). Measure it once deployed (threat model F9).
+  cloud_env = {
+    RUNTIME          = "cloud"
+    TRUST_PROXY_HOPS = tostring(var.trust_proxy_hops)
   }
 
-  # api, webhooks and worker share one image and differ by entrypoint (ADR 0002).
+  # One database secret per role (threat model F1): the API, the receiver and
+  # the worker connect as three different roles, so a secret one service reads
+  # opens only that service's role. The admin key is optional (erasure answers
+  # 503 without it, ADR 0017).
   services = {
     api = {
-      image      = local.backend_image
-      args       = ["node", "dist/api/main.js"]
-      port       = 8080
-      public     = true
-      secret_env = merge(local.backend_secret_env, { STRIPE_SECRET_KEY = "stripe-secret-key" })
+      image  = local.backend_image
+      args   = ["node", "dist/api/main.js"]
+      port   = 8080
+      public = true
+      secret_env = merge(
+        {
+          DATABASE_URL      = "database-url-app"
+          REDIS_URL         = "redis-url-api"
+          STRIPE_SECRET_KEY = "stripe-secret-key"
+        },
+        var.auth_admin_key_enabled ? { AUTH_ADMIN_KEY = "auth-admin-key" } : {},
+      )
+      env = merge(local.cloud_env, {
+        AUTH_ISSUER    = var.auth_issuer
+        AUTH_JWKS_URL  = "${var.auth_issuer}/.well-known/jwks.json"
+        PUBLIC_WEB_URL = local.run_url.web
+      })
     }
     webhooks = {
-      image      = local.backend_image
-      args       = ["node", "dist/webhooks/main.js"]
-      port       = 8080
-      public     = true
-      secret_env = local.backend_secret_env
+      image  = local.backend_image
+      args   = ["node", "dist/webhooks/main.js"]
+      port   = 8080
+      public = true
+      secret_env = {
+        DATABASE_URL          = "database-url-webhook"
+        REDIS_URL             = "redis-url-webhooks"
+        STRIPE_WEBHOOK_SECRET = "stripe-webhook-secret"
+      }
+      env = local.cloud_env
     }
     worker = {
-      image      = local.backend_image
-      args       = ["node", "dist/worker/main.js"]
-      port       = 8080
-      public     = false
-      secret_env = merge(local.backend_secret_env, { STRIPE_SECRET_KEY = "stripe-secret-key" })
+      image  = local.backend_image
+      args   = ["node", "dist/worker/main.js"]
+      port   = 8080
+      public = false
+      secret_env = {
+        DATABASE_URL      = "database-url-system"
+        STRIPE_SECRET_KEY = "stripe-secret-key"
+      }
+      # Tasks are authorised by the scheduler's identity token, checked twice:
+      # by Cloud Run (invoker) and by the worker (audience and account).
+      env = merge(local.cloud_env, {
+        PUBSUB_PROJECT_ID  = var.project_id
+        PUBSUB_TOPIC       = module.pubsub.topic_name
+        TASK_OIDC_AUDIENCE = local.run_url.worker
+        TASK_OIDC_EMAIL    = google_service_account.scheduler.email
+      })
     }
     web = {
-      image      = "${local.registry}/web:${var.image_tag}"
-      args       = []
-      port       = 3000
-      public     = true
-      secret_env = {}
+      image  = "${local.registry}/web:${var.image_tag}"
+      args   = []
+      port   = 3000
+      public = true
+      secret_env = {
+        ALTCHA_HMAC_SECRET = "altcha-hmac-secret"
+        REDIS_URL          = "redis-url-web"
+      }
+      # The Supabase address and publishable key are public values: the
+      # dashboard's server signs people in, and row-level security protects data.
+      env = {
+        RUNTIME                              = "cloud"
+        API_URL                              = local.run_url.api
+        NEXT_PUBLIC_SUPABASE_URL             = var.supabase_url
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = var.supabase_publishable_key
+      }
     }
     agents = {
       image      = "${local.registry}/agents:${var.image_tag}"
@@ -43,25 +93,47 @@ locals {
       port       = 8090
       public     = false
       secret_env = {}
+      env        = {}
     }
   }
 
-  # Plain (non-secret) settings that only some services read.
-  service_env = {
-    api = {
-      AUTH_ISSUER    = var.auth_issuer
-      AUTH_JWKS_URL  = "${var.auth_issuer}/.well-known/jwks.json"
-      PUBLIC_WEB_URL = var.public_web_url
+  # Run once per release, before the new revisions take traffic. The migrator
+  # owns the schema; the three role passwords it sets are the ones inside the
+  # three database-url secrets, so each pair must hold the same value.
+  jobs = {
+    migrate = {
+      args = ["node", "dist/db/migrate.js"]
+      secret_env = {
+        MIGRATION_DATABASE_URL    = "database-url-migrator"
+        APP_DATABASE_PASSWORD     = "database-password-app"
+        WEBHOOK_DATABASE_PASSWORD = "database-password-webhook"
+        SYSTEM_DATABASE_PASSWORD  = "database-password-system"
+      }
     }
   }
 
-  # Which services may read each secret, derived from the map above.
-  secret_names = toset(flatten([for service in values(local.services) : values(service.secret_env)]))
+  # Which identities may read each secret, derived from the two maps above.
+  secret_readers = merge(
+    { for name, service in local.services : "service-${name}" => values(service.secret_env) },
+    { for name, job in local.jobs : "job-${name}" => values(job.secret_env) },
+  )
+  secret_names = toset(flatten(values(local.secret_readers)))
   secret_accessors = {
     for secret in local.secret_names : secret => [
-      for service_name, service in local.services : service_name
-      if contains(values(service.secret_env), secret)
+      for reader, secrets in local.secret_readers : reader if contains(secrets, secret)
     ]
+  }
+  reader_members = merge(
+    { for name, account in google_service_account.service : "service-${name}" => account.member },
+    { for name, account in google_service_account.job : "job-${name}" => account.member },
+  )
+
+  # The worker's routes and how often the scheduler calls each.
+  worker_tasks = {
+    inbox     = "* * * * *"
+    outbox    = "* * * * *"
+    reconcile = "*/5 * * * *"
+    retention = "17 * * * *"
   }
 }
 
@@ -71,9 +143,11 @@ resource "google_project_service" "enabled" {
     "bigquery.googleapis.com",
     "billingbudgets.googleapis.com",
     "cloudresourcemanager.googleapis.com",
+    "cloudscheduler.googleapis.com",
     "compute.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
+    "logging.googleapis.com",
     "monitoring.googleapis.com",
     "pubsub.googleapis.com",
     "run.googleapis.com",
@@ -96,12 +170,31 @@ resource "google_artifact_registry_repository" "containers" {
   depends_on = [google_project_service.enabled]
 }
 
-# One service account per service, so each gets only the access it needs.
+# One service account per service and per job, so each gets only the access it needs.
 resource "google_service_account" "service" {
-  for_each = local.services
+  # Keyed by the static list, not the services map: that map names the
+  # scheduler and the topic, which would make a cycle.
+  for_each = toset(local.service_names)
 
   account_id   = "${var.name}-${each.key}"
   display_name = "Acme Pay ${each.key}"
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_service_account" "job" {
+  for_each = local.jobs
+
+  account_id   = "${var.name}-job-${each.key}"
+  display_name = "Acme Pay job ${each.key}"
+
+  depends_on = [google_project_service.enabled]
+}
+
+# The only identity allowed to run the worker's tasks.
+resource "google_service_account" "scheduler" {
+  account_id   = "${var.name}-scheduler"
+  display_name = "Acme Pay scheduler"
 
   depends_on = [google_project_service.enabled]
 }
@@ -120,8 +213,8 @@ module "secrets" {
 
   region = var.region
   secrets = {
-    for secret, service_names in local.secret_accessors : secret => [
-      for service_name in service_names : google_service_account.service[service_name].member
+    for secret, readers in local.secret_accessors : secret => [
+      for reader in readers : local.reader_members[reader]
     ]
   }
 
@@ -161,16 +254,97 @@ module "service" {
   args                  = each.value.args
   port                  = each.value.port
   public                = each.value.public
+  invokers              = each.key == "worker" ? [google_service_account.scheduler.member] : []
   service_account_email = google_service_account.service[each.key].email
   network_id            = module.network.network_id
   subnetwork_id         = module.network.subnetwork_id
   min_instances         = var.min_instances
   max_instances         = var.max_instances
   secret_env            = { for env_name, secret in each.value.secret_env : env_name => module.secrets.secret_ids[secret] }
-  env = merge(
-    { PUBSUB_PROJECT_ID = var.project_id },
-    try(local.service_env[each.key], {}),
-  )
+  env                   = each.value.env
+}
+
+resource "google_cloud_run_v2_job" "this" {
+  for_each = local.jobs
+
+  name                = "${var.name}-${each.key}"
+  location            = var.region
+  deletion_protection = false
+
+  template {
+    task_count = 1
+
+    template {
+      service_account = google_service_account.job[each.key].email
+      max_retries     = 0
+      timeout         = "600s"
+
+      vpc_access {
+        egress = "PRIVATE_RANGES_ONLY"
+
+        network_interfaces {
+          network    = module.network.network_id
+          subnetwork = module.network.subnetwork_id
+        }
+      }
+
+      containers {
+        image = local.backend_image
+        args  = each.value.args
+
+        dynamic "env" {
+          for_each = each.value.secret_env
+          content {
+            name = env.key
+            value_source {
+              secret_key_ref {
+                secret  = module.secrets.secret_ids[env.value]
+                version = "latest"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  # The pipeline sets the image of each release.
+  lifecycle {
+    ignore_changes = [
+      client,
+      client_version,
+      template[0].template[0].containers[0].image,
+    ]
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_cloud_scheduler_job" "worker_task" {
+  for_each = local.worker_tasks
+
+  name             = "${var.name}-worker-${each.key}"
+  region           = var.region
+  schedule         = each.value
+  time_zone        = "Etc/UTC"
+  attempt_deadline = "60s"
+
+  # A run that fails is simply the next run's work; the tasks are idempotent.
+  retry_config {
+    retry_count = 0
+  }
+
+  http_target {
+    http_method = "POST"
+    uri         = "${local.run_url.worker}/tasks/${each.key}"
+
+    oidc_token {
+      service_account_email = google_service_account.scheduler.email
+      audience              = local.run_url.worker
+    }
+  }
+
+  depends_on = [google_project_service.enabled]
 }
 
 module "bigquery" {
@@ -198,10 +372,37 @@ module "monitoring" {
 module "ci_identity" {
   source = "./modules/ci_identity"
 
-  name              = var.name
-  project_id        = var.project_id
-  project_number    = var.project_number
-  github_repository = var.github_repository
+  name                 = var.name
+  project_id           = var.project_id
+  project_number       = var.project_number
+  github_repository    = var.github_repository
+  github_repository_id = var.github_repository_id
+  deploy_branch        = var.deploy_branch
+  registry_location    = google_artifact_registry_repository.containers.location
+  registry_name        = google_artifact_registry_repository.containers.name
+  # The pipeline deploys a revision that runs as these accounts, and no other.
+  runtime_service_accounts = merge(
+    { for name, account in google_service_account.service : "service-${name}" => account.name },
+    { for name, account in google_service_account.job : "job-${name}" => account.name },
+  )
 
   depends_on = [google_project_service.enabled]
+}
+
+# Threat model F1: the plan fails if two services ever read the same database
+# secret, which would put two of them on one role.
+resource "terraform_data" "one_database_role_per_service" {
+  lifecycle {
+    precondition {
+      condition     = length(distinct(local.database_secrets)) == length(local.database_secrets)
+      error_message = "Two services share a database secret; give each its own role (threat model F1)."
+    }
+  }
+}
+
+locals {
+  database_secrets = [
+    for service in values(local.services) : service.secret_env.DATABASE_URL
+    if contains(keys(service.secret_env), "DATABASE_URL")
+  ]
 }

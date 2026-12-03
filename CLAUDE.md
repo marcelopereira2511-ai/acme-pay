@@ -39,14 +39,13 @@ for cloud work, so the deploy should follow soon after the code is ready.
   the real evals are the owner's to run after the deploy, and until then the README says
   "not measured yet".
 
-## Next step (updated 2026-12-02; change this line when it moves)
+## Next step (updated 2026-12-03; change this line when it moves)
 
-**Phase 5 is built and on `main`; what keeps it from being closed is the owner's.** All of
-it is merged and CI was green on every job: F3/F14 (PR #10), F13 (ADR 0018), F5 (ADR 0019),
-F6 (ADR 0020), the proof-of-work login (ADR 0021) and the fixes from the two closing
-reviews (PR #15, which carried the whole stack: #11 to #14 had each been merged into the
-branch below it, not into `main`, so check a stacked PR's base before merging it). Biome
-has now run for real in CI and is clean.
+**Phase 6a (the cloud wiring) is built** (ADR 0022, see "Phase 6 as built"); next are the
+k6 load tests measured on the laptop (6b), then phase 7, 8, 9, then the Playwright pass. The
+owner's decisions of 2026-12-02 above say how: one PR per block, merged once CI is green and
+the two reviews have run. Phase 5 is on `main`; what keeps it from being closed is the
+owner's.
 
 Only the owner can do:
 
@@ -69,12 +68,9 @@ Only the owner can do:
    Dependabot's file has never been read by GitHub, so look at its first pull requests.
    Biome (`npm run lint`) cannot run on the machine this was built on (Windows App Control
    blocks `biome.exe`): CI is where formatting is checked, so push and read it.
-
-Then phase 6 (the cloud). The Google Cloud account stays uncreated until then. Carry into it:
-the Terraform has no `ALTCHA_HMAC_SECRET` (and the Compose default is public), the replay
-memory of the proof of work is per instance, and a forged `async_payment_failed` can still
-leave a paid payment unbooked (H8): have reconciliation look again at payments that failed
-asynchronously.
+6. **The cloud apply** (ADR 0022): the ten steps in `infra/terraform/README.md`, including
+   branch protection and a required reviewer on the `production` environment before the
+   first deploy, and measuring `TRUST_PROXY_HOPS`.
 
 ## Where the project stands (2026-11-30)
 
@@ -87,7 +83,7 @@ asynchronously.
 | 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                                                                                                                                    |
 | 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                                                                                                                                 |
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
-| 6. Load tests (k6; cloud repeat inside credit window)              | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 6. Load tests (k6; cloud repeat inside credit window)              | **6a built** (cloud wiring, ADR 0022); 6b k6 on the laptop next; the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                                              |
 | 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -545,6 +541,44 @@ consents of an erased account stay unlinked for 3 years and are then deleted
 - **Not verified.** A real sign-in through the proof of work; Supabase's rule for a second
   enrolment; Dependabot's file; Biome; the worst-case time of an inbox run against a provider that
   does not answer (bounded, not measured); the proof of work on a slow phone.
+
+## Phase 6 as built: the cloud wiring (ADR 0022)
+
+- **`RUNTIME`** (`local` default, `cloud` from the Terraform, and forced to `cloud` wherever
+  Cloud Run sets `K_SERVICE`; `RUNTIME=local` there is refused). In the cloud every service
+  refuses plain `redis://`, an http keys address, a shared task token, the emulator, a
+  `STRIPE_API_BASE_URL` (Stripe only) and, in the dashboard, the public local ALTCHA secret
+  or one under 48 characters. Not `NODE_ENV`: Compose runs production builds.
+- **Worker tasks** are authorised by `worker/task-auth.ts`: the shared token locally, or the
+  scheduler's Google identity token (RS256, Google's issuer, the worker's address as
+  audience, the scheduler's account, verified e-mail) in the cloud. The config takes exactly
+  one. Tests: `test/cloud-worker.test.ts`.
+- **Pub/Sub in the cloud** with a metadata-server token (`worker/metadata-token.ts`); the
+  topic is never created by the worker there.
+- **Inbox**: `async_payment_failed` is now confirmed with the provider too. **Reconcile**:
+  every check takes merchants in turns (`inTurns`, F16), and payments that failed in the
+  last week are compared with the provider; one the provider says was paid is logged with
+  `ALERT_MESSAGES.failedButPaid` and not reopened (ADR 0018 addendum).
+- **Alert messages** live in `shared/alert-messages.ts`; the monitoring module matches them
+  word for word and `test/alert-messages.test.ts` reads the Terraform to check.
+- **Migration 0007**: the erased-account marker is kept eight days by its date (F18).
+- **Dashboard**: spent proof-of-work challenges in Redis (`lib/spent-store.ts`, `SET NX PX`,
+  fails closed); Compose gives the web service the local Redis.
+- **Terraform**: one database secret per role and a precondition that fails the plan on a
+  shared one (F1); a migration Cloud Run job; the migrator created by hand (F7); four Cloud
+  Scheduler jobs with OIDC, the worker's invoker is the scheduler alone; the CI identity
+  trusts the repository id and `refs/heads/main` only, acts as the runtime accounts one by
+  one (F2); five log alerts that close themselves (F8). Plans with placeholders: 103
+  resources. Never applied. `.github/workflows/deploy.yml` runs by hand only.
+- **Images** pinned by digest; CI keeps a CycloneDX bill of materials per image (F10).
+- **Gotchas.** The service accounts are keyed by a static list (`local.service_names`): keyed
+  by the services map, which names the scheduler and the topic, they make a cycle. A
+  `for_each` over values known only after apply fails the plan; key by a fixed string. Cloud
+  Run's address is deterministic (`https://<service>-<project number>.<region>.run.app`),
+  which is how services name each other in one apply.
+- **Biome runs in Docker** (it cannot run on Windows here): `sh scripts/biome-docker.sh check
+  --write <files>` before pushing, `sh scripts/biome-docker.sh check .` for what CI sees. It
+  formats Markdown too (tables are realigned).
 
 ## Threat model (docs/threat-model.md, 2026-11-30)
 

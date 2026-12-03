@@ -506,7 +506,7 @@ describe("configuration of the event services", () => {
     expect(loadWorkerConfig(worker).RECONCILE_REFUND_AFTER_SECONDS).toBe(300);
   });
 
-  test("the worker only publishes to the local emulator for now", () => {
+  test("the emulator's address is a local one, never Google Cloud's", () => {
     expect(() =>
       loadWorkerConfig({ ...worker, PUBSUB_EMULATOR_HOST: "pubsub.googleapis.com:443" }),
     ).toThrow("PUBSUB_EMULATOR_HOST");

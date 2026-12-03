@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { setMerchantScope, withTransaction } from "../../src/db/tenant.ts";
+import { ALERT_MESSAGES } from "../../src/shared/alert-messages.ts";
+import { reconcile } from "../../src/worker/reconcile.ts";
 import {
   createEventsEnvironment,
   type EventsEnvironment,
@@ -28,18 +30,21 @@ function publishedFor(aggregateId: string): string[] {
 }
 
 /** Creates a payment while the provider is down: it stays `created` here. */
-async function createUnconfirmedPayment(): Promise<string> {
+async function createUnconfirmedPayment(
+  by: TestUser = owner,
+  of: TestMerchant = merchant,
+): Promise<string> {
   await env.simulator.failNextRequests(1);
   const key = randomUUID();
   await env.app.inject({
     method: "POST",
     url: "/v1/payments",
-    headers: { ...(await owner.headers()), "idempotency-key": key },
+    headers: { ...(await by.headers()), "idempotency-key": key },
     payload: { amount_minor: 900, currency: "EUR", description: "Order 9" },
   });
   const local = await env.admin.query<{ id: string }>(
     "SELECT resource_id AS id FROM idempotency_keys WHERE merchant_id = $1 AND key = $2",
-    [merchant.id, key],
+    [of.id, key],
   );
   return local.rows[0]?.id ?? "";
 }
@@ -313,6 +318,106 @@ describe("reconciliation: a payment the provider never confirmed", () => {
       source: "reconciliation",
     });
     expect(full.ledger_entries).toEqual([]);
+  });
+});
+
+describe("reconciliation: one merchant's backlog", () => {
+  async function ageOrphan(paymentId: string, seconds: number): Promise<void> {
+    await env.admin.query(
+      `UPDATE payments SET created_at = now() - make_interval(secs => $2), version = version + 1
+       WHERE id = $1`,
+      [paymentId, seconds],
+    );
+  }
+
+  test("does not fill a run: every merchant's oldest row is taken first (F16)", async () => {
+    const other = await env.createMerchant();
+    const otherOwner = await env.createUser();
+    await env.addMember(other, otherOwner, "owner");
+    const backlog = [];
+    for (let index = 0; index < 3; index += 1) {
+      const id = await createUnconfirmedPayment();
+      await ageOrphan(id, ORPHAN_AFTER_SECONDS + 1000 + index);
+      backlog.push(id);
+    }
+    const newer = await createUnconfirmedPayment(otherOwner, other);
+    await ageOrphan(newer, ORPHAN_AFTER_SECONDS + 1);
+
+    // A run with room for two rows: one each, not the busy merchant's two oldest.
+    const summary = await reconcile(
+      env.systemPool,
+      env.provider,
+      {
+        limit: 2,
+        paymentStaleSeconds: 86_400,
+        orphanAfterSeconds: ORPHAN_AFTER_SECONDS,
+        refundAfterSeconds: REFUND_AFTER_SECONDS,
+      },
+      () => {},
+    );
+
+    expect(summary.orphans_failed).toBe(2);
+    expect((await paymentDetail(env, otherOwner, newer)).status).toBe("failed");
+    const stillOpen = await env.admin.query(
+      "SELECT 1 FROM payments WHERE id = ANY($1) AND status = 'created'",
+      [backlog],
+    );
+    expect(stillOpen.rowCount).toBe(2);
+    await env.runReconcile();
+  });
+});
+
+describe("reconciliation: a payment that failed asynchronously (H8)", () => {
+  /** One run, and the ids of the payments it reported as failed here but paid. */
+  async function reconcileAndListReported() {
+    const reported: unknown[] = [];
+    const summary = await reconcile(
+      env.systemPool,
+      env.provider,
+      {
+        limit: 100,
+        paymentStaleSeconds: 0,
+        orphanAfterSeconds: ORPHAN_AFTER_SECONDS,
+        refundAfterSeconds: REFUND_AFTER_SECONDS,
+      },
+      (detail, message) => {
+        if (message === ALERT_MESSAGES.failedButPaid) {
+          reported.push(detail.payment_id);
+        }
+      },
+    );
+    return { summary, reported };
+  }
+
+  test("is reported when the provider says it was paid after all, and is not reopened", async () => {
+    const payment = await createPayment(env, owner);
+    await env.simulator.setStatus(payment.provider_payment_id, "pending");
+    await env.simulator.failAsyncPayment(payment.provider_payment_id);
+    await env.runInbox();
+    expect((await paymentDetail(env, owner, payment.id)).status).toBe("failed");
+    // The provider is paid after all (the failure was false); its news is held.
+    await env.simulator.setDelivery({ mode: "held" });
+    await env.simulator.setStatus(payment.provider_payment_id, "paid");
+
+    const { summary, reported } = await reconcileAndListReported();
+
+    expect(summary.failures_rechecked).toBeGreaterThanOrEqual(1);
+    expect(reported).toContain(payment.id);
+    expect((await paymentDetail(env, owner, payment.id)).status).toBe("failed");
+  });
+
+  test("a failure the provider still agrees with is checked and not reported", async () => {
+    const payment = await createPayment(env, owner);
+    await env.simulator.setStatus(payment.provider_payment_id, "pending");
+    await env.simulator.failAsyncPayment(payment.provider_payment_id);
+    await env.runInbox();
+
+    const { summary, reported } = await reconcileAndListReported();
+
+    // The previous test's payment may be reported again; this one must not be.
+    expect(summary.failures_rechecked).toBeGreaterThanOrEqual(1);
+    expect(reported).not.toContain(payment.id);
+    expect((await paymentDetail(env, owner, payment.id)).status).toBe("failed");
   });
 });
 

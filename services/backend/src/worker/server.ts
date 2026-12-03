@@ -1,4 +1,3 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import type { PaymentProvider } from "../payments/provider.ts";
@@ -9,8 +8,7 @@ import { type InboxOptions, processInbox } from "./inbox.ts";
 import { type EventPublisher, type OutboxOptions, publishOutbox } from "./outbox.ts";
 import { type ReconcileOptions, reconcile } from "./reconcile.ts";
 import { applyRetention, type RetentionOptions } from "./retention.ts";
-
-const BEARER_PREFIX = "Bearer ";
+import type { TaskAuthenticator } from "./task-auth.ts";
 
 /** Everything the worker talks to. Tests pass their own. */
 export interface WorkerDependencies {
@@ -18,24 +16,15 @@ export interface WorkerDependencies {
   readonly pool: pg.Pool;
   readonly provider: PaymentProvider;
   readonly publisher: EventPublisher;
-  /** The secret a task request must present. */
-  readonly taskToken: string;
+  /**
+   * Decides whether a task request may run: a shared token locally, Google's
+   * identity in the cloud.
+   */
+  readonly authenticateTask: TaskAuthenticator;
   readonly inbox: InboxOptions;
   readonly outbox: OutboxOptions;
   readonly reconcile: ReconcileOptions;
   readonly retention: RetentionOptions;
-}
-
-function digest(value: string): Buffer {
-  return createHash("sha256").update(value).digest();
-}
-
-/** Compares in constant time, so the answer's timing says nothing about the token. */
-function isTaskToken(header: string | undefined, expected: string): boolean {
-  if (header === undefined || !header.startsWith(BEARER_PREFIX)) {
-    return false;
-  }
-  return timingSafeEqual(digest(header.slice(BEARER_PREFIX.length)), digest(expected));
 }
 
 /**
@@ -54,7 +43,7 @@ export function buildWorkerServer(config: Config, deps: WorkerDependencies): Fas
   app.register(
     async (tasks) => {
       tasks.addHook("onRequest", async (request) => {
-        if (!isTaskToken(request.headers.authorization, deps.taskToken)) {
+        if (!(await deps.authenticateTask(request.headers.authorization))) {
           throw unauthenticated();
         }
       });

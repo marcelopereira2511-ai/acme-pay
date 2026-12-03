@@ -16,12 +16,35 @@ export const baseEnvSchema = z.object({
    * choose its own address to dodge a limit. 0 means none: use the socket.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(MAX_PROXY_HOPS).default(0),
+  /**
+   * Where the service runs. `cloud` turns on the checks that only make sense
+   * there (TLS to Redis, https keys address, Google identity for tasks), and
+   * is set by the Terraform. Not NODE_ENV: Compose runs production builds. On
+   * Cloud Run it is `cloud` whatever is set (see withRuntime).
+   */
+  RUNTIME: z.enum(["local", "cloud"]).default("local"),
 });
 
 export type Config = Readonly<z.infer<typeof baseEnvSchema>>;
 
 export class ConfigError extends Error {
   override readonly name = "ConfigError";
+}
+
+/**
+ * Cloud Run sets `K_SERVICE` in every service. There the cloud checks are on
+ * even if `RUNTIME` was dropped from the deployment, and a `RUNTIME=local`
+ * that would turn them off is refused: a lost setting must not fail open.
+ */
+function withRuntime(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const onCloudRun = env.K_SERVICE !== undefined && env.K_SERVICE !== "";
+  if (!onCloudRun) {
+    return env;
+  }
+  if (env.RUNTIME !== undefined && env.RUNTIME !== "cloud") {
+    throw new ConfigError("Invalid environment variables: RUNTIME (Cloud Run is the cloud)");
+  }
+  return { ...env, RUNTIME: "cloud" };
 }
 
 /**
@@ -32,7 +55,7 @@ export function loadEnv<Schema extends z.ZodType>(
   schema: Schema,
   env: NodeJS.ProcessEnv = process.env,
 ): Readonly<z.infer<Schema>> {
-  const result = schema.safeParse(env);
+  const result = schema.safeParse(withRuntime(env));
   if (!result.success) {
     const invalidNames = [...new Set(result.error.issues.map((issue) => issue.path.join(".")))];
     throw new ConfigError(`Invalid environment variables: ${invalidNames.join(", ")}`);

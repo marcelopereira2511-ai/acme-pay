@@ -165,6 +165,32 @@ describe("a forged event that says a payment expired", () => {
   });
 });
 
+describe("a forged event that says a settle-later payment failed (H8)", () => {
+  test("does not close a payment the provider has meanwhile been paid for", async () => {
+    const payment = await createPayment(env, owner);
+    await env.simulator.setStatus(payment.provider_payment_id, "pending");
+    await env.runInbox();
+    // The money arrives at the provider; its notification is still on the way.
+    await env.simulator.setDelivery({ mode: "held" });
+    await env.simulator.setStatus(payment.provider_payment_id, "paid");
+
+    const eventId = await forgeInboxRow(
+      "checkout.session.async_payment_failed",
+      sessionObject(payment, "complete", "unpaid"),
+    );
+    await env.runInbox();
+
+    expect((await paymentDetail(env, owner, payment.id)).status).toBe("pending");
+    expect(await inboxRecord(env, eventId)).toMatchObject({
+      status: "ignored",
+      outcome: "not_confirmed_by_provider",
+    });
+    await env.simulator.flush();
+    await env.runInbox();
+    expect((await paymentDetail(env, owner, payment.id)).status).toBe("paid");
+  });
+});
+
 describe("a forged event that says a refund failed", () => {
   test("does not close a refund that is still going through, so its money is booked later", async () => {
     const payment = await createPaidPayment(env, owner);

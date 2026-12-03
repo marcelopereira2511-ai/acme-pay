@@ -19,6 +19,7 @@ import type { OutboxEvent, OutboxSummary } from "../../src/worker/outbox.ts";
 import type { ReconcileSummary } from "../../src/worker/reconcile.ts";
 import type { RetentionSummary } from "../../src/worker/retention.ts";
 import { buildWorkerServer } from "../../src/worker/server.ts";
+import { sharedTokenAuth } from "../../src/worker/task-auth.ts";
 import { bearer, issueToken, type TokenOptions, testVerifier } from "../helpers/tokens.ts";
 
 export const STEP_UP_MAX_AGE_SECONDS = 300;
@@ -378,7 +379,7 @@ async function build(
         published.push(event);
       },
     },
-    taskToken: TASK_TOKEN,
+    authenticateTask: sharedTokenAuth(TASK_TOKEN),
     // No waiting between attempts: a failed event is due again at once.
     inbox: { limit: 100, maxAttempts: INBOX_MAX_ATTEMPTS, retryBaseSeconds: 0 },
     outbox: { limit: 100, retryBaseSeconds: 0 },

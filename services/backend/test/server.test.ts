@@ -8,6 +8,7 @@ import { type Config, loadConfig } from "../src/shared/config.ts";
 import { BODY_LIMIT_BYTES, buildServer } from "../src/shared/server.ts";
 import { buildWebhooksServer, type WebhooksDependencies } from "../src/webhooks/server.ts";
 import { buildWorkerServer, type WorkerDependencies } from "../src/worker/server.ts";
+import { sharedTokenAuth } from "../src/worker/task-auth.ts";
 import { testVerifier } from "./helpers/tokens.ts";
 
 const testConfig: Config = loadConfig({ NODE_ENV: "test" });
@@ -37,7 +38,7 @@ const workerDependenciesWithoutDatabase: WorkerDependencies = {
   pool: closablePool,
   provider,
   publisher: { publish: notUsed },
-  taskToken: "unit-test-task-token-0123456789",
+  authenticateTask: sharedTokenAuth("unit-test-task-token-0123456789"),
   inbox: { limit: 10, maxAttempts: 3, retryBaseSeconds: 1 },
   outbox: { limit: 10, retryBaseSeconds: 1 },
   retention: { limit: 10 },

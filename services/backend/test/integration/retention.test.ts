@@ -248,11 +248,12 @@ describe("the retention job", () => {
     expect(await proofExists(subject)).toBe(true);
   });
 
-  test("deletes the marker of an erased account after seven days, which outlasts any token", async () => {
+  test("deletes the marker of an erased account after eight days by its date, at least seven after the erasure", async () => {
+    // A marker dated a day before it was written (late in the day) is the worst case.
     const [fresh, almost, over] = await Promise.all([
       addMarker("1 hour"),
-      addMarker("6 days"),
-      addMarker("8 days"),
+      addMarker("7 days 23 hours"),
+      addMarker("9 days"),
     ]);
 
     await env.runRetention();
