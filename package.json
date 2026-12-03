@@ -20,7 +20,8 @@
     "audit:gate": "node scripts/audit-gate.mjs"
   },
   "overrides": {
-    "ip-address": "10.7.6"
+    "ip-address": "10.7.6",
+    "playwright-core": "1.65.1"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.8",

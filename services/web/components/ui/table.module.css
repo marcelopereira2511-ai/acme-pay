@@ -15,7 +15,7 @@
   font-size: var(--text-xs);
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: var(--text-muted);
+  color: var(--text-muted-on-sunken);
   padding: var(--space-2) var(--space-3);
   background: var(--surface-sunken);
   border-bottom: 1px solid var(--border);

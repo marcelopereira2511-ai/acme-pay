@@ -41,10 +41,9 @@ for cloud work, so the deploy should follow soon after the code is ready.
 
 ## Next step (updated 2026-12-03; change this line when it moves)
 
-**Phases 6 to 9 are built.** 6a the cloud wiring (ADR 0022), 6b k6 on the laptop
-(`load-tests/README.md`), 7 the warehouse (ADR 0023), 8 the support agent (ADR 0024), 9
-Text2SQL (ADR 0025, see "Phase 9 as built"). Next: the Playwright accessibility pass, then
-publication (the owner's). The owner's decisions of 2026-12-02 above say how.
+**Everything that does not need the owner is built** (phases 6 to 9, and the Playwright
+accessibility pass). What is left is the owner's list below and the publication. The
+owner's decisions of 2026-12-02 above say how any further work is done.
 
 Only the owner can do:
 
@@ -82,7 +81,7 @@ Only the owner can do:
 | 2. Payments core (idempotency, state machine, ledger)              | **Done**, CI green                                                                                                                                                                                                                                                                                                                                                                                           |
 | 2b. Provider switched Mollie → Stripe (ADR 0009)                   | **Done**, CI green                                                                                                                                                                                                                                                                                                                                                                                           |
 | 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                                                                                                                                    |
-| 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                                                                                                                                 |
+| 4. Dashboards (three max-polish screens + login)                   | **Done**; accessibility checked in CI by Playwright and axe (WCAG 2.1 AA, light and dark); no visual comparison                                                                                                                                                                                                                                                                                              |
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
 | 6. Load tests (k6; cloud repeat inside credit window)              | **Built**: 6a cloud wiring (ADR 0022), 6b k6 on the laptop (`load-tests/README.md`); the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                          |
 | 7. Data (BigQuery, dbt, dashboard)                                 | **Built** (ADR 0023): outbox → Pub/Sub → BigQuery subscription (DuckDB loader locally) → dbt → report; Looker Studio is the owner's                                                                                                                                                                                                                                                                          |
@@ -237,7 +236,12 @@ screens with seeded rows all rendered correctly. It found two defects the
 fixtures could not: `docker-compose.yml` did not pass `NEXT_PUBLIC_SUPABASE_*`
 to the web service (500 on every page), and `apiGet` unwrapped `.data`, which
 dropped `next_cursor` of paginated lists (now `apiGetPage`, guarded by
-`services/web/test/client.test.ts`). **Not done yet:** a Playwright a11y/visual
+`services/web/test/client.test.ts`). **Done since (2026-12-03):** the Playwright accessibility pass
+(`services/web/e2e`, CI job "Accessibility"): axe on every screen, light and dark, and the
+keyboard paths; it found the table headers at 4.34:1 (now `--text-muted-on-sunken`) and copy
+buttons whose names did not begin with their text. Wait for `networkidle` before a key press:
+before hydration a button has no handler. `playwright-core` is held at 1.65.1 by a root
+override (axe's peer range otherwise pulls a release under two weeks old). **Was not done:** a Playwright a11y/visual
 pass, and the refund-action UI (needs step-up, phase 5).
 
 **Repeating the live check.** A new Supabase user sees nothing until a row ties

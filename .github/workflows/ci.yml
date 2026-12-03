@@ -87,6 +87,32 @@ jobs:
       # with the totals checked against what the generator made.
       - run: pytest
 
+  accessibility:
+    name: Accessibility (Playwright and axe)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      # The browser is fetched by Playwright itself, at the version the package pins.
+      - run: npx playwright install --with-deps chromium
+        working-directory: services/web
+      # Every screen of the preview build, light and dark, against WCAG 2.1 AA, and the
+      # keyboard paths; `next dev` serves the preview (it refuses production).
+      - run: npm run test:e2e --workspace @acme-pay/web
+        env:
+          CI: "true"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: accessibility-report
+          path: services/web/playwright-report
+          retention-days: 14
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
