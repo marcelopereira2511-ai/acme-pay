@@ -17,6 +17,11 @@ variable "subscriptions" {
   default     = []
 }
 
+variable "bigquery_table" {
+  description = "project.dataset.table the warehouse subscription writes every event to."
+  type        = string
+}
+
 variable "max_delivery_attempts" {
   type    = number
   default = 5
@@ -56,6 +61,30 @@ resource "google_pubsub_subscription" "consumer" {
     dead_letter_topic     = google_pubsub_topic.dead_letter.id
     max_delivery_attempts = var.max_delivery_attempts
   }
+}
+
+# The warehouse's way in (phase 7): Pub/Sub writes each message into BigQuery
+# itself, with its id, time and attributes. A message BigQuery refuses goes to the
+# dead letters, which the alert watches.
+resource "google_pubsub_subscription" "warehouse" {
+  name  = "${var.name}-warehouse"
+  topic = google_pubsub_topic.payment_events.id
+
+  bigquery_config {
+    table          = var.bigquery_table
+    write_metadata = true
+  }
+
+  dead_letter_policy {
+    dead_letter_topic     = google_pubsub_topic.dead_letter.id
+    max_delivery_attempts = var.max_delivery_attempts
+  }
+}
+
+resource "google_pubsub_subscription_iam_member" "warehouse_dead_letter" {
+  subscription = google_pubsub_subscription.warehouse.id
+  role         = "roles/pubsub.subscriber"
+  member       = local.pubsub_service_agent
 }
 
 resource "google_pubsub_topic_iam_member" "publisher" {

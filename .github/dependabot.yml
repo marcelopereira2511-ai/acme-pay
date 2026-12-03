@@ -16,7 +16,7 @@ updates:
         update-types: [minor, patch]
 
   - package-ecosystem: pip
-    directory: /services/agents
+    directories: [/services/agents, /services/warehouse]
     schedule:
       interval: weekly
     cooldown:
@@ -39,7 +39,7 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
-    directories: [/services/backend, /services/web, /services/agents]
+    directories: [/services/backend, /services/web, /services/agents, /services/warehouse]
     schedule:
       interval: weekly
     cooldown:

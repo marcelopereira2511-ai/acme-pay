@@ -6,14 +6,14 @@ A payments dashboard that runs in test mode only: a modular monolith on Google C
 
 ## Status
 
-Phase 6 of 11. The cloud is wired and planned but never applied (ADR 0022), and the load tests are measured on a laptop ([load-tests](load-tests/README.md)). Phase 5 (hardening) is built and not closed: rate limits, security headers, step-up, the refund action, retention, the data-subject rights, the threat model and its fixes, a proof of work in front of sign-in and an authenticator app required before the dashboard opens are done; the live checks against Supabase and a real sign-in are not. There are no legal texts (terms, privacy notice): this is a test-mode demonstration with synthetic data, not a service anyone signs up to, so they were left out on purpose. A payment is created, paid, notified, booked, refunded and reconciled in test mode against a simulator; a Next.js dashboard reads it all through the API, with sign-in, the three polished screens the plan asks for, and plain tables for the rest.
+Phase 7 of 11. The warehouse is built ([ADR 0023](docs/adr/0023-warehouse-from-the-outbox.md), [services/warehouse](services/warehouse/README.md)). The cloud is wired and planned but never applied (ADR 0022), and the load tests are measured on a laptop ([load-tests](load-tests/README.md)). Phase 5 (hardening) is built and not closed: rate limits, security headers, step-up, the refund action, retention, the data-subject rights, the threat model and its fixes, a proof of work in front of sign-in and an authenticator app required before the dashboard opens are done; the live checks against Supabase and a real sign-in are not. There are no legal texts (terms, privacy notice): this is a test-mode demonstration with synthetic data, not a service anyone signs up to, so they were left out on purpose. A payment is created, paid, notified, booked, refunded and reconciled in test mode against a simulator; a Next.js dashboard reads it all through the API, with sign-in, the three polished screens the plan asks for, and plain tables for the rest.
 
 | Exists today                                                                                                                           | Not built yet                                   |
 | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | Test-mode payments through Stripe Checkout, with a local simulator standing in for Stripe                                              | Live checks against Supabase and a real sign-in |
 | Idempotency keys: a repeated request returns the same response, never a second payment                                                 | Applying the Terraform (the owner's)            |
 | A payment state machine and a double-entry ledger, both enforced by the database                                                       | Load tests in the cloud (the owner's)           |
-| Signed webhooks stored once in an inbox and processed by a worker                                                                      | Warehouse, agents (phases 7 to 9)               |
+| Signed webhooks stored once in an inbox and processed by a worker                                                                      | Agents (phases 8 and 9)                         |
 | Refunds, full or partial, capped by the database at the payment's amount                                                               |                                                 |
 | An outbox written by triggers and published to Pub/Sub (the local emulator)                                                            |                                                 |
 | Reconciliation against the provider for everything without a final answer                                                              |                                                 |
@@ -31,6 +31,7 @@ Phase 6 of 11. The cloud is wired and planned but never applied (ADR 0022), and 
 | Dependencies audited in CI under a written policy, updates proposed by a bot, no install scripts (ADR 0020)                            |                                                 |
 | The cloud wired: one database role per secret, the scheduler's own identity, Pub/Sub, alerts, a narrow deploy identity (ADR 0022)      |                                                 |
 | Load tests with k6 on the laptop: reads, payment creation and webhooks, with the numbers below                                         |                                                 |
+| A warehouse fed by the outbox through Pub/Sub, dbt models tested against synthetic truth, a one-page report (ADR 0023)                 |                                                 |
 | Docker Compose stack, CI, Terraform planned but never applied                                                                          |                                                 |
 
 ### What the tests prove
@@ -155,7 +156,7 @@ Known limits:
 
 - Reconciliation looks at a bounded batch per run, oldest first. It has not been run against more unfinished payments than one batch holds.
 - Across different payments, events reach Pub/Sub in no particular order (within one payment they keep their order). Each message carries its status and an id that increases with the event's time for that payment.
-- A compromised API role could forge an outbox event about its own merchant (never another's). No consumer trusts the outbox yet; the triggers move to a dedicated role before the first one does, in phase 7.
+- The outbox is written only by its triggers, which run as the schema's owner: neither service role may insert into it (migration 0008, ADR 0023). The warehouse built on it has no tenant isolation in BigQuery, so no merchant is given access to it.
 - A refund the provider reports as succeeded is final here. Stripe can, rarely, fail one afterwards; that would need a manual correcting entry.
 - On the laptop the worker's routes are guarded by a shared token; in the cloud by the scheduler's signed identity (ADR 0022). A webhook is acted on at the next scheduler call: two seconds locally, up to a minute in the cloud, where no direct nudge is built.
 - An erasure that stops before the sign-in provider is reached leaves the person's login alive: the data is gone, every page leads them to finish deleting it, and if they never do, the login (e-mail and password hash, at Supabase) survives as a blank account once the seven-day marker expires. Nothing here deletes it for them; the worker has no key, on purpose.

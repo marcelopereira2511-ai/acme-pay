@@ -1,0 +1,21 @@
+version: 2
+
+sources:
+  - name: raw
+    # DuckDB: schema "raw". BigQuery: the events dataset the subscription writes to.
+    schema: "{{ env_var('RAW_SCHEMA', 'raw') }}"
+    tables:
+      - name: payment_events
+        description: >
+          One row per Pub/Sub message, as a BigQuery subscription writes it: the
+          message's id and time, its attributes, and the event as JSON in `data`.
+        columns:
+          - name: message_id
+            # BigQuery keeps no unique key and Pub/Sub delivers at least once: a
+            # repeated message is expected there, and staging drops it. A warning,
+            # so it is seen without stopping the build.
+            data_tests:
+              - not_null
+              - unique:
+                  config:
+                    severity: warn

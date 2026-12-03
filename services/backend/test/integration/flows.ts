@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { LightMyRequestResponse } from "fastify";
+import type pg from "pg";
 import { signWebhook } from "../../src/payments/stripe-webhooks.ts";
 import {
   type EventsEnvironment,
@@ -212,4 +213,27 @@ export async function inboxRecord(
     [eventId],
   );
   return result.rows[0];
+}
+
+/**
+ * A statement on the superuser connection, inside one merchant, as the services'
+ * own transactions are. The outbox triggers refuse to queue an event for a merchant
+ * the transaction is not confined to (migration 0008), even for the superuser.
+ */
+export async function adminInMerchant<Row extends pg.QueryResultRow>(
+  env: TestEnvironment,
+  merchantId: string,
+  sql: string,
+  params: unknown[],
+): Promise<pg.QueryResult<Row>> {
+  await env.admin.query("BEGIN");
+  try {
+    await env.admin.query("SELECT set_config('app.merchant_id', $1, true)", [merchantId]);
+    const result = await env.admin.query<Row>(sql, params);
+    await env.admin.query("COMMIT");
+    return result;
+  } catch (error) {
+    await env.admin.query("ROLLBACK");
+    throw error;
+  }
 }

@@ -1,0 +1,3 @@
+# Only for the cloud: dbt against BigQuery, run by the dbt Cloud Run job.
+dbt-core==1.12.7
+dbt-bigquery==1.12.4

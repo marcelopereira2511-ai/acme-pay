@@ -1,0 +1,19 @@
+# Two places the same models run: DuckDB on the laptop and in CI, BigQuery in the
+# cloud (the dbt Cloud Run job, which authenticates as its own service account).
+acme_pay:
+  target: local
+  outputs:
+    local:
+      type: duckdb
+      path: "{{ env_var('WAREHOUSE_PATH', 'warehouse.duckdb') }}"
+      threads: 4
+    bigquery:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('GCP_PROJECT_ID', '') }}"
+      # Named by the Terraform (the dbt job's DBT_DATASET); its account may write only there.
+      dataset: "{{ env_var('DBT_DATASET', 'acme_pay_marts') }}"
+      location: europe-west4
+      threads: 4
+      # A cost brake: a query that would read more than 1 GB is refused, not billed.
+      maximum_bytes_billed: 1000000000

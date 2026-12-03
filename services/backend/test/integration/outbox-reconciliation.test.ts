@@ -12,6 +12,7 @@ import {
   type TestUser,
 } from "./fixtures.ts";
 import {
+  adminInMerchant,
   count,
   createPaidPayment,
   createPayment,
@@ -51,7 +52,9 @@ async function createUnconfirmedPayment(
 
 /** A refund the API wrote and never finished: no answer from the provider recorded. */
 async function insertUnfinishedRefund(paymentId: string, amountMinor: number): Promise<string> {
-  const inserted = await env.admin.query<{ id: string }>(
+  const inserted = await adminInMerchant<{ id: string }>(
+    env,
+    merchant.id,
     `INSERT INTO refunds (merchant_id, payment_id, amount_minor, currency, idempotency_key, created_by)
      VALUES ($1, $2, $3, 'EUR', $4, $5) RETURNING id`,
     [merchant.id, paymentId, amountMinor, randomUUID(), owner.id],
@@ -135,8 +138,13 @@ describe("the outbox", () => {
     await env.runOutbox();
     const queuedBefore = await count(env, "SELECT count(*)::int AS count FROM outbox_events");
 
-    const attempt = withTransaction(env.appPool, async (client) => {
+    // A real change, as the worker makes one: the status, then its event.
+    const attempt = withTransaction(env.systemPool, async (client) => {
       await setMerchantScope(client, merchant.id);
+      await client.query(
+        "UPDATE payments SET status = 'expired', version = version + 1 WHERE id = $1",
+        [payment.id],
+      );
       await client.query(
         `INSERT INTO payment_events (payment_id, merchant_id, from_status, to_status, source)
          VALUES ($1, $2, 'open', 'expired', 'provider')`,

@@ -8,6 +8,7 @@ import {
   type TestUser,
 } from "./fixtures.ts";
 import {
+  adminInMerchant,
   count,
   createPaidPayment,
   createPayment,
@@ -372,7 +373,9 @@ describe("a refund that settles later", () => {
     // The API has written the refund and has not yet stored the provider's
     // id: exactly the state between its two transactions.
     const payment = await createPaidPayment(env, owner);
-    const inserted = await env.admin.query<{ id: string }>(
+    const inserted = await adminInMerchant<{ id: string }>(
+      env,
+      merchant.id,
       `INSERT INTO refunds (merchant_id, payment_id, amount_minor, currency, idempotency_key, created_by)
        VALUES ($1, $2, 200, 'EUR', $3, $4) RETURNING id`,
       [merchant.id, payment.id, randomUUID(), owner.id],

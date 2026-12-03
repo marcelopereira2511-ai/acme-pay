@@ -1,0 +1,8 @@
+**/__pycache__
+*.duckdb
+*.duckdb.wal
+out/
+tests/
+dbt/target/
+dbt/logs/
+dbt/.user.yml

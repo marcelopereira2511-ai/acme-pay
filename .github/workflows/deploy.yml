@@ -35,13 +35,14 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_DEPLOYER }}
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-      - name: Build and push the three images
+      - name: Build and push the four images
         run: |
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker build -f services/backend/Dockerfile -t "${REGISTRY}/backend:${TAG}" .
           docker build -f services/web/Dockerfile -t "${REGISTRY}/web:${TAG}" .
           docker build -t "${REGISTRY}/agents:${TAG}" services/agents
-          for image in backend web agents; do docker push "${REGISTRY}/${image}:${TAG}"; done
+          docker build --build-arg REQUIREMENTS=requirements-bigquery.txt -t "${REGISTRY}/warehouse:${TAG}" services/warehouse
+          for image in backend web agents warehouse; do docker push "${REGISTRY}/${image}:${TAG}"; done
       # The schema moves first; every migration so far keeps the previous release working.
       - name: Migrate
         run: |
@@ -54,3 +55,5 @@ jobs:
           done
           gcloud run deploy acme-pay-web --region "$REGION" --image "${REGISTRY}/web:${TAG}"
           gcloud run deploy acme-pay-agents --region "$REGION" --image "${REGISTRY}/agents:${TAG}"
+          # The warehouse's models: the next scheduled run (03:30 UTC) uses the new image.
+          gcloud run jobs update acme-pay-dbt --region "$REGION" --image "${REGISTRY}/warehouse:${TAG}"

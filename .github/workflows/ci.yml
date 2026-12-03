@@ -61,6 +61,32 @@ jobs:
       - run: ruff format --check .
       - run: pytest
 
+  warehouse:
+    name: Warehouse (dbt on DuckDB, Python)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+    defaults:
+      run:
+        working-directory: services/warehouse
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/warehouse/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: pip install pip-audit==2.10.1
+      # The cloud's adapter is audited too, though only the dbt job installs it.
+      - run: pip-audit -r requirements.txt -r requirements-dev.txt -r requirements-bigquery.txt
+      - run: ruff check .
+      - run: ruff format --check .
+      # Includes a full `dbt build` (models and their data tests) on synthetic events,
+      # with the totals checked against what the generator made.
+      - run: pytest
+
   secrets:
     name: Secret scan
     runs-on: ubuntu-latest
