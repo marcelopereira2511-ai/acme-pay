@@ -19,6 +19,8 @@ const migrateEnvSchema = z.object({
   WEBHOOK_DATABASE_PASSWORD: z.string().min(MIN_PASSWORD_LENGTH).optional(),
   /** The same, for the role the worker connects as. */
   SYSTEM_DATABASE_PASSWORD: z.string().min(MIN_PASSWORD_LENGTH).optional(),
+  /** The same, for the role the evals job adds its runs as. */
+  EVALS_DATABASE_PASSWORD: z.string().min(MIN_PASSWORD_LENGTH).optional(),
   SEED_DEMO_MERCHANT: z.enum(["true", "false"]).default("false"),
   /** Only docker-compose.yml sets this. Anywhere else, a local default password is refused. */
   ALLOW_LOCAL_DEFAULT_PASSWORDS: z.enum(["true", "false"]).default("false"),
@@ -42,6 +44,7 @@ async function main(): Promise<void> {
     ["acme_app", "APP_DATABASE_PASSWORD", env.APP_DATABASE_PASSWORD],
     ["acme_webhook", "WEBHOOK_DATABASE_PASSWORD", env.WEBHOOK_DATABASE_PASSWORD],
     ["acme_system", "SYSTEM_DATABASE_PASSWORD", env.SYSTEM_DATABASE_PASSWORD],
+    ["acme_evals", "EVALS_DATABASE_PASSWORD", env.EVALS_DATABASE_PASSWORD],
   ];
   const set = rolePasswords.filter(([, , password]) => password !== undefined);
   for (const [, name, password] of set) {

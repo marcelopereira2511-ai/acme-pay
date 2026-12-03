@@ -68,6 +68,11 @@ variable "auth_admin_key_enabled" {
   default     = false
 }
 
+variable "vertex_model" {
+  description = "The Gemini model on Vertex AI the agents use (ADR 0024). Check Vertex AI's current model list before applying; the evals record which one ran."
+  type        = string
+}
+
 variable "trust_proxy_hops" {
   description = "Proxies in front of the backend services. Cloud Run's front end is one. Measure it once deployed and record the value (threat model F9)."
   type        = number

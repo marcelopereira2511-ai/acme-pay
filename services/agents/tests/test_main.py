@@ -1,0 +1,112 @@
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from agents.evals.support_cases import PAID, PAYMENTS
+from agents.main import ConfigError, Settings, create_app
+from agents.model import ModelError, Reply, ToolCall
+from agents.scripted import ScriptedModel
+
+MERCHANT = "00000000-0000-4000-8000-000000000001"
+TOKEN = "a-shared-token-of-24-chars-x"  # noqa: S105 - a test value
+LOCAL = {"AGENTS_TOKEN": TOKEN, "API_URL": "http://api:8080"}
+
+
+def api_answering(seen: list[httpx.Request]) -> httpx.Client:
+    """Stands in for the backend API: answers one payment, as the person asking."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        payment = next(p for p in PAYMENTS if p["id"] == PAID)
+        return httpx.Response(200, json={"data": payment})
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def client_with(model, seen: list[httpx.Request] | None = None) -> TestClient:
+    app = create_app(
+        Settings.from_env(LOCAL),
+        model_factory=lambda *_: model,
+        client=api_answering(seen if seen is not None else []),
+    )
+    return TestClient(app)
+
+
+def ask(client: TestClient, **headers: str) -> httpx.Response:
+    base = {
+        "authorization": f"Bearer {TOKEN}",
+        "x-user-token": "the-persons-own-jwt",
+        "x-merchant-id": MERCHANT,
+    }
+    return client.post("/support/answer", json={"question": "status?"}, headers={**base, **headers})
+
+
+def test_reads_as_the_person_asking_and_answers():
+    seen: list[httpx.Request] = []
+    model = ScriptedModel(
+        [Reply(tool_calls=(ToolCall("get_payment", {"payment_id": PAID}),)), Reply(text="Paid.")]
+    )
+
+    response = ask(client_with(model, seen))
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "Paid.",
+        "handed_off": False,
+        "handoff_reason": None,
+        "model": "scripted",
+        "prompt_version": "support-2026-12-03.2",
+    }
+    # First a cheap read to check the person's token, then the payment itself.
+    assert [request.url.path for request in seen] == ["/v1/payments", f"/v1/payments/{PAID}"]
+    for request in seen:
+        assert request.headers["authorization"] == "Bearer the-persons-own-jwt"
+        assert request.headers["x-merchant-id"] == MERCHANT
+
+
+def test_a_token_the_api_refuses_never_reaches_the_model():
+    model = ScriptedModel([Reply(text="should not be asked")])
+    refusing = httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(401)))
+    app = create_app(Settings.from_env(LOCAL), model_factory=lambda *_: model, client=refusing)
+
+    response = ask(TestClient(app))
+
+    assert response.status_code == 401
+    assert model.calls == []
+
+
+def test_refuses_a_caller_without_the_service_token():
+    assert ask(client_with(ScriptedModel([])), authorization="Bearer nope").status_code == 401
+
+
+@pytest.mark.parametrize("headers", [{"x-user-token": ""}, {"x-merchant-id": "not-a-uuid"}])
+def test_needs_the_person_and_their_merchant(headers):
+    assert ask(client_with(ScriptedModel([])), **headers).status_code == 400
+
+
+def test_without_a_model_it_says_it_cannot_answer():
+    assert ask(client_with(None)).status_code == 503
+
+
+def test_a_model_failure_is_a_502_without_its_detail():
+    def broken(*_):
+        raise ModelError("Vertex AI answered 500 with internals")
+
+    response = ask(client_with(ScriptedModel(broken)))
+
+    assert response.status_code == 502
+    assert "internals" not in response.text
+
+
+def test_settings_refuse_what_only_a_laptop_may_do():
+    with pytest.raises(ConfigError, match="AGENTS_TOKEN is required"):
+        Settings.from_env({})
+    with pytest.raises(ConfigError, match="https"):
+        Settings.from_env({"RUNTIME": "cloud", "API_URL": "http://api:8080"})
+    with pytest.raises(ConfigError, match="RUNTIME"):
+        Settings.from_env({"K_SERVICE": "acme-pay-agents", "RUNTIME": "local"})
+    with pytest.raises(ConfigError, match="VERTEX_MODEL"):
+        Settings.from_env({**LOCAL, "VERTEX_MODEL": "../../evil"})
+    cloud = Settings.from_env({"K_SERVICE": "acme-pay-agents", "API_URL": "https://api.run.app"})
+    assert cloud.cloud
+    assert cloud.agents_token is None

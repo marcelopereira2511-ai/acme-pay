@@ -38,6 +38,8 @@ function issuerAcceptsAdminKey(issuer: string): boolean {
 }
 
 // An empty value counts as unset: Compose passes `${AUTH_ADMIN_KEY:-}` as an empty string.
+const emptyIsUnset = (value: unknown) => (value === "" ? undefined : value);
+const MIN_AGENTS_TOKEN_LENGTH = 24;
 const optionalAdminKey = z.preprocess(
   (value) => (value === "" ? undefined : value),
   z.string().min(MIN_ADMIN_KEY_LENGTH).regex(/^\S+$/).optional(),
@@ -68,10 +70,39 @@ const apiEnvSchema = baseEnvSchema
     ...providerEnv,
     /** Public address of the dashboards; the customer returns there after paying. */
     PUBLIC_WEB_URL: z.url(),
+    /**
+     * The agents service (ADR 0024). Unset: the support assistant answers that it
+     * is unavailable.
+     */
+    AGENTS_URL: z.preprocess(emptyIsUnset, z.url().optional()),
+    /** Shared secret for the agents service on the laptop. In the cloud, Google's identity. */
+    AGENTS_TOKEN: z.preprocess(
+      emptyIsUnset,
+      z.string().min(MIN_AGENTS_TOKEN_LENGTH).regex(/^\S+$/).optional(),
+    ),
   })
   .superRefine((env, context) => {
     requireTlsRedisInCloud(env, context);
     requireStripeInCloud(env, context);
+    if (env.AGENTS_URL !== undefined) {
+      if (env.RUNTIME === "cloud" && !env.AGENTS_URL.startsWith("https://")) {
+        context.addIssue({ code: "custom", path: ["AGENTS_URL"], message: "https in the cloud" });
+      }
+      if (env.RUNTIME === "cloud" && env.AGENTS_TOKEN !== undefined) {
+        context.addIssue({
+          code: "custom",
+          path: ["AGENTS_TOKEN"],
+          message: "in the cloud the agents service is reached with the API's own identity",
+        });
+      }
+      if (env.RUNTIME === "local" && env.AGENTS_TOKEN === undefined) {
+        context.addIssue({
+          code: "custom",
+          path: ["AGENTS_TOKEN"],
+          message: "the agents service needs a token on the laptop",
+        });
+      }
+    }
     // The keys that decide who anybody is must not be fetched in the clear (F10).
     if (env.RUNTIME === "cloud" && new URL(env.AUTH_JWKS_URL).protocol !== "https:") {
       context.addIssue({

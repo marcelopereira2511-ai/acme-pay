@@ -14,4 +14,4 @@ COPY src src
 RUN useradd --system --no-create-home app
 USER app
 EXPOSE 8090
-CMD ["uvicorn", "agents.main:app", "--host", "0.0.0.0", "--port", "8090"]
+CMD ["uvicorn", "agents.main:build", "--factory", "--host", "0.0.0.0", "--port", "8090"]

@@ -16,6 +16,8 @@ declare module "vitest" {
     webhookDatabaseUrl: string;
     /** Connection string of the system role, the one the worker uses. */
     systemDatabaseUrl: string;
+    /** Connection string of the evals role, which may only add an evaluation run. */
+    evalsDatabaseUrl: string;
     /**
      * Name of a migrated database nobody connects to. A test file that needs
      * the whole database to itself copies it (see fixtures.ts).
@@ -38,6 +40,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
     acme_app: randomBytes(24).toString("hex"),
     acme_webhook: randomBytes(24).toString("hex"),
     acme_system: randomBytes(24).toString("hex"),
+    acme_evals: randomBytes(24).toString("hex"),
   };
   const admin = new pg.Client({ connectionString: adminDatabaseUrl });
   await admin.connect();
@@ -65,6 +68,7 @@ export default async function setup(project: TestProject): Promise<() => Promise
   project.provide("appDatabaseUrl", urlFor("acme_app"));
   project.provide("webhookDatabaseUrl", urlFor("acme_webhook"));
   project.provide("systemDatabaseUrl", urlFor("acme_system"));
+  project.provide("evalsDatabaseUrl", urlFor("acme_evals"));
   project.provide("templateDatabase", TEMPLATE_DATABASE);
 
   return async () => {

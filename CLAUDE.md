@@ -41,11 +41,11 @@ for cloud work, so the deploy should follow soon after the code is ready.
 
 ## Next step (updated 2026-12-03; change this line when it moves)
 
-**Phases 6 and 7 are built.** 6a the cloud wiring (ADR 0022), 6b k6 on the laptop
-(`load-tests/README.md`), 7 the warehouse (ADR 0023, see "Phase 7 as built"), with F11 closed
-first (migration 0008). Next: phase 8 (support agent), 9 (Text2SQL), then the Playwright pass.
-The owner's decisions of 2026-12-02 above say how: one PR per block, merged once CI is green
-and the two reviews have run.
+**Phases 6, 7 and 8 are built.** 6a the cloud wiring (ADR 0022), 6b k6 on the laptop
+(`load-tests/README.md`), 7 the warehouse (ADR 0023), 8 the support agent (ADR 0024, see
+"Phase 8 as built"). Next: phase 9 (Text2SQL), then the Playwright pass. The owner's
+decisions of 2026-12-02 above say how: one PR per block, merged once CI is green and the two
+reviews have run.
 
 Only the owner can do:
 
@@ -66,11 +66,13 @@ Only the owner can do:
    fix is taken. Its last release, 7.1.2, is two weeks old on 2026-12-13: from then, run
    `npm update cross-spawn` and delete the entry in `audit-exceptions.json`.
    Dependabot's file has never been read by GitHub, so look at its first pull requests.
-   Biome (`npm run lint`) cannot run on the machine this was built on (Windows App Control
-   blocks `biome.exe`): CI is where formatting is checked, so push and read it.
+   Biome (`npm run lint`) cannot run natively here (Windows App Control blocks `biome.exe`);
+   `sh scripts/biome-docker.sh check .` runs it in a container.
 6. **The cloud apply** (ADR 0022): the ten steps in `infra/terraform/README.md`, including
    branch protection and a required reviewer on the `production` environment before the
    first deploy, and measuring `TRUST_PROXY_HOPS`.
+7. **The agents' first real run**: set `vertex_model` to a Gemini model Vertex AI offers,
+   then run the `acme-pay-evals` job after a deploy; its scores appear on the evals screen.
 
 ## Where the project stands (2026-11-30)
 
@@ -85,7 +87,7 @@ Only the owner can do:
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
 | 6. Load tests (k6; cloud repeat inside credit window)              | **Built**: 6a cloud wiring (ADR 0022), 6b k6 on the laptop (`load-tests/README.md`); the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                          |
 | 7. Data (BigQuery, dbt, dashboard)                                 | **Built** (ADR 0023): outbox → Pub/Sub → BigQuery subscription (DuckDB loader locally) → dbt → report; Looker Studio is the owner's                                                                                                                                                                                                                                                                          |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | 8 **built** (ADR 0024; evals not measured until the owner runs them); 9 next; 10 the owner's                                                                                                                                                                                                                                                                                                                 |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
@@ -619,6 +621,36 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   ordering tests could not fail (the generator now delivers some events late; a mutation to
   arrival order fails `dbt build`), a source test that would stop the nightly build on a
   BigQuery duplicate (now a warning), and a subscription created before its grants.
+
+## Phase 8 as built: the support agent (ADR 0024)
+
+- **`services/agents`** (FastAPI, httpx, psycopg): `model.py` (the interface), `vertex.py`
+  (Gemini `generateContent` with tools, metadata token, temperature 0), `scripted.py` (tests
+  only), `payments_data.py` (reads through the API with the asker's token; `FixturePayments`
+  for tests), `support.py` (the loop: read-only tools plus `hand_off`, six steps at most),
+  `main.py` (`POST /support/answer`; uvicorn runs `agents.main:build --factory`).
+- **Evals**: `agents/evals/support_cases.py` (20 cases, six categories, mechanical checks) and
+  `run.py` (scores by category; stores with `EVALS_DATABASE_URL`). `test_evals.py` proves the
+  harness: a scripted perfect assistant passes every case, a careless one fails the right ones.
+- **Backend**: `api/agents-client.ts` (shared token locally, Google identity in the cloud),
+  `api/routes/support.ts` (`POST /v1/support/questions`, 10 a minute; `GET /v1/agents/evals`),
+  migration 0009 (`agent_eval_runs`, role `acme_evals` insert-only, `scripted` refused).
+  `EVALS_DATABASE_PASSWORD` in the migrate job; `evalsDatabaseUrl` in the integration setup.
+- **Compose**: the agents service has no model locally, so the API answers
+  `support_unavailable`. Verified on the stack: 503 without a model, 401 with a wrong token.
+- **Terraform**: only the API may invoke the agents service; it and the evals job may call
+  Vertex AI; `vertex_model` is a variable (check Vertex AI's model list); the evals job is run
+  by hand. Plans with placeholders: 129 resources.
+- **Reviewed.** Security (no critical/high): one question in progress per person, a 25 s
+  deadline, the asker's token checked before any model call, the database itself refusing a
+  scripted run however spelt and numbers that do not add up, the screen ordered by
+  `recorded_at`; the agent holding the full token and data going to Vertex are accepted (G6,
+  G7). Code: several tool calls' responses go back to Vertex as one content (it rejects
+  otherwise), a run that could not reach the model is never stored, a search says how many
+  payments it looked through (`searched_newest`), stricter checks (test set `.2`).
+- **Gotchas.** The Python tools run in `acme-pay/agents-dev` (Docker). Never write regexes into
+  a Python file through a bash heredoc: `` came out as a backspace; use a script file. A JWT minted twice in a
+  test differs (its `iat`): compare a forwarded token by its `sub`.
 
 ## Threat model (docs/threat-model.md, 2026-11-30)
 

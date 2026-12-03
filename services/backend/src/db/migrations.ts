@@ -8,9 +8,10 @@ const MIGRATIONS_TABLE = "schema_migrations";
 /**
  * The roles services connect as. None owns anything or can bypass row-level
  * security. `acme_app` is the API; `acme_webhook` is the webhook receiver
- * (inbox only); `acme_system` is the worker (ADR 0010).
+ * (inbox only); `acme_system` is the worker (ADR 0010); `acme_evals` only adds an
+ * evaluation run (ADR 0024).
  */
-export type ServiceRole = "acme_app" | "acme_webhook" | "acme_system";
+export type ServiceRole = "acme_app" | "acme_webhook" | "acme_system" | "acme_evals";
 
 /** Fixed id so the demo merchant is the same on every machine and after every reset. */
 export const DEMO_MERCHANT_ID = "00000000-0000-4000-8000-000000000001";

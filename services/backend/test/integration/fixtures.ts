@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { inject } from "vitest";
+import type { SupportAgent } from "../../src/api/agents-client.ts";
 import { CURRENT_TERMS_VERSION } from "../../src/api/legal.ts";
 import { buildApiServer } from "../../src/api/server.ts";
 import type { IdentityAdmin } from "../../src/auth/identity-admin.ts";
@@ -142,6 +143,8 @@ export interface EnvironmentOptions {
   /** Size of the API's pool. One forces every request onto the same connection. */
   poolSize?: number;
   now?: () => Date;
+  /** The support assistant the API talks to. Unset: none is configured. */
+  supportAgent?: SupportAgent;
 }
 
 interface Databases {
@@ -306,6 +309,7 @@ async function build(
     now,
     stepUpMaxAgeSeconds: STEP_UP_MAX_AGE_SECONDS,
     rateLimits: { userPerMinute: UNLIMITED, sensitive: {} },
+    ...(options.supportAgent === undefined ? {} : { supportAgent: options.supportAgent }),
   });
 
   const base: TestEnvironment = {

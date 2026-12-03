@@ -57,3 +57,5 @@ jobs:
           gcloud run deploy acme-pay-agents --region "$REGION" --image "${REGISTRY}/agents:${TAG}"
           # The warehouse's models: the next scheduled run (03:30 UTC) uses the new image.
           gcloud run jobs update acme-pay-dbt --region "$REGION" --image "${REGISTRY}/warehouse:${TAG}"
+          # The agents' evals: run by hand after a deploy (ADR 0024).
+          gcloud run jobs update acme-pay-evals --region "$REGION" --image "${REGISTRY}/agents:${TAG}"
