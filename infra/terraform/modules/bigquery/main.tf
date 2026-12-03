@@ -111,7 +111,7 @@ output "raw_table" {
     google_bigquery_table_iam_member.subscription_reads_schema,
     google_bigquery_dataset_iam_member.subscription_sees_dataset,
   ]
-  value       = "${google_bigquery_table.raw.project}.${google_bigquery_table.raw.dataset_id}.${google_bigquery_table.raw.table_id}"
+  value = "${google_bigquery_table.raw.project}.${google_bigquery_table.raw.dataset_id}.${google_bigquery_table.raw.table_id}"
 }
 
 output "marts_dataset_id" {
