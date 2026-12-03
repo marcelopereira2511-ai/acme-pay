@@ -47,10 +47,12 @@ owner's decisions of 2026-12-02 above say how any further work is done.
 
 Only the owner can do:
 
-1. **Supabase project (F15, F5, S4).** Look at its sign-up, rate-limit and MFA settings and
-   record them in the threat model; try `mfa.enroll` with a password-only session on an
-   account that already has a verified factor and record the answer. Turn on its enrolment
-   e-mails.
+1. **Supabase project (F15, F5, S4).** Its sign-up, rate-limit and MFA settings were read and
+   recorded in the threat model on 2026-12-03, and the e-mails for a factor added and removed
+   were turned on. Left: try `mfa.enroll` with a password-only session on an account that
+   already has a verified factor and record the answer; decide whether sign-up stays on
+   (it is on, and the limit of 30 sign-ins per 5 minutes is per address, so the dashboard's
+   one address holds it for everyone: measure it in the load tests).
 2. **The first real deletion.** Set `AUTH_ADMIN_KEY` to a `sb_secret_…` key and erase a
    throwaway user (F12).
 3. **A browser pass with a real sign-in.** `/account` and the signed-in screens in the
