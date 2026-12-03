@@ -63,7 +63,10 @@ Only the owner can do:
    advisory (test tooling, Windows only) expires on 2026-12-20; after that CI fails until the
    fix is taken. Its last release, 7.1.2, is two weeks old on 2026-12-13: from then, run
    `npm update cross-spawn` and delete the entry in `audit-exceptions.json`.
-   Dependabot's file has never been read by GitHub, so look at its first pull requests.
+   Dependabot's file works (six pull requests, 24 to 29, merged on 2026-12-03). Two of them
+   put the images on Node 25 and `@types/node` on 26, which was undone, and the bot now
+   ignores major updates of the `node` image and of `@types/node` (ADR 0026). Moving to
+   Node 26 (LTS) is a deliberate step for later: its own ADR and the integration tests on it.
    Biome (`npm run lint`) cannot run natively here (Windows App Control blocks `biome.exe`);
    `sh scripts/biome-docker.sh check .` runs it in a container.
 6. **The cloud apply** (ADR 0022): the ten steps in `infra/terraform/README.md`, including
@@ -544,7 +547,7 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   - Backticks in a bash heredoc break the Bash tool here (see Phase 3); write the script with the
     Write tool and run it.
 - **Not verified.** A real sign-in through the proof of work; Supabase's rule for a second
-  enrolment; Dependabot's file; Biome; the worst-case time of an inbox run against a provider that
+  enrolment; Biome; the worst-case time of an inbox run against a provider that
   does not answer (bounded, not measured); the proof of work on a slow phone.
 
 ## Phase 6 as built: the cloud wiring (ADR 0022)
