@@ -40,10 +40,62 @@ const altchaSecretSchema = z.string().min(32);
  * lazily, like the Supabase values, so a build that never signs anyone in (the
  * preview) does not need it. At least 32 characters.
  */
-export function getAltchaSecret(): string {
-  const parsed = altchaSecretSchema.safeParse(process.env.ALTCHA_HMAC_SECRET);
+export function getAltchaSecret(env: EnvValues = process.env): string {
+  const parsed = altchaSecretSchema.safeParse(env.ALTCHA_HMAC_SECRET);
   if (!parsed.success) {
     throw new ConfigError("ALTCHA_HMAC_SECRET is not set, or is shorter than 32 characters");
+  }
+  // The Compose file's default is in the repository for anyone to read: in the
+  // cloud it would let anybody sign their own challenges.
+  if (isCloud(env) && parsed.data.includes(LOCAL_ONLY_MARK)) {
+    throw new ConfigError("ALTCHA_HMAC_SECRET is the public local default; set a real one");
+  }
+  if (isCloud(env) && parsed.data.length < CLOUD_SECRET_MIN_LENGTH) {
+    throw new ConfigError(
+      `in the cloud ALTCHA_HMAC_SECRET must be at least ${CLOUD_SECRET_MIN_LENGTH} random characters`,
+    );
+  }
+  return parsed.data;
+}
+
+const LOCAL_ONLY_MARK = "local_only";
+
+type EnvValues = Readonly<Record<string, string | undefined>>;
+
+// A secret typed by hand is rarely this long; generate it.
+const CLOUD_SECRET_MIN_LENGTH = 48;
+
+/**
+ * Cloud Run sets K_SERVICE: there the cloud checks apply even if RUNTIME was
+ * lost, and RUNTIME=local is refused, so a dropped setting cannot fail open.
+ */
+function isCloud(env: EnvValues): boolean {
+  const onCloudRun = env.K_SERVICE !== undefined && env.K_SERVICE !== "";
+  if (onCloudRun && env.RUNTIME !== undefined && env.RUNTIME !== "cloud") {
+    throw new ConfigError("RUNTIME cannot be other than cloud on Cloud Run");
+  }
+  return onCloudRun || env.RUNTIME === "cloud";
+}
+
+/**
+ * Where spent proof-of-work challenges are remembered across instances. Unset on
+ * the laptop (one instance, remembered in memory). Required in the cloud, over
+ * TLS, because there the dashboard runs on several instances (threat model F17).
+ */
+export function getSpentStoreUrl(env: EnvValues = process.env): string | undefined {
+  const value = env.REDIS_URL === "" ? undefined : env.REDIS_URL;
+  if (value === undefined) {
+    if (isCloud(env)) {
+      throw new ConfigError("REDIS_URL is required in the cloud, to remember spent challenges");
+    }
+    return undefined;
+  }
+  const parsed = z.url({ protocol: /^rediss?$/ }).safeParse(value);
+  if (!parsed.success) {
+    throw new ConfigError("REDIS_URL is not a redis:// or rediss:// address");
+  }
+  if (isCloud(env) && !parsed.data.startsWith("rediss://")) {
+    throw new ConfigError("in the cloud REDIS_URL must use TLS (rediss://)");
   }
   return parsed.data;
 }

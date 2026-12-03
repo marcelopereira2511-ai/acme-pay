@@ -2,11 +2,44 @@ import { createPool } from "../db/pool.ts";
 import { createStripeProvider } from "../payments/stripe.ts";
 import { describeError } from "../shared/log-error.ts";
 import { runService } from "../shared/run.ts";
-import { loadWorkerConfig } from "./config.ts";
-import { createPubSubPublisher } from "./pubsub.ts";
+import { loadWorkerConfig, type WorkerConfig } from "./config.ts";
+import { metadataAccessToken } from "./metadata-token.ts";
+import { createPubSubPublisher, PUBSUB_CLOUD_URL } from "./pubsub.ts";
 import { buildWorkerServer } from "./server.ts";
+import { googleIdentityAuth, sharedTokenAuth, type TaskAuthenticator } from "./task-auth.ts";
 
 const PUBLISH_TIMEOUT_MS = 5000;
+const METADATA_TIMEOUT_MS = 2000;
+
+function taskAuthenticator(config: WorkerConfig): TaskAuthenticator {
+  if (config.TASK_OIDC_AUDIENCE !== undefined && config.TASK_OIDC_EMAIL !== undefined) {
+    return googleIdentityAuth({
+      audience: config.TASK_OIDC_AUDIENCE,
+      email: config.TASK_OIDC_EMAIL,
+    });
+  }
+  if (config.WORKER_TASK_TOKEN !== undefined) {
+    return sharedTokenAuth(config.WORKER_TASK_TOKEN);
+  }
+  // The config refuses this; kept so a gap fails closed.
+  return async () => false;
+}
+
+function publisherFor(config: WorkerConfig) {
+  const common = {
+    projectId: config.PUBSUB_PROJECT_ID,
+    topic: config.PUBSUB_TOPIC,
+    timeoutMs: PUBLISH_TIMEOUT_MS,
+  };
+  if (config.PUBSUB_EMULATOR_HOST !== undefined) {
+    return createPubSubPublisher({ ...common, baseUrl: `http://${config.PUBSUB_EMULATOR_HOST}` });
+  }
+  return createPubSubPublisher({
+    ...common,
+    baseUrl: PUBSUB_CLOUD_URL,
+    accessToken: metadataAccessToken({ timeoutMs: METADATA_TIMEOUT_MS }),
+  });
+}
 
 await runService(loadWorkerConfig, (config) => {
   // The pool reports idle-connection failures through the server's logger,
@@ -25,13 +58,8 @@ await runService(loadWorkerConfig, (config) => {
       timeoutMs: config.PROVIDER_TIMEOUT_MS,
       maxRetries: config.PROVIDER_MAX_RETRIES,
     }),
-    publisher: createPubSubPublisher({
-      baseUrl: `http://${config.PUBSUB_EMULATOR_HOST}`,
-      projectId: config.PUBSUB_PROJECT_ID,
-      topic: config.PUBSUB_TOPIC,
-      timeoutMs: PUBLISH_TIMEOUT_MS,
-    }),
-    taskToken: config.WORKER_TASK_TOKEN,
+    publisher: publisherFor(config),
+    authenticateTask: taskAuthenticator(config),
     inbox: {
       limit: config.WORKER_BATCH_SIZE,
       maxAttempts: config.INBOX_MAX_ATTEMPTS,

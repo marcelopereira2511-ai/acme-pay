@@ -1,0 +1,56 @@
+name: deploy
+
+# Runs only when started by hand, and only gets a Google token from the deploy
+# branch: the workload identity pool refuses any other ref (threat model F2).
+# Needs the repository variables GCP_PROJECT_ID, GCP_REGION,
+# GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_DEPLOYER from the Terraform outputs.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+env:
+  REGION: ${{ vars.GCP_REGION }}
+  PROJECT: ${{ vars.GCP_PROJECT_ID }}
+  REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/acme-pay
+  TAG: ${{ github.sha }}
+
+jobs:
+  deploy:
+    name: Build, migrate, deploy
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - name: Build and push the three images
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -f services/backend/Dockerfile -t "${REGISTRY}/backend:${TAG}" .
+          docker build -f services/web/Dockerfile -t "${REGISTRY}/web:${TAG}" .
+          docker build -t "${REGISTRY}/agents:${TAG}" services/agents
+          for image in backend web agents; do docker push "${REGISTRY}/${image}:${TAG}"; done
+      # The schema moves first; every migration so far keeps the previous release working.
+      - name: Migrate
+        run: |
+          gcloud run jobs update acme-pay-migrate --region "$REGION" --image "${REGISTRY}/backend:${TAG}"
+          gcloud run jobs execute acme-pay-migrate --region "$REGION" --wait
+      - name: Deploy the services
+        run: |
+          for service in api webhooks worker; do
+            gcloud run deploy "acme-pay-${service}" --region "$REGION" --image "${REGISTRY}/backend:${TAG}"
+          done
+          gcloud run deploy acme-pay-web --region "$REGION" --image "${REGISTRY}/web:${TAG}"
+          gcloud run deploy acme-pay-agents --region "$REGION" --image "${REGISTRY}/agents:${TAG}"

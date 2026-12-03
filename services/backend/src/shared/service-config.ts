@@ -29,6 +29,41 @@ export const rateLimitEnv = {
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
 };
 
+/**
+ * In the cloud the counters cross a network the project does not own, so the
+ * connection must be encrypted (threat model F17). Locally the Compose Redis
+ * is on a private network and plain `redis://` is fine.
+ */
+export function requireTlsRedisInCloud(
+  env: { RUNTIME: "local" | "cloud"; REDIS_URL: string },
+  context: z.RefinementCtx,
+): void {
+  if (env.RUNTIME === "cloud" && !env.REDIS_URL.startsWith("rediss://")) {
+    context.addIssue({
+      code: "custom",
+      path: ["REDIS_URL"],
+      message: "in the cloud Redis is reached over TLS (rediss://)",
+    });
+  }
+}
+
+/**
+ * In the cloud the provider is Stripe itself: no other address may receive the
+ * secret key there, not even the simulator's.
+ */
+export function requireStripeInCloud(
+  env: { RUNTIME: "local" | "cloud"; STRIPE_API_BASE_URL?: string | undefined },
+  context: z.RefinementCtx,
+): void {
+  if (env.RUNTIME === "cloud" && env.STRIPE_API_BASE_URL !== undefined) {
+    context.addIssue({
+      code: "custom",
+      path: ["STRIPE_API_BASE_URL"],
+      message: "in the cloud payments go to Stripe itself: leave it unset",
+    });
+  }
+}
+
 /** Environment of every service that calls the payment provider. */
 export const providerEnv = {
   /**

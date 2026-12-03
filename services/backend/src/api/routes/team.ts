@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { canChangeRole, hasPermission, ROLES, type Role } from "../../auth/roles.ts";
 import { assertRecentSecondFactor } from "../../auth/step-up.ts";
+import { ALERT_MESSAGES } from "../../shared/alert-messages.ts";
 import { forbidden, notFound } from "../../shared/errors.ts";
 import { parseInput } from "../../shared/validation.ts";
 import { type MerchantContext, withMerchantContext } from "../context.ts";
@@ -115,26 +116,35 @@ export function registerTeamRoutes(app: FastifyInstance, deps: ApiDependencies):
   app.patch("/team/:userId", async (request) => {
     const params = parseInput(memberParamsSchema, request.params);
     const body = parseInput(changeRoleSchema, request.body);
-    return withMerchantContext(deps.pool, request, "team:manage", async (context) => {
-      if (context.isDemo) {
-        throw forbidden("demo_read_only", "The demo merchant is read-only for this action");
-      }
-      assertRecentSecondFactor(context.identity, deps.now(), deps.stepUpMaxAgeSeconds);
+    const changed = await withMerchantContext(
+      deps.pool,
+      request,
+      "team:manage",
+      async (context) => {
+        if (context.isDemo) {
+          throw forbidden("demo_read_only", "The demo merchant is read-only for this action");
+        }
+        assertRecentSecondFactor(context.identity, deps.now(), deps.stepUpMaxAgeSeconds);
 
-      const { actor, target } = await lockActorAndTarget(context, params.userId);
-      // Decided on the roles read under the lock, not on the ones the request started with.
-      const isAllowed =
-        hasPermission(actor.role, "team:manage") &&
-        canChangeRole({
-          actorRole: actor.role,
-          isSelf: target.user_id === actor.user_id,
-          currentRole: target.role,
-          newRole: body.role,
-        });
-      if (!isAllowed) {
-        throw forbidden();
-      }
-      return { data: await changeRole(context, target, body.role) };
-    });
+        const { actor, target } = await lockActorAndTarget(context, params.userId);
+        // Decided on the roles read under the lock, not on the ones the request started with.
+        const isAllowed =
+          hasPermission(actor.role, "team:manage") &&
+          canChangeRole({
+            actorRole: actor.role,
+            isSelf: target.user_id === actor.user_id,
+            currentRole: target.role,
+            newRole: body.role,
+          });
+        if (!isAllowed) {
+          throw forbidden();
+        }
+        return { data: await changeRole(context, target, body.role) };
+      },
+    );
+    // After the commit, so the alert never fires for a change that was rolled back.
+    // The new role only: who was changed is in the merchant's audit log, not here.
+    request.log.info({ new_role: body.role }, ALERT_MESSAGES.roleChanged);
+    return changed;
   });
 }

@@ -120,6 +120,30 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+      # A bill of materials for each image, kept with the run (threat model F10).
+      - name: Bill of materials, backend
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: acme-pay/backend:local
+          format: cyclonedx
+          output: sbom-backend.cdx.json
+      - name: Bill of materials, web
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: acme-pay/web:local
+          format: cyclonedx
+          output: sbom-web.cdx.json
+      - name: Bill of materials, agents
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: acme-pay/agents:local
+          format: cyclonedx
+          output: sbom-agents.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bills-of-materials
+          path: sbom-*.cdx.json
+          retention-days: 30
 
   terraform:
     name: Terraform format, validate, plan

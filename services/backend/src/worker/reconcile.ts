@@ -4,6 +4,7 @@ import { type PaymentProvider, ProviderUnavailableError } from "../payments/prov
 import { PAYMENT_COLUMNS, type PaymentRow, recordStatusChange } from "../payments/records.ts";
 import { applyProviderStatus } from "../payments/sync.ts";
 import { applyRefundStatus, markRefundFailed } from "../refunds/sync.ts";
+import { ALERT_MESSAGES } from "../shared/alert-messages.ts";
 import { describeError } from "../shared/log-error.ts";
 
 export interface ReconcileOptions {
@@ -25,6 +26,30 @@ export interface ReconcileOptions {
    * the time reconciliation looks, the API is no longer working on it.
    */
   readonly refundAfterSeconds: number;
+  /**
+   * How long after a payment failed asynchronously it is still compared with
+   * the provider. A failure taken from a notification cannot be confirmed (the
+   * provider's session never says "failed"), so a payment the provider is paid
+   * for after all is looked for here (H8). Defaults to a week, longer than a
+   * settle-later payment method takes to settle.
+   */
+  readonly asyncFailureLookbackSeconds?: number;
+}
+
+const DEFAULT_ASYNC_FAILURE_LOOKBACK_SECONDS = 7 * 86_400;
+
+/**
+ * The rows of a check, taken in turns across merchants: every merchant's
+ * oldest row first, then every merchant's second, and so on. One merchant with
+ * thousands of stale rows can then no longer fill a run and delay everybody
+ * else's (threat model F16). `rows` is the query, `age` its oldest-first order.
+ */
+function inTurns(rows: string, age: string): string {
+  return `SELECT * FROM (
+       SELECT ranked.*, row_number() OVER (PARTITION BY ranked.merchant_id ORDER BY ${age}) AS turn
+       FROM (${rows}) AS ranked
+     ) AS turns
+     ORDER BY turn, ${age}`;
 }
 
 export interface ReconcileSummary {
@@ -32,6 +57,14 @@ export interface ReconcileSummary {
   payments_changed: number;
   /** Payments the provider never confirmed, now marked failed. */
   orphans_failed: number;
+  /** Payments that failed here asynchronously and were compared with the provider again. */
+  failures_rechecked: number;
+  /**
+   * Of those, payments the provider says were paid: money received and not
+   * booked. Never changed automatically (a failed payment is final in the
+   * database); each one is logged for a person to look at.
+   */
+  failed_but_paid: number;
   refunds_checked: number;
   refunds_changed: number;
   /** Rows that could not be checked this run. They are picked up again next run. */
@@ -69,10 +102,12 @@ async function checkPayments(
   log: ReconcileLog,
 ): Promise<void> {
   const stale = await pool.query<Scoped & { provider_payment_id: string }>(
-    `SELECT id, merchant_id, provider_payment_id FROM payments
-     WHERE status IN ('open', 'pending') AND provider_payment_id IS NOT NULL
-       AND updated_at < now() - make_interval(secs => $1)
-     ORDER BY updated_at, id
+    `${inTurns(
+      `SELECT id, merchant_id, provider_payment_id, updated_at FROM payments
+       WHERE status IN ('open', 'pending') AND provider_payment_id IS NOT NULL
+         AND updated_at < now() - make_interval(secs => $1)`,
+      "updated_at, id",
+    )}
      LIMIT $2`,
     [options.paymentStaleSeconds, options.limit],
   );
@@ -113,9 +148,11 @@ async function failOrphans(
   log: ReconcileLog,
 ): Promise<void> {
   const orphans = await pool.query<Scoped>(
-    `SELECT id, merchant_id FROM payments
-     WHERE status = 'created' AND created_at < now() - make_interval(secs => $1)
-     ORDER BY created_at, id
+    `${inTurns(
+      `SELECT id, merchant_id, created_at FROM payments
+       WHERE status = 'created' AND created_at < now() - make_interval(secs => $1)`,
+      "created_at, id",
+    )}
      LIMIT $2`,
     [options.orphanAfterSeconds, options.limit],
   );
@@ -166,15 +203,17 @@ async function checkRefunds(
   log: ReconcileLog,
 ): Promise<void> {
   const unsettled = await pool.query<UnsettledRefund>(
-    `SELECT refunds.id, refunds.merchant_id, refunds.status, refunds.provider_refund_id,
-            payments.provider_payment_id
-     FROM refunds
-     JOIN payments ON payments.id = refunds.payment_id
-     WHERE (refunds.status = 'created'
-            AND refunds.created_at < now() - make_interval(secs => $1))
-        OR (refunds.status = 'pending'
-            AND refunds.updated_at < now() - make_interval(secs => $2))
-     ORDER BY refunds.created_at, refunds.id
+    `${inTurns(
+      `SELECT refunds.id, refunds.merchant_id, refunds.status, refunds.provider_refund_id,
+              refunds.created_at, payments.provider_payment_id
+       FROM refunds
+       JOIN payments ON payments.id = refunds.payment_id
+       WHERE (refunds.status = 'created'
+              AND refunds.created_at < now() - make_interval(secs => $1))
+          OR (refunds.status = 'pending'
+              AND refunds.updated_at < now() - make_interval(secs => $2))`,
+      "created_at, id",
+    )}
      LIMIT $3`,
     [options.refundAfterSeconds, options.paymentStaleSeconds, options.limit],
   );
@@ -204,6 +243,56 @@ async function checkRefunds(
 }
 
 /**
+ * Payments that failed here recently and have a session at the provider: a
+ * failure only a notification announced (a settle-later payment that did not
+ * settle). If the provider now says it was paid, the failure was false (a
+ * forged or a mistaken event) and money arrived that is not booked. The
+ * database will not reopen a failed payment, so this reports it, with a fixed
+ * message a log alert can match, and leaves the decision to a person.
+ */
+async function recheckAsyncFailures(
+  pool: pg.Pool,
+  provider: PaymentProvider,
+  options: ReconcileOptions,
+  summary: ReconcileSummary,
+  log: ReconcileLog,
+): Promise<void> {
+  const lookback = options.asyncFailureLookbackSeconds ?? DEFAULT_ASYNC_FAILURE_LOOKBACK_SECONDS;
+  const failed = await pool.query<Scoped & { provider_payment_id: string }>(
+    `${inTurns(
+      `SELECT id, merchant_id, provider_payment_id, updated_at FROM payments
+       WHERE status = 'failed' AND provider_payment_id IS NOT NULL
+         AND updated_at > now() - make_interval(secs => $1)`,
+      "updated_at DESC, id",
+    )}
+     LIMIT $2`,
+    [lookback, options.limit],
+  );
+  for (const payment of failed.rows) {
+    summary.failures_rechecked += 1;
+    try {
+      const reported = await provider.getPayment(payment.provider_payment_id);
+      if (reported.status === "paid") {
+        summary.failed_but_paid += 1;
+        log(
+          { payment_id: payment.id, merchant_id: payment.merchant_id },
+          ALERT_MESSAGES.failedButPaid,
+        );
+      }
+    } catch (error) {
+      summary.errors += 1;
+      log(
+        { payment_id: payment.id, error: describeError(error) },
+        "failure could not be rechecked",
+      );
+      if (error instanceof ProviderUnavailableError) {
+        return;
+      }
+    }
+  }
+}
+
+/**
  * Compares what we believe with what the provider knows, for everything that
  * has no final answer yet. Notifications are the fast path; this is what
  * makes the system correct when one is lost, late, or never sent.
@@ -221,6 +310,8 @@ export async function reconcile(
     payments_checked: 0,
     payments_changed: 0,
     orphans_failed: 0,
+    failures_rechecked: 0,
+    failed_but_paid: 0,
     refunds_checked: 0,
     refunds_changed: 0,
     errors: 0,
@@ -228,5 +319,6 @@ export async function reconcile(
   await checkPayments(pool, provider, options, summary, log);
   await failOrphans(pool, options, summary, log);
   await checkRefunds(pool, provider, options, summary, log);
+  await recheckAsyncFailures(pool, provider, options, summary, log);
   return summary;
 }

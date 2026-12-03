@@ -11,6 +11,7 @@ describe("loadConfig", () => {
       PORT: 8080,
       LOG_LEVEL: "info",
       TRUST_PROXY_HOPS: 0,
+      RUNTIME: "local",
     });
   });
 

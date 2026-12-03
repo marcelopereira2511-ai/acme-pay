@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { baseEnvSchema, loadEnv } from "../shared/config.ts";
-import { databaseEnv, rateLimitEnv } from "../shared/service-config.ts";
+import { databaseEnv, rateLimitEnv, requireTlsRedisInCloud } from "../shared/service-config.ts";
 
 const DEFAULT_TOLERANCE_SECONDS = 300;
 const MAX_TOLERANCE_SECONDS = 600;
 
-const webhooksEnvSchema = baseEnvSchema.extend({
+const webhooksEnvSchema = baseEnvSchema
+  .extend({
   ...databaseEnv,
   ...rateLimitEnv,
   /**
@@ -21,7 +22,8 @@ const webhooksEnvSchema = baseEnvSchema.extend({
     .min(1)
     .max(MAX_TOLERANCE_SECONDS)
     .default(DEFAULT_TOLERANCE_SECONDS),
-});
+  })
+  .superRefine(requireTlsRedisInCloud);
 
 export type WebhooksConfig = Readonly<z.infer<typeof webhooksEnvSchema>>;
 

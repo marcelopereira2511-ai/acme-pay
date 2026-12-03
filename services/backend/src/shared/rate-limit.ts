@@ -1,6 +1,7 @@
 import rateLimit, { normalizeIP } from "@fastify/rate-limit";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { Redis } from "ioredis";
+import { ALERT_MESSAGES } from "./alert-messages.ts";
 import { HttpError } from "./errors.ts";
 
 const WINDOW_MS = 60_000;
@@ -160,7 +161,7 @@ export function addRateLimit(app: FastifyInstance, layer: LimitLayer): void {
       // The route, never who: logs carry no addresses and no user ids.
       request.log.info(
         { limit: layer.name, route: request.routeOptions.url ?? "unmatched" },
-        "rate limited",
+        ALERT_MESSAGES.rateLimited,
       );
       reply.header("retry-after", String(Math.max(1, limit.ttlInSeconds)));
       throw new HttpError(HTTP_TOO_MANY_REQUESTS, "rate_limited", "Too many requests");

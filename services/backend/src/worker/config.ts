@@ -4,6 +4,7 @@ import {
   databaseEnv,
   minSafeRefundReconcileSeconds,
   providerEnv,
+  requireStripeInCloud,
 } from "../shared/service-config.ts";
 
 const MIN_TOKEN_LENGTH = 24;
@@ -36,17 +37,20 @@ const workerEnvSchema = baseEnvSchema
     ...databaseEnv,
     ...providerEnv,
     /**
-     * Shared secret every task request must carry. The worker's routes change
-     * payments, so they are never open. On Cloud Run this is replaced by the
-     * identity token the scheduler signs (phase 6).
+     * Shared secret every task request must carry, on the laptop. The worker's
+     * routes change payments, so they are never open. In the cloud the
+     * scheduler's identity token is checked instead (the two below).
      */
-    WORKER_TASK_TOKEN: z.string().min(MIN_TOKEN_LENGTH),
+    WORKER_TASK_TOKEN: z.string().min(MIN_TOKEN_LENGTH).optional(),
+    /** The audience the scheduler's identity token must carry: the worker's address. */
+    TASK_OIDC_AUDIENCE: z.url({ protocol: /^https$/ }).optional(),
+    /** The only service account whose identity token may run a task. */
+    TASK_OIDC_EMAIL: z.email().optional(),
     /**
-     * Address of the Pub/Sub emulator. Publishing to Google Cloud itself needs
-     * credentials and arrives with the cloud deployment; until then the worker
-     * only starts against the emulator.
+     * Address of the Pub/Sub emulator. Unset in the cloud, where the worker
+     * publishes to Google Cloud with its service account's token.
      */
-    PUBSUB_EMULATOR_HOST: z.string().regex(EMULATOR_HOST),
+    PUBSUB_EMULATOR_HOST: z.string().regex(EMULATOR_HOST).optional(),
     PUBSUB_PROJECT_ID: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/),
     PUBSUB_TOPIC: z
       .string()
@@ -72,6 +76,48 @@ const workerEnvSchema = baseEnvSchema
     RECONCILE_REFUND_AFTER_SECONDS: seconds(MIN_REFUND_AFTER_SECONDS, DEFAULT_REFUND_AFTER_SECONDS),
   })
   .superRefine((env, ctx) => {
+    const usesGoogleIdentity =
+      env.TASK_OIDC_AUDIENCE !== undefined || env.TASK_OIDC_EMAIL !== undefined;
+    const isOneMissing =
+      env.TASK_OIDC_AUDIENCE === undefined || env.TASK_OIDC_EMAIL === undefined;
+    if (usesGoogleIdentity && isOneMissing) {
+      ctx.addIssue({
+        code: "custom",
+        path: [env.TASK_OIDC_AUDIENCE === undefined ? "TASK_OIDC_AUDIENCE" : "TASK_OIDC_EMAIL"],
+        message: "the scheduler's audience and account go together",
+      });
+    }
+    if (usesGoogleIdentity === (env.WORKER_TASK_TOKEN !== undefined)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["WORKER_TASK_TOKEN"],
+        message: "set either a task token or the scheduler's identity, exactly one",
+      });
+    }
+    requireStripeInCloud(env, ctx);
+    if (env.RUNTIME === "cloud") {
+      // The cloud has neither a local scheduler nor an emulator.
+      if (env.WORKER_TASK_TOKEN !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["WORKER_TASK_TOKEN"],
+          message: "in the cloud, tasks are authorised by the scheduler's identity",
+        });
+      }
+      if (env.PUBSUB_EMULATOR_HOST !== undefined) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["PUBSUB_EMULATOR_HOST"],
+          message: "the cloud publishes to Google Cloud, not to an emulator",
+        });
+      }
+    } else if (env.PUBSUB_EMULATOR_HOST === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["PUBSUB_EMULATOR_HOST"],
+        message: "outside the cloud the worker publishes to the emulator",
+      });
+    }
     // The window within which reconciliation leaves a `created` refund to the
     // API must cover the API's own worst-case attempt. With a large provider
     // timeout the fixed floor above is not enough, so the config is refused at

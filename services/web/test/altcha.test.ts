@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import { createProofService } from "../lib/altcha";
+import { getAltchaSecret, getSpentStoreUrl } from "../lib/env";
+import { redisSpentStore } from "../lib/spent-store";
 
 const SECRET = "a-test-secret-that-is-at-least-thirty-two-characters-long";
 // Cheap enough that a test solves it in milliseconds; the real cost is set in the module.
@@ -101,5 +103,91 @@ describe("a proof of work for signing in", () => {
     const second = await proof.createChallenge();
 
     expect(first.parameters.nonce).not.toBe(second.parameters.nonce);
+  });
+});
+
+describe("spent challenges shared between instances", () => {
+  /** Stands in for Redis's SET … NX PX: one map shared by every "instance". */
+  function sharedRedis() {
+    const keys = new Map<string, number>();
+    const calls: unknown[][] = [];
+    return {
+      calls,
+      client: {
+        async set(key: string, _value: string, _mode: "PX", ttlMs: number, _nx: "NX") {
+          calls.push([key, ttlMs]);
+          if (keys.has(key)) {
+            return null;
+          }
+          keys.set(key, ttlMs);
+          return "OK";
+        },
+      },
+    };
+  }
+
+  it("a challenge solved once is refused by another instance", async () => {
+    const redis = sharedRedis();
+    const first = service({ spent: redisSpentStore(redis.client, 360_000) });
+    const second = service({ spent: redisSpentStore(redis.client, 360_000) });
+    const payload = await solved(first);
+
+    expect(await first.verify(payload)).toBe(true);
+    expect(await second.verify(payload)).toBe(false);
+    expect(redis.calls[0]?.[0]).toMatch(/^altcha:spent:/);
+    expect(redis.calls[0]?.[1]).toBe(360_000);
+  });
+
+  it("refuses sign-in when Redis cannot be reached, rather than skip the check", async () => {
+    const down = {
+      set: async () => {
+        throw new Error("Connection is closed.");
+      },
+    };
+    const proof = service({ spent: redisSpentStore(down, 360_000) });
+
+    expect(await proof.verify(await solved(proof))).toBe(false);
+  });
+});
+
+describe("proof-of-work settings in the cloud", () => {
+  const strong = "a-real-secret-that-is-at-least-forty-eight-characters-long-0123";
+
+  it("refuses the public local default secret in the cloud, and accepts it locally", () => {
+    const local = "altcha_hmac_secret_local_only_0123456789";
+    expect(() => getAltchaSecret({ RUNTIME: "cloud", ALTCHA_HMAC_SECRET: local })).toThrow(
+      "public local default",
+    );
+    expect(getAltchaSecret({ ALTCHA_HMAC_SECRET: local })).toBe(local);
+    expect(getAltchaSecret({ RUNTIME: "cloud", ALTCHA_HMAC_SECRET: strong })).toBe(strong);
+  });
+
+  it("needs Redis over TLS in the cloud, and nothing on the laptop", () => {
+    expect(getSpentStoreUrl({})).toBeUndefined();
+    expect(() => getSpentStoreUrl({ RUNTIME: "cloud" })).toThrow("required in the cloud");
+    expect(() => getSpentStoreUrl({ RUNTIME: "cloud", REDIS_URL: "redis://r:6379" })).toThrow(
+      "TLS",
+    );
+    expect(getSpentStoreUrl({ RUNTIME: "cloud", REDIS_URL: "rediss://r:6380" })).toBe(
+      "rediss://r:6380",
+    );
+    expect(() => getSpentStoreUrl({ REDIS_URL: "http://r" })).toThrow("REDIS_URL");
+  });
+});
+
+describe("the dashboard on Cloud Run", () => {
+  it("applies the cloud checks even without RUNTIME, and refuses RUNTIME=local", () => {
+    expect(() => getSpentStoreUrl({ K_SERVICE: "acme-pay-web" })).toThrow("required in the cloud");
+    expect(() => getSpentStoreUrl({ K_SERVICE: "acme-pay-web", RUNTIME: "local" })).toThrow(
+      "RUNTIME",
+    );
+  });
+
+  it("refuses a short secret in the cloud", () => {
+    const short = "x".repeat(40);
+    expect(() => getAltchaSecret({ RUNTIME: "cloud", ALTCHA_HMAC_SECRET: short })).toThrow(
+      "at least 48",
+    );
+    expect(getAltchaSecret({ ALTCHA_HMAC_SECRET: short })).toBe(short);
   });
 });

@@ -3,34 +3,46 @@ import type { EventPublisher, OutboxEvent } from "./outbox.ts";
 const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
 
+/** Google Cloud's Pub/Sub address. */
+export const PUBSUB_CLOUD_URL = "https://pubsub.googleapis.com";
+
 export interface PubSubOptions {
-  /** Address of the Pub/Sub emulator, for example http://pubsub:8085 */
+  /** The emulator's address (http://pubsub:8085) or PUBSUB_CLOUD_URL. */
   readonly baseUrl: string;
   readonly projectId: string;
   readonly topic: string;
   readonly timeoutMs: number;
+  /**
+   * Google Cloud only: where an access token comes from. Its presence also
+   * means the topic exists already (Terraform creates it, and the worker may
+   * only publish to it), so the topic is never created.
+   */
+  readonly accessToken?: () => Promise<string>;
   /** Replaces the network in tests. */
   readonly fetch?: typeof fetch;
 }
 
 /**
- * Publishes events to a Pub/Sub topic over its REST API.
- *
- * This talks to the Pub/Sub emulator, which asks for no credentials. Against
- * Google Cloud the same requests need an access token; that is added with the
- * cloud deployment (phase 6) and is deliberately not written here untested.
+ * Publishes events to a Pub/Sub topic over its REST API: the emulator on the
+ * laptop, which asks for no credentials and starts empty, or Google Cloud,
+ * with the service account's own access token.
  */
 export function createPubSubPublisher(options: PubSubOptions): EventPublisher {
   const send = options.fetch ?? fetch;
   const topicUrl = `${options.baseUrl.replace(/\/+$/, "")}/v1/projects/${encodeURIComponent(
     options.projectId,
   )}/topics/${encodeURIComponent(options.topic)}`;
+  const isCloud = options.accessToken !== undefined;
   let topicReady: Promise<void> | undefined;
 
   async function request(url: string, method: string, body?: unknown): Promise<Response> {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (options.accessToken !== undefined) {
+      headers.authorization = `Bearer ${await options.accessToken()}`;
+    }
     return send(url, {
       method,
-      headers: { "content-type": "application/json" },
+      headers,
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(options.timeoutMs),
     });
@@ -38,6 +50,9 @@ export function createPubSubPublisher(options: PubSubOptions): EventPublisher {
 
   /** The emulator starts empty, so the topic is created on first use. */
   async function ensureTopic(): Promise<void> {
+    if (isCloud) {
+      return;
+    }
     const response = await request(topicUrl, "PUT", {});
     if (!response.ok && response.status !== HTTP_CONFLICT) {
       throw new Error(`creating the topic answered ${response.status}`);

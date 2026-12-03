@@ -88,6 +88,10 @@ output "topic_id" {
   value = google_pubsub_topic.payment_events.id
 }
 
+output "topic_name" {
+  value = google_pubsub_topic.payment_events.name
+}
+
 output "dead_letter_subscription" {
   value = google_pubsub_subscription.dead_letter.name
 }

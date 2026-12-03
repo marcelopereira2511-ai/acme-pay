@@ -25,6 +25,12 @@ variable "public" {
   type        = bool
 }
 
+variable "invokers" {
+  description = "IAM members allowed to call a private service (the scheduler, for the worker)."
+  type        = list(string)
+  default     = []
+}
+
 variable "service_account_email" {
   type = string
 }
@@ -151,6 +157,16 @@ resource "google_cloud_run_v2_service_iam_member" "public" {
   location = google_cloud_run_v2_service.this.location
   role     = "roles/run.invoker"
   member   = "allUsers"
+}
+
+resource "google_cloud_run_v2_service_iam_member" "invoker" {
+  # Keyed by position: the member values are only known after apply.
+  for_each = { for index, member in var.invokers : tostring(index) => member }
+
+  name     = google_cloud_run_v2_service.this.name
+  location = google_cloud_run_v2_service.this.location
+  role     = "roles/run.invoker"
+  member   = each.value
 }
 
 output "url" {

@@ -4,6 +4,7 @@ import { eraseAccountData } from "../../accounts/erase.ts";
 import { collectExport } from "../../accounts/export.ts";
 import { IdentityAdminError } from "../../auth/identity-admin.ts";
 import { assertRecentSecondFactor } from "../../auth/step-up.ts";
+import { ALERT_MESSAGES } from "../../shared/alert-messages.ts";
 import { HttpError } from "../../shared/errors.ts";
 import { parseInput } from "../../shared/validation.ts";
 import { requireIdentity, withUserContext } from "../context.ts";
@@ -72,7 +73,7 @@ export function registerDataRightsRoutes(app: FastifyInstance, deps: ApiDependen
         "Your data was removed, but your sign-in could not be deleted yet. Try again.",
       );
     }
-    request.log.info(counts, "account erased");
+    request.log.info(counts, ALERT_MESSAGES.accountErased);
     return reply.code(HTTP_NO_CONTENT).send();
   });
 }

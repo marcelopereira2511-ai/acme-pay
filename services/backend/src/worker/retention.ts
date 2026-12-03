@@ -22,10 +22,12 @@ export const RETENTION = {
   /** An unlinked terms acceptance or consent, counted from the erasure (ADR 0017). */
   unlinkedProofYears: 3,
   /**
-   * The marker of an erased account. Longer than any token the project's
-   * identity provider can issue, so the marker outlives every token it guards against.
+   * The marker of an erased account, counted from its date (the day of the
+   * erasure, truncated). Eight, so that it lasts at least seven days from the
+   * erasure itself, longer than any token the identity provider can issue
+   * (threat model F18, migration 0007).
    */
-  erasedAccountDays: 7,
+  erasedAccountDays: 8,
 } as const;
 
 /**
