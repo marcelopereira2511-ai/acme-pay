@@ -102,12 +102,27 @@ locals {
   # three database-url secrets, so each pair must hold the same value.
   jobs = {
     migrate = {
-      args = ["node", "dist/db/migrate.js"]
+      image = local.backend_image
+      args  = ["node", "dist/db/migrate.js"]
+      env   = {}
       secret_env = {
         MIGRATION_DATABASE_URL    = "database-url-migrator"
         APP_DATABASE_PASSWORD     = "database-password-app"
         WEBHOOK_DATABASE_PASSWORD = "database-password-webhook"
         SYSTEM_DATABASE_PASSWORD  = "database-password-system"
+      }
+    }
+    # Builds the warehouse's models in BigQuery from what the subscription wrote
+    # (phase 7, ADR 0023). No secret: it authenticates as its own account.
+    dbt = {
+      image      = "${local.registry}/warehouse:${var.image_tag}"
+      args       = []
+      secret_env = {}
+      env = {
+        DBT_TARGET     = "bigquery"
+        GCP_PROJECT_ID = var.project_id
+        RAW_SCHEMA     = module.bigquery.dataset_id
+        DBT_DATASET    = module.bigquery.marts_dataset_id
       }
     }
   }
@@ -191,7 +206,8 @@ resource "google_service_account" "job" {
   depends_on = [google_project_service.enabled]
 }
 
-# The only identity allowed to run the worker's tasks.
+# The scheduler's identity: the only one allowed to run the worker's tasks, and to
+# start the dbt job.
 resource "google_service_account" "scheduler" {
   account_id   = "${var.name}-scheduler"
   display_name = "Acme Pay scheduler"
@@ -240,6 +256,8 @@ module "pubsub" {
   name           = var.name
   project_number = var.project_number
   publishers     = [google_service_account.service["worker"].member]
+  # Pub/Sub writes every event straight into the raw table: no loader runs in the cloud.
+  bigquery_table = module.bigquery.raw_table
 
   depends_on = [google_project_service.enabled]
 }
@@ -289,8 +307,16 @@ resource "google_cloud_run_v2_job" "this" {
       }
 
       containers {
-        image = local.backend_image
-        args  = each.value.args
+        image = each.value.image
+        args  = length(each.value.args) > 0 ? each.value.args : null
+
+        dynamic "env" {
+          for_each = each.value.env
+          content {
+            name  = env.key
+            value = env.value
+          }
+        }
 
         dynamic "env" {
           for_each = each.value.secret_env
@@ -318,6 +344,34 @@ resource "google_cloud_run_v2_job" "this" {
   }
 
   depends_on = [google_project_service.enabled]
+}
+
+# The warehouse's models, rebuilt once a day through Cloud Run's own API.
+resource "google_cloud_scheduler_job" "dbt" {
+  name             = "${var.name}-dbt"
+  region           = var.region
+  schedule         = "30 3 * * *"
+  time_zone        = "Etc/UTC"
+  attempt_deadline = "60s"
+
+  http_target {
+    http_method = "POST"
+    uri         = "https://run.googleapis.com/v2/projects/${var.project_id}/locations/${var.region}/jobs/${google_cloud_run_v2_job.this["dbt"].name}:run"
+
+    oauth_token {
+      service_account_email = google_service_account.scheduler.email
+      scope                 = "https://www.googleapis.com/auth/cloud-platform"
+    }
+  }
+
+  depends_on = [google_project_service.enabled]
+}
+
+resource "google_cloud_run_v2_job_iam_member" "scheduler_runs_dbt" {
+  name     = google_cloud_run_v2_job.this["dbt"].name
+  location = var.region
+  role     = "roles/run.invoker"
+  member   = google_service_account.scheduler.member
 }
 
 resource "google_cloud_scheduler_job" "worker_task" {
@@ -350,8 +404,11 @@ resource "google_cloud_scheduler_job" "worker_task" {
 module "bigquery" {
   source = "./modules/bigquery"
 
-  name   = var.name
-  region = var.region
+  name           = var.name
+  region         = var.region
+  project_number = var.project_number
+  # Reads the raw events, writes the marts, runs its own queries.
+  dbt_member = google_service_account.job["dbt"].member
 
   depends_on = [google_project_service.enabled]
 }

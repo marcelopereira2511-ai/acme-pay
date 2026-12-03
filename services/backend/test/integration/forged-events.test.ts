@@ -8,6 +8,7 @@ import {
   type TestUser,
 } from "./fixtures.ts";
 import {
+  adminInMerchant,
   createPaidPayment,
   createPayment,
   inboxRecord,
@@ -120,7 +121,9 @@ describe("a forged event that says a payment was paid", () => {
 
 /** A refund row the API never finished: it has no provider id yet. */
 async function insertUnfinishedRefund(paymentId: string, amountMinor: number): Promise<string> {
-  const inserted = await env.admin.query<{ id: string }>(
+  const inserted = await adminInMerchant<{ id: string }>(
+    env,
+    merchant.id,
     `INSERT INTO refunds (merchant_id, payment_id, amount_minor, currency, idempotency_key, created_by)
      VALUES ($1, $2, $3, 'EUR', $4, $5) RETURNING id`,
     [merchant.id, paymentId, amountMinor, randomUUID(), owner.id],

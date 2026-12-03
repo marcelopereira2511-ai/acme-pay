@@ -41,12 +41,11 @@ for cloud work, so the deploy should follow soon after the code is ready.
 
 ## Next step (updated 2026-12-03; change this line when it moves)
 
-**Phase 6 is built**: 6a the cloud wiring (ADR 0022, see "Phase 6 as built"), 6b the k6 load
-tests measured on the laptop (`load-tests/README.md`). Next: phase 7 (F11 first, migration
-0008), then 8, 9, then the Playwright pass. The
-owner's decisions of 2026-12-02 above say how: one PR per block, merged once CI is green and
-the two reviews have run. Phase 5 is on `main`; what keeps it from being closed is the
-owner's.
+**Phases 6 and 7 are built.** 6a the cloud wiring (ADR 0022), 6b k6 on the laptop
+(`load-tests/README.md`), 7 the warehouse (ADR 0023, see "Phase 7 as built"), with F11 closed
+first (migration 0008). Next: phase 8 (support agent), 9 (Text2SQL), then the Playwright pass.
+The owner's decisions of 2026-12-02 above say how: one PR per block, merged once CI is green
+and the two reviews have run.
 
 Only the owner can do:
 
@@ -85,7 +84,7 @@ Only the owner can do:
 | 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                                                                                                                                 |
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
 | 6. Load tests (k6; cloud repeat inside credit window)              | **Built**: 6a cloud wiring (ADR 0022), 6b k6 on the laptop (`load-tests/README.md`); the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                          |
-| 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 7. Data (BigQuery, dbt, dashboard)                                 | **Built** (ADR 0023): outbox → Pub/Sub → BigQuery subscription (DuckDB loader locally) → dbt → report; Looker Studio is the owner's                                                                                                                                                                                                                                                                          |
 | 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
@@ -586,6 +585,40 @@ consents of an erased account stay unlinked for 3 years and are then deleted
 - **Biome runs in Docker** (it cannot run on Windows here): `sh scripts/biome-docker.sh check
   --write <files>` before pushing, `sh scripts/biome-docker.sh check .` for what CI sees. It
   formats Markdown too (tables are realigned).
+
+## Phase 7 as built: the warehouse (ADR 0023)
+
+- **F11 first (migration 0008).** The outbox triggers are `SECURITY DEFINER` (owner) and check
+  `app_current_merchant_id()`; no service role may insert into `outbox_events`. Tests that write
+  refunds or payment events through the superuser connection must use `adminInMerchant`
+  (`test/integration/flows.ts`), or the trigger refuses them. Proof:
+  `integration/outbox-forgery.test.ts`.
+- **`services/warehouse`** (Python 3.12, dbt-core 1.12.7, dbt-duckdb 1.11.1, duckdb 2.0.0):
+  `raw.py` (the raw table, same columns as a BigQuery subscription writes), `load.py` (emulator
+  → DuckDB, ack after commit), `synthetic.py` (events that follow the state machines, with their
+  own totals), `report.py` (one HTML page). `dbt/`: staging de-duplicates by the event id,
+  `fct_payments`, `fct_refunds`, `merchant_daily`; `json_text` is the one dialect macro.
+- **Tests** (`pytest`, also in CI's "Warehouse" job): the loader against a fake emulator, and the
+  whole `dbt build` on synthetic events compared with the generator's truth. Mutation: removing
+  the de-duplication fails `test_duplicate_deliveries_are_counted_once`.
+- **Run it**: `docker compose --profile warehouse run --rm warehouse` (run once before making
+  payments: a subscription sees only what is published after it exists). Verified end to end on
+  the stack: payment events written in a merchant's transaction were published by the worker,
+  pulled, and built into `fct_payments`.
+- **Cloud**: a BigQuery subscription writes the raw table (no code of ours), the `acme-pay-dbt`
+  job builds the marts nightly (03:30 UTC) as its own account, started by the scheduler through
+  Cloud Run's API. Plans with placeholders: 116 resources. Never run in BigQuery.
+- **Gotchas.** Python's tools run in Docker here (`acme-pay/warehouse-dev`: python:3.12-slim
+  plus `requirements-dev.txt`), as Windows App Control blocks the `.exe` shims. DuckDB allows
+  one database per file and process: after dbt runs in-process, open it without `read_only`. A
+  bind-mounted `out/` must not hold a file written by root in another container. On a Linux host the
+  `app` user may not be able to write the bind-mounted `out/` at all: make it writable first.
+- **Reviewed** (security + code): the security review found that a `paid` could still be
+  written to `payment_events` for an open payment and be published; the trigger now requires
+  a real change (current status, previous event, allowed step). The code review found the
+  ordering tests could not fail (the generator now delivers some events late; a mutation to
+  arrival order fails `dbt build`), a source test that would stop the nightly build on a
+  BigQuery duplicate (now a warning), and a subscription created before its grants.
 
 ## Threat model (docs/threat-model.md, 2026-11-30)
 

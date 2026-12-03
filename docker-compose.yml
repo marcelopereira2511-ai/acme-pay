@@ -230,5 +230,31 @@ services:
       retries: 10
     restart: unless-stopped
 
+  # The warehouse on the laptop (phase 7, ADR 0023), only with --profile warehouse:
+  # pulls what the worker published from the emulator into DuckDB, builds the dbt
+  # models and their tests, and writes services/warehouse/out/report.html. A Pub/Sub
+  # subscription only sees what is published after it exists: run it once before
+  # making payments, then again to bring them in.
+  warehouse:
+    image: acme-pay/warehouse:local
+    build:
+      context: services/warehouse
+    profiles: ["warehouse"]
+    command:
+      - sh
+      - -c
+      - >-
+        python -m warehouse.load --emulator pubsub:8085 --project acme-pay-local
+        --database /data/warehouse.duckdb
+        && dbt build
+        && python -m warehouse.report --database /data/warehouse.duckdb --out /app/out/report.html
+    volumes:
+      - warehouse-data:/data
+      - ./services/warehouse/out:/app/out
+    depends_on:
+      pubsub:
+        condition: service_started
+
 volumes:
+  warehouse-data:
   postgres-data:

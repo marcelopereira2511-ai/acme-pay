@@ -1,0 +1,10 @@
+version: 2
+
+models:
+  - name: stg_outbox_events
+    description: Every outbox event once, whatever Pub/Sub delivered twice.
+    columns:
+      - name: event_id
+        data_tests: [unique, not_null]
+      - name: event_seq
+        data_tests: [not_null]
