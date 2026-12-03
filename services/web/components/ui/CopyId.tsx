@@ -19,8 +19,11 @@ const RESET_MS = 1200;
 export function CopyId({ value, truncate }: Props) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const shown =
-    truncate !== undefined && value.length > truncate ? `…${value.slice(-truncate)}` : value;
+  const isTruncated = truncate !== undefined && value.length > truncate;
+  const shown = isTruncated ? `…${value.slice(-truncate)}` : value;
+  // The name begins with what is shown (WCAG 2.5.3, label in name), so someone who
+  // says what they see reaches the button; a shortened id adds the whole one.
+  const name = isTruncated ? `${shown}, copy the full id ${value}` : `${value}, copy`;
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -41,7 +44,7 @@ export function CopyId({ value, truncate }: Props) {
       className={styles.copy}
       onClick={handleCopy}
       title={`Copy ${value}`}
-      aria-label={`Copy ${value}`}
+      aria-label={name}
     >
       <span className="mono">{shown}</span>
       <span className={styles.icon}>

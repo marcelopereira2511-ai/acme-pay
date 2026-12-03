@@ -28,6 +28,8 @@
   --border-strong: var(--slate-300);
   --text: var(--slate-900);
   --text-muted: var(--slate-500);
+  /* On the sunken surface (table headers) slate-500 measures 4.34:1, under AA: darker. */
+  --text-muted-on-sunken: var(--slate-600);
   --text-faint: var(--slate-400);
   --on-accent: #ffffff;
 
@@ -109,6 +111,7 @@
     --border-strong: #2b3a52;
     --text: var(--slate-100);
     --text-muted: var(--slate-400);
+    --text-muted-on-sunken: var(--slate-400);
     --text-faint: var(--slate-500);
 
     --accent: #3b82f6;
@@ -148,6 +151,7 @@
   --border-strong: #2b3a52;
   --text: var(--slate-100);
   --text-muted: var(--slate-400);
+  --text-muted-on-sunken: var(--slate-400);
   --text-faint: var(--slate-500);
   --accent: #3b82f6;
   --accent-hover: #60a5fa;

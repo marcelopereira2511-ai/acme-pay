@@ -341,4 +341,17 @@ export const sampleEvalRuns: EvalRun[] = [
       { name: "Hallucination guard", n: 30, passed: 27 },
     ],
   },
+  {
+    id: "run-2026-11-21-sql",
+    agent: "text2sql",
+    model: "vertex-gemini-2.5-flash",
+    prompt_version: "text2sql@2026-11-20",
+    test_set_version: "text2sql-set@2026-11-18",
+    ran_at: minutesAgo(1430),
+    categories: [
+      { name: "Counting", n: 3, passed: 3 },
+      { name: "Amounts", n: 3, passed: 2 },
+      { name: "Declines what it must", n: 4, passed: 4 },
+    ],
+  },
 ];

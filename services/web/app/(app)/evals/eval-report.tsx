@@ -20,7 +20,8 @@ export function overallRate(run: EvalRun): number | null {
   return passRate(passed, n);
 }
 
-const AGENT_LABEL: Record<string, string> = {
+// Keyed by the agent type: an agent added to it without a label does not compile.
+export const AGENT_LABEL: Record<EvalRun["agent"], string> = {
   support: "Support agent",
   text2sql: "Text2SQL agent",
 };

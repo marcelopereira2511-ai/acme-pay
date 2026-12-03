@@ -21,3 +21,6 @@ __pycache__/
 *_override.tf
 *.tfvars
 !example.tfvars
+
+playwright-report/
+test-results/
