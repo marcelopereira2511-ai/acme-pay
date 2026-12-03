@@ -78,8 +78,7 @@ const workerEnvSchema = baseEnvSchema
   .superRefine((env, ctx) => {
     const usesGoogleIdentity =
       env.TASK_OIDC_AUDIENCE !== undefined || env.TASK_OIDC_EMAIL !== undefined;
-    const isOneMissing =
-      env.TASK_OIDC_AUDIENCE === undefined || env.TASK_OIDC_EMAIL === undefined;
+    const isOneMissing = env.TASK_OIDC_AUDIENCE === undefined || env.TASK_OIDC_EMAIL === undefined;
     if (usesGoogleIdentity && isOneMissing) {
       ctx.addIssue({
         code: "custom",

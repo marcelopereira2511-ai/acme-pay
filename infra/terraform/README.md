@@ -6,29 +6,29 @@ This configuration has never been applied. See [ADR 0004](../../docs/adr/0004-lo
 
 ## Modules and top-level resources
 
-| Piece                       | What it creates                                                                                                    |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `network`                   | VPC, a subnet for Cloud Run Direct VPC egress, private services access for Cloud SQL                               |
-| `cloud_sql`                 | Postgres 17 with private IP only, point-in-time recovery. No user: the migrator is created by hand (F7)            |
-| `secrets`                   | Secret Manager containers and who may read each one. Values are added by hand, so none sits in the state           |
-| `pubsub`                    | Payment events topic, dead-letter topic and subscription, dead-letter policy on every consumer                     |
-| `cloud_run`                 | One service: own service account, instance limits, VPC egress, secrets as environment, who may invoke it           |
-| `bigquery`                  | Dataset for raw payment events                                                                                     |
-| `monitoring`                | Email channel, dead-letter alert, monthly budget alert, five log-based alerts (F8)                                 |
-| `ci_identity`               | Workload identity federation: only this repository, by id, and only the `main` branch, may deploy (F2)             |
-| `google_cloud_run_v2_job`   | `acme-pay-migrate`: runs the migrations and sets the three role passwords, once per release                        |
-| `google_cloud_scheduler_job`| Four jobs that call the worker's tasks with a Google identity token the worker checks (F4)                         |
-| `terraform_data`            | A precondition: the plan fails if two services read the same database secret (F1)                                 |
+| Piece                        | What it creates                                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `network`                    | VPC, a subnet for Cloud Run Direct VPC egress, private services access for Cloud SQL                     |
+| `cloud_sql`                  | Postgres 17 with private IP only, point-in-time recovery. No user: the migrator is created by hand (F7)  |
+| `secrets`                    | Secret Manager containers and who may read each one. Values are added by hand, so none sits in the state |
+| `pubsub`                     | Payment events topic, dead-letter topic and subscription, dead-letter policy on every consumer           |
+| `cloud_run`                  | One service: own service account, instance limits, VPC egress, secrets as environment, who may invoke it |
+| `bigquery`                   | Dataset for raw payment events                                                                           |
+| `monitoring`                 | Email channel, dead-letter alert, monthly budget alert, five log-based alerts (F8)                       |
+| `ci_identity`                | Workload identity federation: only this repository, by id, and only the `main` branch, may deploy (F2)   |
+| `google_cloud_run_v2_job`    | `acme-pay-migrate`: runs the migrations and sets the three role passwords, once per release              |
+| `google_cloud_scheduler_job` | Four jobs that call the worker's tasks with a Google identity token the worker checks (F4)               |
+| `terraform_data`             | A precondition: the plan fails if two services read the same database secret (F1)                        |
 
 ## What each service reads
 
-| Service    | Secrets                                                                                    | Settings                                                                  |
-| ---------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| `api`      | `database-url-app`, `redis-url-api`, `stripe-secret-key`, `auth-admin-key` (optional)      | `AUTH_ISSUER`, `AUTH_JWKS_URL`, `PUBLIC_WEB_URL`, `RUNTIME`, `TRUST_PROXY_HOPS` |
-| `webhooks` | `database-url-webhook`, `redis-url-webhooks`, `stripe-webhook-secret`                      | `RUNTIME`, `TRUST_PROXY_HOPS`                                             |
-| `worker`   | `database-url-system`, `stripe-secret-key`                                                 | `PUBSUB_*`, `TASK_OIDC_AUDIENCE`, `TASK_OIDC_EMAIL`, `RUNTIME`             |
-| `web`      | `altcha-hmac-secret`, `redis-url-web`                                                      | `API_URL`, `NEXT_PUBLIC_SUPABASE_*`, `RUNTIME`                             |
-| `migrate`  | `database-url-migrator`, `database-password-app`, `-webhook`, `-system`                    |                                                                           |
+| Service    | Secrets                                                                               | Settings                                                                        |
+| ---------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| `api`      | `database-url-app`, `redis-url-api`, `stripe-secret-key`, `auth-admin-key` (optional) | `AUTH_ISSUER`, `AUTH_JWKS_URL`, `PUBLIC_WEB_URL`, `RUNTIME`, `TRUST_PROXY_HOPS` |
+| `webhooks` | `database-url-webhook`, `redis-url-webhooks`, `stripe-webhook-secret`                 | `RUNTIME`, `TRUST_PROXY_HOPS`                                                   |
+| `worker`   | `database-url-system`, `stripe-secret-key`                                            | `PUBSUB_*`, `TASK_OIDC_AUDIENCE`, `TASK_OIDC_EMAIL`, `RUNTIME`                  |
+| `web`      | `altcha-hmac-secret`, `redis-url-web`                                                 | `API_URL`, `NEXT_PUBLIC_SUPABASE_*`, `RUNTIME`                                  |
+| `migrate`  | `database-url-migrator`, `database-password-app`, `-webhook`, `-system`               |                                                                                 |
 
 With `RUNTIME=cloud` the services refuse what is only acceptable on a laptop: plain `redis://`, a keys address over http, a shared task token, the Pub/Sub emulator, and the public local proof-of-work secret.
 

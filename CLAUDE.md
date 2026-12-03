@@ -83,7 +83,7 @@ Only the owner can do:
 | 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                                                                                                                                    |
 | 4. Dashboards (three max-polish screens + login)                   | **Done** except a Playwright a11y/visual pass; checked by hand against the live API (see "Phase 4 as built")                                                                                                                                                                                                                                                                                                 |
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
-| 6. Load tests (k6; cloud repeat inside credit window)              | **6a built** (cloud wiring, ADR 0022); 6b k6 on the laptop next; the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 6. Load tests (k6; cloud repeat inside credit window)              | **6a built** (cloud wiring, ADR 0022); 6b k6 on the laptop next; the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                                              |
 | 7. Data (BigQuery, dbt, dashboard)                                 | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 8. Support agent · 9. Text2SQL · 10. Publication                   | Not started                                                                                                                                                                                                                                                                                                                                                                                                  |
 
@@ -575,8 +575,11 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   by the services map, which names the scheduler and the topic, they make a cycle. A
   `for_each` over values known only after apply fails the plan; key by a fixed string. Cloud
   Run's address is deterministic (`https://<service>-<project number>.<region>.run.app`),
-  which is how services name each other in one apply. Prettier/Biome leave a long test name
-  on one line, but break anything else over 100 columns: check by hand before pushing.
+  which is how services name each other in one apply.
+- **Biome runs in Docker** (it cannot run on Windows here). Before pushing:
+  `MSYS_NO_PATHCONV=1 docker run --rm -v "$(pwd -W):/repo" -w /repo node:24-alpine sh -c
+  "cd /tmp && npm i --silent @biomejs/biome@2.6.8 && cd /repo && /tmp/node_modules/.bin/biome
+  check --write <files>"`. It formats Markdown too (tables are realigned).
 
 ## Threat model (docs/threat-model.md, 2026-11-30)
 

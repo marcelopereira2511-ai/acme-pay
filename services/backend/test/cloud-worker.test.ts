@@ -237,9 +237,9 @@ describe("worker configuration in the cloud", () => {
     expect(() => loadWorkerConfig({ ...common, PUBSUB_EMULATOR_HOST: "pubsub:8085" })).toThrow(
       "WORKER_TASK_TOKEN",
     );
-    expect(
-      loadWorkerConfig({ ...local, PUBSUB_EMULATOR_HOST: "pubsub:8085" }).RUNTIME,
-    ).toBe("local");
+    expect(loadWorkerConfig({ ...local, PUBSUB_EMULATOR_HOST: "pubsub:8085" }).RUNTIME).toBe(
+      "local",
+    );
   });
 });
 
