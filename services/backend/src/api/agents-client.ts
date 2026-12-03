@@ -9,6 +9,11 @@ import { z } from "zod";
  */
 export interface SupportAgent {
   ask(input: SupportQuestion): Promise<SupportReply>;
+  /**
+   * Text2SQL (ADR 0025): a query the model proposes, or none and why. Nothing of the
+   * asker's travels: the agent has no data, and the API checks and runs the query.
+   */
+  proposeSql(question: string): Promise<SqlProposal>;
 }
 
 export interface SupportQuestion {
@@ -26,6 +31,15 @@ const replySchema = z.object({
 });
 
 export type SupportReply = z.infer<typeof replySchema>;
+
+const proposalSchema = z.object({
+  sql: z.string().min(1).max(4000).nullable(),
+  reason: z.string().max(200).nullable(),
+  model: z.string().min(1).max(100),
+  prompt_version: z.string().min(1).max(100),
+});
+
+export type SqlProposal = z.infer<typeof proposalSchema>;
 
 /** The service cannot answer now: none is configured, no model is, or it is down. */
 export class AgentsUnavailableError extends Error {
@@ -81,27 +95,42 @@ export function createAgentsClient(options: AgentsClientOptions): SupportAgent {
     return cached.token;
   }
 
+  async function post(path: string, headers: Record<string, string>, body: unknown) {
+    const response = await send(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${await serviceToken()}`,
+        "content-type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(options.timeoutMs),
+    }).catch(() => undefined);
+    if (response === undefined || response.status === HTTP_SERVICE_UNAVAILABLE) {
+      throw new AgentsUnavailableError("the agents service is not answering");
+    }
+    if (!response.ok) {
+      // The body is the agents service's, not ours to pass on.
+      throw new AgentsFailedError(`the agents service answered ${response.status}`);
+    }
+    return response.json().catch(() => undefined);
+  }
+
   return {
+    async proposeSql(question) {
+      const parsed = proposalSchema.safeParse(await post("/text2sql/propose", {}, { question }));
+      if (!parsed.success) {
+        throw new AgentsFailedError("the agents service sent a proposal of the wrong shape");
+      }
+      return parsed.data;
+    },
     async ask(input) {
-      const response = await send(`${base}/support/answer`, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${await serviceToken()}`,
-          "content-type": "application/json",
-          "x-user-token": input.userToken,
-          "x-merchant-id": input.merchantId,
-        },
-        body: JSON.stringify({ question: input.question }),
-        signal: AbortSignal.timeout(options.timeoutMs),
-      }).catch(() => undefined);
-      if (response === undefined || response.status === HTTP_SERVICE_UNAVAILABLE) {
-        throw new AgentsUnavailableError("the agents service is not answering");
-      }
-      if (!response.ok) {
-        // The body is the agents service's, not ours to pass on.
-        throw new AgentsFailedError(`the agents service answered ${response.status}`);
-      }
-      const parsed = replySchema.safeParse(await response.json().catch(() => undefined));
+      const reply = await post(
+        "/support/answer",
+        { "x-user-token": input.userToken, "x-merchant-id": input.merchantId },
+        { question: input.question },
+      );
+      const parsed = replySchema.safeParse(reply);
       if (!parsed.success) {
         throw new AgentsFailedError("the agents service sent an answer of the wrong shape");
       }

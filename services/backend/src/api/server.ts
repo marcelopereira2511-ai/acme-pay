@@ -10,6 +10,7 @@ import { registerDataRightsRoutes } from "./routes/data-rights.ts";
 import { registerMerchantRoutes } from "./routes/merchant.ts";
 import { registerPaymentRoutes } from "./routes/payments.ts";
 import { registerRefundRoutes } from "./routes/refunds.ts";
+import { registerReportRoutes } from "./routes/reports.ts";
 import { registerSupportRoutes } from "./routes/support.ts";
 import { registerTeamRoutes } from "./routes/team.ts";
 import { registerWebhookRoutes } from "./routes/webhooks.ts";
@@ -69,6 +70,7 @@ export function buildApiServer(config: Config, deps: ApiDependencies): FastifyIn
       registerRefundRoutes(v1, deps);
       registerWebhookRoutes(v1, deps);
       registerSupportRoutes(v1, deps);
+      registerReportRoutes(v1, deps);
     },
     { prefix: "/v1" },
   );

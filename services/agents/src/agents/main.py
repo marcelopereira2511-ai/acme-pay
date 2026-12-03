@@ -20,6 +20,8 @@ from pydantic import BaseModel, Field
 from agents.model import Model, ModelError
 from agents.payments_data import UUID, ApiPayments, DataError, NotAllowedError
 from agents.support import MAX_QUESTION_CHARS, QuestionError, answer
+from agents.text2sql import QuestionError as SqlQuestionError
+from agents.text2sql import propose
 from agents.vertex import VertexGemini, metadata_token
 
 SERVICE_NAME = "agents"
@@ -73,6 +75,13 @@ class Settings:
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=MAX_QUESTION_CHARS)
+
+
+class SqlProposal(BaseModel):
+    sql: str | None
+    reason: str | None
+    model: str
+    prompt_version: str
 
 
 class SupportAnswer(BaseModel):
@@ -153,6 +162,31 @@ def create_app(
             handoff_reason=result.handoff_reason,
             model=result.model,
             prompt_version=result.prompt_version,
+        )
+
+    @app.post("/text2sql/propose")
+    def text2sql_propose(
+        body: Question, authorization: str | None = Header(default=None)
+    ) -> SqlProposal:
+        # No data and no token of the asker: the agent only writes a query, which the
+        # API checks and runs itself (ADR 0025).
+        if settings.agents_token is not None and not hmac.compare_digest(
+            (authorization or "").encode(), f"Bearer {settings.agents_token}".encode()
+        ):
+            raise HTTPException(status_code=401, detail="unauthenticated")
+        if model is None:
+            raise HTTPException(status_code=503, detail="no model is configured")
+        try:
+            proposal = propose(body.question, model=model)
+        except SqlQuestionError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from error
+        except ModelError as error:
+            raise HTTPException(status_code=502, detail="the model did not answer") from error
+        return SqlProposal(
+            sql=proposal.sql,
+            reason=proposal.reason,
+            model=proposal.model,
+            prompt_version=proposal.prompt_version,
         )
 
     return app

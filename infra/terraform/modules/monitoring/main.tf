@@ -48,6 +48,11 @@ locals {
       threshold = 0
       about     = "Money arrived for a payment recorded as failed (H8). Look at it by hand: the database will not reopen it."
     }
+    query_refused = {
+      message   = "generated query refused"
+      threshold = 0
+      about     = "A query a model wrote was refused by the allow-list: a model mistake, or someone probing it."
+    }
     unhandled_error = {
       message   = "unhandled error"
       threshold = 0

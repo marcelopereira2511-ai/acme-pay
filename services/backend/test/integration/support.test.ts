@@ -29,6 +29,9 @@ const agent: SupportAgent = {
     asked.push(question);
     return next();
   },
+  proposeSql: async () => {
+    throw new Error("not used here");
+  },
 };
 
 let env: TestEnvironment;

@@ -12,6 +12,8 @@ export const ALERT_MESSAGES = {
   roleChanged: "member role changed",
   /** Money the provider received for a payment that failed here (H8). */
   failedButPaid: "payment failed here but the provider says it was paid",
+  /** A query a model wrote was refused by the allow-list (ADR 0025). */
+  queryRefused: "generated query refused",
   /** A request failed for a reason nobody planned for. */
   unhandledError: "unhandled error",
 } as const;

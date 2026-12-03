@@ -41,11 +41,10 @@ for cloud work, so the deploy should follow soon after the code is ready.
 
 ## Next step (updated 2026-12-03; change this line when it moves)
 
-**Phases 6, 7 and 8 are built.** 6a the cloud wiring (ADR 0022), 6b k6 on the laptop
-(`load-tests/README.md`), 7 the warehouse (ADR 0023), 8 the support agent (ADR 0024, see
-"Phase 8 as built"). Next: phase 9 (Text2SQL), then the Playwright pass. The owner's
-decisions of 2026-12-02 above say how: one PR per block, merged once CI is green and the two
-reviews have run.
+**Phases 6 to 9 are built.** 6a the cloud wiring (ADR 0022), 6b k6 on the laptop
+(`load-tests/README.md`), 7 the warehouse (ADR 0023), 8 the support agent (ADR 0024), 9
+Text2SQL (ADR 0025, see "Phase 9 as built"). Next: the Playwright accessibility pass, then
+publication (the owner's). The owner's decisions of 2026-12-02 above say how.
 
 Only the owner can do:
 
@@ -87,7 +86,7 @@ Only the owner can do:
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
 | 6. Load tests (k6; cloud repeat inside credit window)              | **Built**: 6a cloud wiring (ADR 0022), 6b k6 on the laptop (`load-tests/README.md`); the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                          |
 | 7. Data (BigQuery, dbt, dashboard)                                 | **Built** (ADR 0023): outbox → Pub/Sub → BigQuery subscription (DuckDB loader locally) → dbt → report; Looker Studio is the owner's                                                                                                                                                                                                                                                                          |
-| 8. Support agent · 9. Text2SQL · 10. Publication                   | 8 **built** (ADR 0024; evals not measured until the owner runs them); 9 next; 10 the owner's                                                                                                                                                                                                                                                                                                                 |
+| 8. Support agent · 9. Text2SQL · 10. Publication                   | 8 and 9 **built** (ADR 0024, 0025; evals not measured until the owner runs them); 10 the owner's                                                                                                                                                                                                                                                                                                             |
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
@@ -651,6 +650,33 @@ consents of an erased account stay unlinked for 3 years and are then deleted
 - **Gotchas.** The Python tools run in `acme-pay/agents-dev` (Docker). Never write regexes into
   a Python file through a bash heredoc: `` came out as a backspace; use a script file. A JWT minted twice in a
   test differs (its `iat`): compare a forwarded token by its `sub`.
+
+## Phase 9 as built: Text2SQL (ADR 0025)
+
+- **Agents**: `agents/text2sql.py` (`propose`: `run_query` or `cannot_answer`, once; no data,
+  no token of the asker), `POST /text2sql/propose`. Evals: `evals/text2sql_cases.py` (17
+  cases, fixed rows, reference queries run on DuckDB; `duckdb` is an agents dependency for
+  that), `run.py` runs both agents and stores both runs (`agent = 'text2sql'`).
+- **API**: `src/reports/sql-guard.ts` (libpg-query 18.2.4, the Postgres parser in WASM, no
+  install script; allow-lists of node types, views or CTEs, functions, types, operators),
+  `src/reports/run-query.ts` (read-only, 2 s, `SET LOCAL ROLE acme_reports`, `search_path
+  reports`, 200 rows plus a flag), `routes/reports.ts` (`POST /v1/reports/questions`, 10 a
+  minute; a refused query is 422 and the `generated query refused` alert).
+- **Migration 0010**: schema `reports`, three `security_barrier` views filtered by
+  `app_current_merchant_id()`, role `acme_reports` (granted to `acme_app`), an owner policy
+  to read refunds.
+- **The one honest gap**: a query that called `set_config` could change the merchant the
+  views filter by; only the function allow-list stops it (mutation: five guard tests fail).
+- **Reviewed.** Security (no critical/high; ~45 hostile queries tried): recursion refused (a
+  doubling CTE overran the timeout to 3.7 s), operators checked in `ANY (subquery)` and
+  `ORDER BY USING` too, only time keywords of `SQLValueFunction`, at most four tables. Code:
+  `BETWEEN` allowed, the decline reason returned, UTC days, a 42501/42P01/42883 after the guard
+  logged as `generated query refused`, both eval runs stored in one transaction, and the evals'
+  DuckDB score stated as "before the guard".
+- **Gotchas.** In libpg-query's tree some nodes are plain fields, not wrapped: a cast's type is
+  in `typeName`, a WITH is in `withClause`. Check the field names too. A cast's type sits in a `typeName` field, not a wrapped
+  `TypeName` node: check both. After `RESET ROLE` inside the reports transaction the
+  `search_path` is still `reports`, so a bare table name means the view.
 
 ## Threat model (docs/threat-model.md, 2026-11-30)
 
