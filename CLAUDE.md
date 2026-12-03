@@ -118,7 +118,7 @@ npm run test:integration -w @acme-pay/backend   # needs Docker running
 
 Machine facts (Windows 11): Docker Desktop needs WSL2 and may need to be
 started (`C:\Program Files\Docker\Docker\Docker Desktop.exe`); terraform is at
-`C:\Users\Marcelo\AppData\Local\Microsoft\WinGet\Packages\Hashicorp.Terraform_*\`
+`%LOCALAPPDATA%\Microsoft\WinGet\Packages\Hashicorp.Terraform_*\`
 (not on PATH); git bash is the shell. GitHub: private repo
 `marcelopereira2511-ai/acme-pay`, CI on every push (5 jobs). Terraform is
 validated and planned with placeholder values only — never applied (ADR 0004).
