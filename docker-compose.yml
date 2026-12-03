@@ -120,6 +120,8 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_local}
       STRIPE_API_BASE_URL: ${STRIPE_API_BASE_URL:-http://provider-simulator:8080}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3000}
+      AGENTS_URL: http://agents:8090
+      AGENTS_TOKEN: ${AGENTS_TOKEN:-agents_token_local_only_0123456789}
     ports:
       - "127.0.0.1:8080:8080"
 
@@ -185,10 +187,18 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # The support agent (ADR 0024). It reads payments through the API as the person
+  # asking. With no Vertex AI project set it has no model, and the API's support
+  # route answers that the assistant is unavailable.
   agents:
     image: acme-pay/agents:local
     build:
       context: services/agents
+    environment:
+      API_URL: http://api:8080
+      AGENTS_TOKEN: ${AGENTS_TOKEN:-agents_token_local_only_0123456789}
+      VERTEX_PROJECT: ${VERTEX_PROJECT:-}
+      VERTEX_MODEL: ${VERTEX_MODEL:-}
     ports:
       - "127.0.0.1:8090:8090"
     healthcheck:

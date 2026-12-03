@@ -37,6 +37,8 @@ locals {
         AUTH_ISSUER    = var.auth_issuer
         AUTH_JWKS_URL  = "${var.auth_issuer}/.well-known/jwks.json"
         PUBLIC_WEB_URL = local.run_url.web
+        # The support assistant, reached with the API's own identity (ADR 0024).
+        AGENTS_URL = local.run_url.agents
       })
     }
     webhooks = {
@@ -87,13 +89,15 @@ locals {
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = var.supabase_publishable_key
       }
     }
+    # Reads payments through the API with the asker's own token: no secret and no
+    # database access of its own. Only the API may invoke it.
     agents = {
       image      = "${local.registry}/agents:${var.image_tag}"
       args       = []
       port       = 8090
       public     = false
       secret_env = {}
-      env        = {}
+      env        = local.agent_env
     }
   }
 
@@ -110,7 +114,16 @@ locals {
         APP_DATABASE_PASSWORD     = "database-password-app"
         WEBHOOK_DATABASE_PASSWORD = "database-password-webhook"
         SYSTEM_DATABASE_PASSWORD  = "database-password-system"
+        EVALS_DATABASE_PASSWORD   = "database-password-evals"
       }
+    }
+    # Runs the agents' test sets against the real model and stores the scores the
+    # evals screen shows (ADR 0024). Started by hand after a deploy.
+    evals = {
+      image      = "${local.registry}/agents:${var.image_tag}"
+      args       = ["python", "-m", "agents.evals.run"]
+      secret_env = { EVALS_DATABASE_URL = "database-url-evals" }
+      env        = local.agent_env
     }
     # Builds the warehouse's models in BigQuery from what the subscription wrote
     # (phase 7, ADR 0023). No secret: it authenticates as its own account.
@@ -143,6 +156,21 @@ locals {
     { for name, account in google_service_account.job : "job-${name}" => account.member },
   )
 
+  # What an agent needs to reach the API and its model.
+  agent_env = {
+    RUNTIME        = "cloud"
+    API_URL        = local.run_url.api
+    VERTEX_PROJECT = var.project_id
+    VERTEX_REGION  = var.region
+    VERTEX_MODEL   = var.vertex_model
+  }
+
+  # Who may invoke each private service.
+  invokers = {
+    worker = [google_service_account.scheduler.member]
+    agents = [google_service_account.service["api"].member]
+  }
+
   # The worker's routes and how often the scheduler calls each.
   worker_tasks = {
     inbox     = "* * * * *"
@@ -162,6 +190,7 @@ resource "google_project_service" "enabled" {
     "compute.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
+    "aiplatform.googleapis.com",
     "logging.googleapis.com",
     "monitoring.googleapis.com",
     "pubsub.googleapis.com",
@@ -213,6 +242,20 @@ resource "google_service_account" "scheduler" {
   display_name = "Acme Pay scheduler"
 
   depends_on = [google_project_service.enabled]
+}
+
+# Only the two that talk to the model may call Vertex AI. The predefined role is broader
+# than generateContent (it can manage Vertex resources); a custom role with only
+# aiplatform.endpoints.predict would be narrower and is not built.
+resource "google_project_iam_member" "vertex_user" {
+  for_each = {
+    agents = google_service_account.service["agents"].member
+    evals  = google_service_account.job["evals"].member
+  }
+
+  project = var.project_id
+  role    = "roles/aiplatform.user"
+  member  = each.value
 }
 
 module "network" {
@@ -272,7 +315,7 @@ module "service" {
   args                  = each.value.args
   port                  = each.value.port
   public                = each.value.public
-  invokers              = each.key == "worker" ? [google_service_account.scheduler.member] : []
+  invokers              = lookup(local.invokers, each.key, [])
   service_account_email = google_service_account.service[each.key].email
   network_id            = module.network.network_id
   subnetwork_id         = module.network.subnetwork_id

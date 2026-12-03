@@ -6,10 +6,13 @@ import { createPool } from "../db/pool.ts";
 import type { PaymentProvider } from "../payments/provider.ts";
 import { createStripeProvider } from "../payments/stripe.ts";
 import { createRateLimitRedis } from "../shared/rate-limit.ts";
+import { createAgentsClient, type SupportAgent } from "./agents-client.ts";
 import type { ApiConfig } from "./config.ts";
 import type { ApiRateLimits } from "./rate-limits.ts";
 
 const IDENTITY_ADMIN_TIMEOUT_MS = 10_000;
+// A model can take a while; the dashboard waits no longer than this.
+const AGENTS_TIMEOUT_MS = 30_000;
 
 /** Everything the API talks to. Tests pass their own; production builds it from config. */
 export interface ApiDependencies {
@@ -29,6 +32,22 @@ export interface ApiDependencies {
   readonly rateLimitRedis?: Redis;
   /** Unset: the defaults. Tests pass small budgets. */
   readonly rateLimits?: ApiRateLimits;
+  /** The support assistant. Unset when no agents service is configured. */
+  readonly supportAgent?: SupportAgent;
+}
+
+function supportAgentFor(config: ApiConfig): SupportAgent | undefined {
+  if (config.AGENTS_URL === undefined) {
+    return undefined;
+  }
+  return createAgentsClient({
+    url: config.AGENTS_URL,
+    credentials:
+      config.AGENTS_TOKEN === undefined
+        ? { kind: "google" }
+        : { kind: "token", token: config.AGENTS_TOKEN },
+    timeoutMs: AGENTS_TIMEOUT_MS,
+  });
 }
 
 export function createApiDependencies(
@@ -36,6 +55,7 @@ export function createApiDependencies(
   onDatabaseIdleError: (error: Error) => void,
   onRateLimitStoreError: (error: Error) => void,
 ): ApiDependencies {
+  const supportAgent = supportAgentFor(config);
   return {
     rateLimitRedis: createRateLimitRedis(config.REDIS_URL, onRateLimitStoreError),
     pool: createPool({
@@ -67,5 +87,6 @@ export function createApiDependencies(
           }),
         }),
     publicWebUrl: config.PUBLIC_WEB_URL.replace(/\/+$/, ""),
+    ...(supportAgent === undefined ? {} : { supportAgent }),
   };
 }
