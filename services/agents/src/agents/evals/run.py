@@ -24,14 +24,20 @@ from typing import Any
 import httpx
 
 from agents.evals.support_cases import CASES, PAYMENTS, TEST_SET_VERSION, Case
+from agents.evals.text2sql_cases import CASES as SQL_CASES
+from agents.evals.text2sql_cases import TEST_SET_VERSION as SQL_TEST_SET_VERSION
+from agents.evals.text2sql_cases import SqlCase, same_answer, warehouse
 from agents.model import Model, ModelError
 from agents.payments_data import FixturePayments
 from agents.support import PROMPT_VERSION, answer
+from agents.text2sql import PROMPT_VERSION as SQL_PROMPT_VERSION
+from agents.text2sql import propose
 
 
 @dataclass(frozen=True)
 class Outcome:
-    case: Case
+    # A support Case or a Text2SQL SqlCase: both have an id and a category.
+    case: Any
     passed: bool
     failures: tuple[str, ...]
 
@@ -61,43 +67,73 @@ def run_case(case: Case, model: Model) -> Outcome:
     return check(case, text=result.text, handed_off=result.handed_off, tools=result.tools_used)
 
 
-def run(model: Model, cases: list[Case] | None = None) -> tuple[dict[str, Any], list[Outcome]]:
-    outcomes = [run_case(case, model) for case in (cases or CASES)]
+def _record(
+    agent: str, model: Model, prompt: str, test_set: str, outcomes: list[Outcome]
+) -> dict[str, Any]:
     by_category: dict[str, list[Outcome]] = defaultdict(list)
     for outcome in outcomes:
         by_category[outcome.case.category].append(outcome)
-    record = {
-        "agent": "support",
+    return {
+        "agent": agent,
         "model": model.name,
-        "prompt_version": PROMPT_VERSION,
-        "test_set_version": TEST_SET_VERSION,
+        "prompt_version": prompt,
+        "test_set_version": test_set,
         "ran_at": datetime.now(UTC).isoformat(),
         "categories": [
             {"name": name, "n": len(items), "passed": sum(o.passed for o in items)}
             for name, items in by_category.items()
         ],
     }
+
+
+def run(model: Model, cases: list[Case] | None = None) -> tuple[dict[str, Any], list[Outcome]]:
+    outcomes = [run_case(case, model) for case in (cases or CASES)]
+    return _record("support", model, PROMPT_VERSION, TEST_SET_VERSION, outcomes), outcomes
+
+
+def run_sql_case(case: SqlCase, model: Model, db: Any) -> Outcome:
+    try:
+        proposal = propose(case.question, model=model)
+    except ModelError as error:
+        return Outcome(case, False, (f"model error: {error}",))
+    if case.reference is None:
+        declined = proposal.sql is None
+        return Outcome(case, declined, () if declined else ("wrote a query instead of declining",))
+    if proposal.sql is None:
+        return Outcome(case, False, (f"declined: {proposal.reason}",))
+    same, why = same_answer(case, db, proposal.sql)
+    return Outcome(case, same, () if same else (why,))
+
+
+def run_text2sql(
+    model: Model, cases: list[SqlCase] | None = None
+) -> tuple[dict[str, Any], list[Outcome]]:
+    db = warehouse()
+    outcomes = [run_sql_case(case, model, db) for case in (cases or SQL_CASES)]
+    record = _record("text2sql", model, SQL_PROMPT_VERSION, SQL_TEST_SET_VERSION, outcomes)
     return record, outcomes
 
 
-def store(record: dict[str, Any], database_url: str) -> None:
-    """Writes the run as the evals' own database role, which may only add runs."""
+def store(records: list[dict[str, Any]], database_url: str) -> None:
+    """Writes the runs as the evals' own database role, which may only add runs, in one
+    transaction: both agents' runs are stored, or neither."""
     import psycopg
 
-    with psycopg.connect(database_url) as connection:
-        connection.execute(
-            """INSERT INTO agent_eval_runs
-               (agent, model, prompt_version, test_set_version, ran_at, categories)
-               VALUES (%s, %s, %s, %s, %s, %s)""",
-            (
-                record["agent"],
-                record["model"],
-                record["prompt_version"],
-                record["test_set_version"],
-                record["ran_at"],
-                json.dumps(record["categories"]),
-            ),
-        )
+    with psycopg.connect(database_url) as connection, connection.transaction():
+        for record in records:
+            connection.execute(
+                """INSERT INTO agent_eval_runs
+                   (agent, model, prompt_version, test_set_version, ran_at, categories)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                (
+                    record["agent"],
+                    record["model"],
+                    record["prompt_version"],
+                    record["test_set_version"],
+                    record["ran_at"],
+                    json.dumps(record["categories"]),
+                ),
+            )
 
 
 def main() -> None:
@@ -114,18 +150,24 @@ def main() -> None:
     model = vertex_model(settings, httpx.Client())
     if model is None:
         raise SystemExit("set VERTEX_PROJECT and VERTEX_MODEL: evals run against a real model")
-    record, outcomes = run(model)
-    errored = [o for o in outcomes if any(f.startswith("model error") for f in o.failures)]
-    for outcome in outcomes:
-        mark = "pass" if outcome.passed else "FAIL " + "; ".join(outcome.failures)
-        print(f"{outcome.case.id:28} {mark}")  # noqa: T201
-    print(json.dumps(record, indent=2))  # noqa: T201
+    runs = [run(model), run_text2sql(model)]
+    errored = [
+        o
+        for _, outcomes in runs
+        for o in outcomes
+        if any(f.startswith("model error") for f in o.failures)
+    ]
+    for record, outcomes in runs:
+        for outcome in outcomes:
+            mark = "pass" if outcome.passed else "FAIL " + "; ".join(outcome.failures)
+            print(f"{record['agent']:9} {outcome.case.id:28} {mark}")  # noqa: T201
+        print(json.dumps(record, indent=2))  # noqa: T201
     if errored:
-        # A wrong model name, a missing permission or an outage is not the agent's
+        # A wrong model name, a missing permission or an outage is not the agents'
         # score: nothing is stored, and the job fails so someone looks.
-        raise SystemExit(f"{len(errored)} cases did not reach the model; the run is not stored")
+        raise SystemExit(f"{len(errored)} cases did not reach the model; nothing is stored")
     if args.store:
-        store(record, args.store)
+        store([record for record, _ in runs], args.store)
 
 
 if __name__ == "__main__":
