@@ -73,7 +73,17 @@ Only the owner can do:
    `sh scripts/biome-docker.sh check .` runs it in a container.
 6. **The cloud apply** (ADR 0022): the ten steps in `infra/terraform/README.md`, including
    branch protection and a required reviewer on the `production` environment before the
-   first deploy, and measuring `TRUST_PROXY_HOPS`.
+   first deploy, and measuring `TRUST_PROXY_HOPS`. **Neither can be set while the repository
+   is private on the Free plan** (checked 2026-12-03: the API answers "Upgrade to GitHub Pro
+   or make this repository public"; no `production` environment exists yet). So they come
+   right after the repository is made public (the publication, the owner's decision, after a
+   secret scan of the whole history), and before the first deploy. The rule for `main`:
+   pull requests only, with these seven checks required: Accessibility (Playwright and axe),
+   Lint and tests (Python), Lint, types, tests, build (TypeScript), Local stack smoke test
+   and image scan, Secret scan, Terraform format, validate, plan, Warehouse (dbt on DuckDB,
+   Python). Do not require an approving review: the owner is the only account and cannot
+   approve their own pull request. The `production` environment gets the owner as required
+   reviewer.
 7. **The agents' first real run**: set `vertex_model` to a Gemini model Vertex AI offers,
    then run the `acme-pay-evals` job after a deploy; its scores appear on the evals screen.
 
