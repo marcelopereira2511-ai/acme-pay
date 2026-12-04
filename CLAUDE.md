@@ -104,10 +104,14 @@ Only the owner can do:
    private IP only, the `migrator` user made by hand), the four images pushed as `latest`, five
    Cloud Run services, three jobs, scheduler, monitoring, CI identity. `acme-pay-migrate` ran
    once and succeeded. `vertex_model` is `gemini-3.8-flash` in `prod.tfvars` (not yet run).
-   **Left of the cloud apply:** the GitHub repository variables (step 9) and the first `deploy`
-   run; `TRUST_PROXY_HOPS` (step 10); the real Stripe webhook endpoint and its secret; F12 (is
-   `migrator` free of `BYPASSRLS`? the database is private, so check it from a Cloud Run job);
-   the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
+   **Done after the apply (2026-12-04):** the repository variables are set and the `deploy`
+   workflow ran once, approved by the owner (all steps green; the five services answer: api 401,
+   web 200, worker and agents 403, receiver 400 on a bad signature). F12 checked through the
+   migrate job: `migrator` is not a superuser and has no `BYPASSRLS` (it is in `cloudsqlsuperuser`,
+   which can create roles and owns the tables; 16 of 17 tables with RLS have it forced); the five
+   `acme_*` roles have neither. `TRUST_PROXY_HOPS` is 1 and was measured (README step 10).
+   **Left of the cloud apply:** the real Stripe webhook endpoint and its secret (the stored one is
+   a placeholder); the first run of the evals job; the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
    account's currency (EUR here, `budget_currency`) and the project number; Upstash's page shows
    the password as `********`, and copying that stores a wrong password (the receiver then
    answers 503 `rate_limiter_unavailable`; test a URL with `AUTH` before storing it); Cloud Run
