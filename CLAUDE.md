@@ -63,9 +63,10 @@ Only the owner can do:
    no factor can be taken over by enrolling, which the dashboard's gate prevents, ADR 0019).
    A real sign-in worked on the same day and the account, payments, webhooks and team
    screens opened without visible errors; the DevTools checks (console, cookie flags, proof-of-work time)
-   were not reported. Left: decide whether sign-up stays on
-   (it is on, and the limit of 30 sign-ins per 5 minutes is per address, so the dashboard's
-   one address holds it for everyone: measure it in the load tests).
+   were not reported. **Sign-up was turned off on 2026-12-04** (Authentication, Sign In / Providers;
+   saved and checked after a reload); people now exist only if the owner invites them in the
+   Supabase panel and adds a `memberships` row. Left: the limit of 30 sign-ins per 5 minutes is
+   per address, so the dashboard's one address holds it for everyone: measure it in the load tests.
 2. **The first real deletion: done 2026-12-04.** With `AUTH_ADMIN_KEY` set in `.env`, a
    throwaway admin was erased through `/account` (the first try answered 403 `step_up_required`
    and went to the code screen, as designed; the second, within five minutes, ended on
