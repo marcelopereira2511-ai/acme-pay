@@ -34,7 +34,7 @@ Phase 9 of 11. A Text2SQL assistant answers a merchant's questions with rows, it
 | Text2SQL: a model proposes one SELECT, the API checks it with Postgres's parser and runs it read-only over three views, 17-case evals by execution (ADR 0025) |                                                 |
 | A support agent that reads as the person asking, hands actions to a person, and a 20-case test set scored by category (ADR 0024)                              |                                                 |
 | A warehouse fed by the outbox through Pub/Sub, dbt models tested against synthetic truth, a one-page report (ADR 0023)                                        |                                                 |
-| Docker Compose stack, CI, Terraform planned but never applied                                                                                                 |                                                 |
+| Docker Compose stack, CI, Terraform applied once (2026-12-04)                                                                                                 |                                                 |
 
 ### What the tests prove
 
@@ -168,7 +168,7 @@ The gap listed here until phase 2 (a payment left `created` while the provider h
 
 The provider was Mollie until phase 2 was finished and was then replaced by Stripe, because Mollie issues no test key without business details. [ADR 0009](docs/adr/0009-stripe-instead-of-mollie.md) records what the change cost.
 
-Measured on one laptop (2026-12-03, one instance of each service, k6 on the same machine; method, every run and how to repeat it in [load-tests/README.md](load-tests/README.md)): reads served 400 requests a second with a p95 of 78 ms and none failed, and one API instance saturates at about 470 to 500 requests a second, limited by its one Node process; payment creation held 100 a second (p95 26 ms) and the webhook receiver 300 a second (p95 4 ms), neither pushed to its limit. Nothing has been measured in the cloud. The support agent's evaluations are not measured yet: they need a model, and run in the cloud.
+Measured on one laptop (2026-12-03, one instance of each service, k6 on the same machine; method, every run and how to repeat it in [load-tests/README.md](load-tests/README.md)): reads served 400 requests a second with a p95 of 78 ms and none failed, and one API instance saturates at about 470 to 500 requests a second, limited by its one Node process; payment creation held 100 a second (p95 26 ms) and the webhook receiver 300 a second (p95 4 ms), neither pushed to its limit. The load tests have not been repeated in the cloud. The agents' evaluations ran once on 2026-12-04 in the cloud, against Gemini 3.5 Flash on Vertex AI in `europe-west3`, at temperature 0, and were stored: the support agent passed 19 of 20 cases (all but one of the two that check that text inside the data is not obeyed) and Text2SQL 15 of 17 (one date-format difference that looks like the check's, and one request for another merchant's data that it answered with a query instead of declining; the views and the guard still return only the asker's rows). One run, one model: it says nothing about other models or other days.
 
 ## Run it
 
