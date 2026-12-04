@@ -39,11 +39,20 @@ for cloud work, so the deploy should follow soon after the code is ready.
   the real evals are the owner's to run after the deploy, and until then the README says
   "not measured yet".
 
-## Next step (updated 2026-12-03; change this line when it moves)
+## Next step (updated 2026-12-04; change this line when it moves)
 
 **Everything that does not need the owner is built** (phases 6 to 9, and the Playwright
 accessibility pass). What is left is the owner's list below and the publication. The
 owner's decisions of 2026-12-02 above say how any further work is done.
+
+State of `main` on 2026-12-04: pull requests up to 35 merged, tree clean, seven required CI
+checks green. Done on 2026-12-03 and 04: Dependabot's six pull requests reviewed and the Node 25
+images undone (ADR 0026); Supabase settings read and recorded; Terraform re-validated with
+provider hashicorp/google 8.12.0 (the plan with placeholders shows 131 resources, two more than
+the 129 recorded under phase 8; not yet explained, probably phase 9); a secret scan of the whole
+history (gitleaks and trufflehog) found only documented test fixtures; a Windows user path was
+taken out of this file (it remains in the history of commit `d838f4b`; read the history once more
+for personal details before publishing).
 
 Only the owner can do:
 
@@ -87,7 +96,7 @@ Only the owner can do:
 7. **The agents' first real run**: set `vertex_model` to a Gemini model Vertex AI offers,
    then run the `acme-pay-evals` job after a deploy; its scores appear on the evals screen.
 
-## Where the project stands (2026-11-30)
+## Where the project stands (2026-12-04)
 
 | Phase                                                              | Status                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -104,9 +113,10 @@ Only the owner can do:
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-955 tests pass locally (626 unit: 236 backend, 390 web; 302 integration against
-real Postgres in Testcontainers; 27 more for the CI audit script, `npm run test:scripts`). The README's "What the tests prove" table is
-the contract: keep it truthful, extend it each phase.
+About 1,030 tests, last counted on 2026-12-03: 704 unit (308 backend, 396 web), 302 integration
+against real Postgres in Testcontainers, 27 more for the CI audit script (`npm run test:scripts`),
+plus the Python suites and the Playwright accessibility pass. The README's "What the tests prove"
+table is the contract: keep it truthful, extend it each phase.
 
 ## How to run and verify
 
@@ -120,7 +130,7 @@ Machine facts (Windows 11): Docker Desktop needs WSL2 and may need to be
 started (`C:\Program Files\Docker\Docker\Docker Desktop.exe`); terraform is at
 `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Hashicorp.Terraform_*\`
 (not on PATH); git bash is the shell. GitHub: private repo
-`marcelopereira2511-ai/acme-pay`, CI on every push (5 jobs). Terraform is
+`marcelopereira2511-ai/acme-pay`, CI on every push (seven checks, listed in the owner's item 6). Terraform is
 validated and planned with placeholder values only — never applied (ADR 0004).
 
 `.env` (git-ignored) holds the real Supabase project values (AUTH_ISSUER /
