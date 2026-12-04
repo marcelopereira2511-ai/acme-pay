@@ -100,7 +100,7 @@ Only the owner can do:
    the project id, number and billing account in a git-ignored `infra/terraform/prod.tfvars`.
    **Applied on 2026-12-04** (steps 1 to 8 of the README; 131 resources in project
    `project-72ad75dc-f22b-4415-93b`, `europe-west4`): state bucket, secrets (all with a value;
-   the Stripe webhook secret is still a placeholder), Upstash Redis, Cloud SQL (`db-f1-micro`,
+   the Stripe webhook secret was a placeholder until the endpoint was made, see below), Upstash Redis, Cloud SQL (`db-f1-micro`,
    private IP only, the `migrator` user made by hand), the four images pushed as `latest`, five
    Cloud Run services, three jobs, scheduler, monitoring, CI identity. `acme-pay-migrate` ran
    once and succeeded. `vertex_model` is `gemini-3.8-flash` in `prod.tfvars` (not yet run).
@@ -110,8 +110,14 @@ Only the owner can do:
    migrate job: `migrator` is not a superuser and has no `BYPASSRLS` (it is in `cloudsqlsuperuser`,
    which can create roles and owns the tables; 16 of 17 tables with RLS have it forced); the five
    `acme_*` roles have neither. `TRUST_PROXY_HOPS` is 1 and was measured (README step 10).
-   **Left of the cloud apply:** the real Stripe webhook endpoint and its secret (the stored one is
-   a placeholder); the first run of the evals job; the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
+   **Stripe webhook endpoint (2026-12-04):** made in the sandbox (Workbench, Webhooks, destination
+   "Acme", the seven types of `worker/inbox.ts`, API version 2026-10-28.endive) for the receiver's
+   address; its `whsec_` is in `stripe-webhook-secret` (the placeholder version is disabled) and the
+   receiver got a new revision. Proved: an event sent by Stripe (`stripe trigger
+   checkout.session.completed`) reached the receiver with a 200 and was stored. Gotcha: the laptop's
+   Stripe CLI is tied to another sandbox account than the one holding the endpoint, so its events never
+   arrived; run the trigger from the dashboard's own Shell tab, which acts on the right account.
+   **Left of the cloud apply:** the first run of the evals job; the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
    account's currency (EUR here, `budget_currency`) and the project number; Upstash's page shows
    the password as `********`, and copying that stores a wrong password (the receiver then
    answers 503 `rate_limiter_unavailable`; test a URL with `AUTH` before storing it); Cloud Run
