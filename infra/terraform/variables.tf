@@ -73,6 +73,12 @@ variable "vertex_model" {
   type        = string
 }
 
+variable "vertex_region" {
+  description = "Region of the Vertex AI endpoint. Not the same as `region`: the Gemini 3.x models are not offered in europe-west4, and the global endpoint would take the data out of the EU. Checked on 2026-12-04: gemini-3.5-flash answers in europe-west3."
+  type        = string
+  default     = "europe-west3"
+}
+
 variable "trust_proxy_hops" {
   description = "Proxies in front of the backend services. Cloud Run's front end is one. Measure it once deployed and record the value (threat model F9)."
   type        = number

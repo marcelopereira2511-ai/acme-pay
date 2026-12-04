@@ -14,8 +14,17 @@ from typing import Any, Literal, Protocol
 
 @dataclass(frozen=True)
 class ToolCall:
+    """A call the model asked for.
+
+    `signature` is the model's own opaque note on its reasoning for the call (Gemini 3's
+    thought signature). It is not ours to read or change, only to send back with the call
+    in the next turn, or Vertex AI refuses the conversation with a 400. Models that have
+    none leave it unset.
+    """
+
     name: str
     arguments: dict[str, Any]
+    signature: str | None = None
 
 
 @dataclass(frozen=True)
