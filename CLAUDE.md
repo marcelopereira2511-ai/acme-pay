@@ -97,9 +97,23 @@ Only the owner can do:
    below required and no approving review; the `production` environment exists with the owner
    as required reviewer and only protected branches may deploy. Work goes by pull request from now on.
    **The cloud apply** (ADR 0022): the ten steps in `infra/terraform/README.md`; the owner has
-   the project id, number and billing account in a git-ignored `infra/terraform/prod.tfvars`
-   (`alert_email` and `vertex_model` still to fill) and `gcloud` signed in. Next: the state
-   bucket. It includes measuring `TRUST_PROXY_HOPS`. Before the publication, **neither could be set while the repository
+   the project id, number and billing account in a git-ignored `infra/terraform/prod.tfvars`.
+   **Applied on 2026-12-04** (steps 1 to 8 of the README; 131 resources in project
+   `project-72ad75dc-f22b-4415-93b`, `europe-west4`): state bucket, secrets (all with a value;
+   the Stripe webhook secret is still a placeholder), Upstash Redis, Cloud SQL (`db-f1-micro`,
+   private IP only, the `migrator` user made by hand), the four images pushed as `latest`, five
+   Cloud Run services, three jobs, scheduler, monitoring, CI identity. `acme-pay-migrate` ran
+   once and succeeded. `vertex_model` is `gemini-3.8-flash` in `prod.tfvars` (not yet run).
+   **Left of the cloud apply:** the GitHub repository variables (step 9) and the first `deploy`
+   run; `TRUST_PROXY_HOPS` (step 10); the real Stripe webhook endpoint and its secret; F12 (is
+   `migrator` free of `BYPASSRLS`? the database is private, so check it from a Cloud Run job);
+   the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
+   account's currency (EUR here, `budget_currency`) and the project number; Upstash's page shows
+   the password as `********`, and copying that stores a wrong password (the receiver then
+   answers 503 `rate_limiter_unavailable`; test a URL with `AUTH` before storing it); Cloud Run
+   keeps the secret it read at start, so a corrected secret needs a new revision. The `api`,
+   `web` and `webhooks` revisions carry a harmless `SECRETS_REFRESHED_AT` variable the next
+   deploy removes. Before the publication, **neither could be set while the repository
    is private on the Free plan** (checked 2026-12-03: the API answers "Upgrade to GitHub Pro
    or make this repository public"; no `production` environment exists yet). So they come
    right after the repository is made public (the publication, the owner's decision, after a
@@ -148,7 +162,7 @@ started (`C:\Program Files\Docker\Docker\Docker Desktop.exe`); terraform is at
 `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Hashicorp.Terraform_*\`
 (not on PATH); git bash is the shell. GitHub: public repo (since 2026-12-04)
 `marcelopereira2511-ai/acme-pay`, CI on every push (seven checks, listed in the owner's item 6). Terraform is
-validated and planned with placeholder values only — never applied (ADR 0004).
+validated and planned with placeholder values, and applied once on 2026-12-04 (see "Next step", item 6; ADR 0004).
 
 `.env` (git-ignored) holds the real Supabase project values (AUTH_ISSUER /
 AUTH_JWKS_URL and the NEXT_PUBLIC_* pair; the project's signing key is ES256,

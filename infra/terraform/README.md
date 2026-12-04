@@ -2,7 +2,7 @@
 
 Everything in Google Cloud is declared here, in one project and one region (`europe-west4`). The Supabase project is created by hand and is not managed by Terraform, and neither is the Redis (Upstash, free tier).
 
-This configuration has never been applied. See [ADR 0004](../../docs/adr/0004-local-first-zero-cost.md) and [ADR 0022](../../docs/adr/0022-cloud-wiring.md).
+This configuration was applied once, by the owner, on 2026-12-04 (steps 1 to 8 below; the repository variables and the first deploy come after). See [ADR 0004](../../docs/adr/0004-local-first-zero-cost.md) and [ADR 0022](../../docs/adr/0022-cloud-wiring.md).
 
 ## Modules and top-level resources
 
@@ -49,7 +49,7 @@ GOOGLE_OAUTH_ACCESS_TOKEN=placeholder terraform plan -var-file=example.tfvars
 1. Create the state bucket by hand, with object versioning on, and restrict it to the owner.
 2. Copy `example.tfvars` to a git-ignored `.tfvars` file and fill in real values. `github_repository_id` comes from `gh api repos/<owner>/<name> --jq .id`.
 3. Apply the secrets and the image registry first (`-target=module.secrets -target=google_artifact_registry_repository.containers`).
-4. Make the Redis: an Upstash database (free tier), ideally one user per service; put its `rediss://` address in `redis-url-api`, `redis-url-webhooks` and `redis-url-web`.
+4. Make the Redis: an Upstash database (free tier), ideally one user per service; put its `rediss://` address in `redis-url-api`, `redis-url-webhooks` and `redis-url-web`. Upstash's page hides the password as `********`: reveal it before copying, and test the URL with an `AUTH` before storing it.
 5. Choose five database passwords. Put four in `database-password-app`, `-webhook`, `-system`, `-evals`, and the same four inside `database-url-app` (`postgres://acme_app:<pw>@<private-ip>/acme_pay?sslmode=no-verify`), `database-url-webhook` (`acme_webhook`), `database-url-system` (`acme_system`) and `database-url-evals` (`acme_evals`). Each pair must match. `sslmode=no-verify` encrypts without checking Cloud SQL's server certificate, which the `pg` driver would otherwise check against public authorities and refuse; the database is only reachable on the private network. Pinning Cloud SQL's CA instead is better and not done.
 6. Add the rest: `stripe-secret-key` (`sk_test_…`), `stripe-webhook-secret` (from the webhook endpoint you create at Stripe for the `webhooks` service's address), `altcha-hmac-secret` (at least 32 random characters), and `auth-admin-key` if `auth_admin_key_enabled`. Every secret needs a version before Cloud Run will start a service that reads it.
 7. Apply Cloud SQL (`-target=module.cloud_sql`), then create the migrator by hand, so its password never enters Terraform's state (F7): `gcloud sql users create migrator --instance=acme-pay-pg --password=<pw>`, and put `postgres://migrator:<pw>@<private-ip>/acme_pay?sslmode=no-verify` in `database-url-migrator`. Check it is not a superuser that bypasses row-level security (F12).
@@ -59,7 +59,7 @@ GOOGLE_OAUTH_ACCESS_TOKEN=placeholder terraform plan -var-file=example.tfvars
 
 ## Cost brakes
 
-- Budget alert from the first apply. It is an alert, not a cap; the hard stop is the free trial closing on its own.
+- Budget alert from the first apply. Set `budget_currency` to the billing account's own currency (the API answers 400 otherwise). It is an alert, not a cap; the hard stop is the free trial closing on its own.
 - `max_instances` on every Cloud Run service, zero minimum instances by default.
 - The smallest Cloud SQL tier by default. Raise `sql_tier` only for the load test and record the value used.
 - Four Cloud Scheduler jobs: three are free per billing account, the fourth costs about 0.10 USD a month.

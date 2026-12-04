@@ -90,6 +90,12 @@ variable "budget_usd" {
   default     = 50
 }
 
+variable "budget_currency" {
+  description = "Currency of the billing account (the budget API refuses any other)."
+  type        = string
+  default     = "USD"
+}
+
 variable "max_instances" {
   description = "Upper bound of instances per Cloud Run service. A cost brake."
   type        = number
