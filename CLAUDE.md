@@ -66,8 +66,13 @@ Only the owner can do:
    were not reported. Left: decide whether sign-up stays on
    (it is on, and the limit of 30 sign-ins per 5 minutes is per address, so the dashboard's
    one address holds it for everyone: measure it in the load tests).
-2. **The first real deletion.** Set `AUTH_ADMIN_KEY` to a `sb_secret_…` key and erase a
-   throwaway user (F12).
+2. **The first real deletion: done 2026-12-04.** With `AUTH_ADMIN_KEY` set in `.env`, a
+   throwaway admin was erased through `/account` (the first try answered 403 `step_up_required`
+   and went to the code screen, as designed; the second, within five minutes, ended on
+   `/login?erased=1`). The database shows the membership gone, one `erased_accounts` marker and one
+   `unlinked_proofs` row; the page only redirects there when the API answers success, which needs
+   the Supabase admin call to have succeeded. The owner then saw Authentication, Users in Supabase:
+   only the owner's own user is left. F12's first part is closed; keep the key out of the repository.
 3. **A browser pass with a real sign-in.** `/account` and the signed-in screens in the
    rebuilt stack with DevTools open, under the production policy; and one real sign-in
    through the proof of work, which was never exercised (it would send credentials to
@@ -522,9 +527,9 @@ consents of an erased account stay unlinked for 3 years and are then deleted
     the body says `user_not_found`.
   - `test/integration/fixtures.ts` gives every environment a fake `identityAdmin`
     (`env.identityAdmin.deleted`, `.failNext(n)`).
-- **Not verified.** The Supabase admin call has never run for real (the first real use:
-  put a `sb_secret_…` key in `.env` as `AUTH_ADMIN_KEY`, create a throwaway user, erase
-  it, and check the key's header, the 404 body and that the user is gone). The migration
+- **Not verified.** The Supabase admin call ran for real on 2026-12-04 (see "Next step", item 2);
+  the user is gone from the Supabase list. Not seen: the 404 body for an already-deleted user.
+  The migration
   as a non-superuser (check `rolsuper`/`rolbypassrls` of the Cloud SQL `migrator`). The
   account pages and the download in a browser under the production policy. The cost of
   the per-person lock. `AUTH_ADMIN_KEY` is not in the Terraform.
