@@ -90,9 +90,16 @@ Only the owner can do:
    Node 26 (LTS) is a deliberate step for later: its own ADR and the integration tests on it.
    Biome (`npm run lint`) cannot run natively here (Windows App Control blocks `biome.exe`);
    `sh scripts/biome-docker.sh check .` runs it in a container.
-6. **The cloud apply** (ADR 0022): the ten steps in `infra/terraform/README.md`, including
-   branch protection and a required reviewer on the `production` environment before the
-   first deploy, and measuring `TRUST_PROXY_HOPS`. **Neither can be set while the repository
+6. **Published and protected (2026-12-04).** The repository was made public after a scan of
+   the whole history (clean; the only hits were fake test fixtures and the Windows user name in
+   commit `d838f4b`), under the MIT license (Marcelo Pereira). `main` now takes pull requests
+   only (no direct pushes, no force pushes, administrators included) with the seven checks
+   below required and no approving review; the `production` environment exists with the owner
+   as required reviewer and only protected branches may deploy. Work goes by pull request from now on.
+   **The cloud apply** (ADR 0022): the ten steps in `infra/terraform/README.md`; the owner has
+   the project id, number and billing account in a git-ignored `infra/terraform/prod.tfvars`
+   (`alert_email` and `vertex_model` still to fill) and `gcloud` signed in. Next: the state
+   bucket. It includes measuring `TRUST_PROXY_HOPS`. Before the publication, **neither could be set while the repository
    is private on the Free plan** (checked 2026-12-03: the API answers "Upgrade to GitHub Pro
    or make this repository public"; no `production` environment exists yet). So they come
    right after the repository is made public (the publication, the owner's decision, after a
@@ -139,7 +146,7 @@ npm run test:integration -w @acme-pay/backend   # needs Docker running
 Machine facts (Windows 11): Docker Desktop needs WSL2 and may need to be
 started (`C:\Program Files\Docker\Docker\Docker Desktop.exe`); terraform is at
 `%LOCALAPPDATA%\Microsoft\WinGet\Packages\Hashicorp.Terraform_*\`
-(not on PATH); git bash is the shell. GitHub: private repo
+(not on PATH); git bash is the shell. GitHub: public repo (since 2026-12-04)
 `marcelopereira2511-ai/acme-pay`, CI on every push (seven checks, listed in the owner's item 6). Terraform is
 validated and planned with placeholder values only — never applied (ADR 0004).
 

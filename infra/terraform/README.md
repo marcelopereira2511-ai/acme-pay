@@ -54,7 +54,7 @@ GOOGLE_OAUTH_ACCESS_TOKEN=placeholder terraform plan -var-file=example.tfvars
 6. Add the rest: `stripe-secret-key` (`sk_test_…`), `stripe-webhook-secret` (from the webhook endpoint you create at Stripe for the `webhooks` service's address), `altcha-hmac-secret` (at least 32 random characters), and `auth-admin-key` if `auth_admin_key_enabled`. Every secret needs a version before Cloud Run will start a service that reads it.
 7. Apply Cloud SQL (`-target=module.cloud_sql`), then create the migrator by hand, so its password never enters Terraform's state (F7): `gcloud sql users create migrator --instance=acme-pay-pg --password=<pw>`, and put `postgres://migrator:<pw>@<private-ip>/acme_pay?sslmode=no-verify` in `database-url-migrator`. Check it is not a superuser that bypasses row-level security (F12).
 8. Push the three images once (the deploy workflow does it later), then apply the rest.
-9. Set the repository variables `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOYER` from the outputs. **Before the first deploy** (GitHub offers both only on a public repository or a paid plan, so make the repository public first), protect `main` on GitHub (no direct pushes, pull requests only) and give the `production` environment a required reviewer (yourself): the deployer can run any image as the migration job, which reads the migrator's password, so who may start a deploy is who may own the database. Then run the `deploy` workflow by hand. It builds, migrates, then deploys.
+9. Set the repository variables `GCP_PROJECT_ID`, `GCP_REGION`, `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOYER` from the outputs. **Before the first deploy**, `main` must be protected on GitHub (no direct pushes, pull requests only) and the `production` environment must have a required reviewer (yourself). Both have been in place since 2026-12-04, when the repository was made public (GitHub offers them only on a public repository or a paid plan); check they still are: the deployer can run any image as the migration job, which reads the migrator's password, so who may start a deploy is who may own the database. Then run the `deploy` workflow by hand. It builds, migrates, then deploys.
 10. Measure `TRUST_PROXY_HOPS`: send a request with a made-up `X-Forwarded-For` and check which address a rate limit counts. Record the value (F9).
 
 ## Cost brakes
@@ -67,5 +67,5 @@ GOOGLE_OAUTH_ACCESS_TOKEN=placeholder terraform plan -var-file=example.tfvars
 ## Known gaps
 
 - **No edge in front (F9).** Cloud Armor needs an external load balancer, which costs about 18 USD a month before any traffic. Not built for a demo; the rate limits in Redis are the only throttle, and `TRUST_PROXY_HOPS` must be measured for them to count the right address.
-- The provider is pinned to the 6.x line the configuration was written against.
+- The provider is pinned to the 8.12 line (`~> 8.12`); the plan with placeholders was last checked with 8.12.0.
 - Dashboards and SLO alerts are not declared.
