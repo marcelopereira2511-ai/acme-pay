@@ -103,7 +103,11 @@ Only the owner can do:
    the Stripe webhook secret was a placeholder until the endpoint was made, see below), Upstash Redis, Cloud SQL (`db-f1-micro`,
    private IP only, the `migrator` user made by hand), the four images pushed as `latest`, five
    Cloud Run services, three jobs, scheduler, monitoring, CI identity. `acme-pay-migrate` ran
-   once and succeeded. `vertex_model` is `gemini-3.8-flash` in `prod.tfvars` (not yet run).
+   once and succeeded. `vertex_model` is `gemini-3.5-flash` in `prod.tfvars`, called in `europe-west3` (`vertex_region`):
+   the Gemini 3.x models answer 404 in `europe-west4`, and only `global` has the rest (it would take
+   the data out of the EU); checked on 2026-12-04 with a minimal request per region. The first evals run
+   found that Gemini 3 answers 400 if a tool call comes back without its `thoughtSignature`; `ToolCall.signature`
+   now carries it (test: `test_vertex.py`).
    **Done after the apply (2026-12-04):** the repository variables are set and the `deploy`
    workflow ran once, approved by the owner (all steps green; the five services answer: api 401,
    web 200, worker and agents 403, receiver 400 on a bad signature). F12 checked through the

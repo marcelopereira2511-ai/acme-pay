@@ -4,8 +4,9 @@ The service account's own token comes from the metadata server, as for every
 Cloud Run service here: no key file. Temperature 0, so the same question gets the
 same answer as far as the model allows, which the evals rely on.
 
-Written against Vertex AI's documented request and response; it has never been run
-against Vertex AI from this project (ADR 0024). The tests check the mapping both ways
+Written against Vertex AI's documented request and response. It first ran against
+Vertex AI on 2026-12-04, which found that Gemini 3 wants each tool call's thought
+signature sent back (see `ToolCall.signature`). The tests check the mapping both ways
 with a fake transport.
 """
 
@@ -51,6 +52,13 @@ def metadata_token(client: httpx.Client) -> Callable[[], str]:
     return token
 
 
+def _call_part(call: ToolCall) -> dict[str, Any]:
+    part: dict[str, Any] = {"functionCall": {"name": call.name, "args": call.arguments}}
+    if call.signature is not None:
+        part["thoughtSignature"] = call.signature
+    return part
+
+
 def _contents(turns: list[Turn]) -> list[dict[str, Any]]:
     contents: list[dict[str, Any]] = []
     for turn in turns:
@@ -60,10 +68,7 @@ def _contents(turns: list[Turn]) -> list[dict[str, Any]]:
             parts: list[dict[str, Any]] = []
             if turn.text:
                 parts.append({"text": turn.text})
-            parts.extend(
-                {"functionCall": {"name": call.name, "args": call.arguments}}
-                for call in turn.tool_calls
-            )
+            parts.extend(_call_part(call) for call in turn.tool_calls)
             contents.append({"role": "model", "parts": parts})
         else:
             part = {
@@ -89,7 +94,11 @@ def _reply(body: dict[str, Any]) -> Reply:
     texts = [part["text"] for part in parts if isinstance(part.get("text"), str)]
     calls = tuple(
         ToolCall(
-            name=str(part["functionCall"]["name"]), arguments=part["functionCall"].get("args") or {}
+            name=str(part["functionCall"]["name"]),
+            arguments=part["functionCall"].get("args") or {},
+            signature=part["thoughtSignature"]
+            if isinstance(part.get("thoughtSignature"), str)
+            else None,
         )
         for part in parts
         if isinstance(part.get("functionCall"), dict)

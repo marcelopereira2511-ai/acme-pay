@@ -161,7 +161,7 @@ locals {
     RUNTIME        = "cloud"
     API_URL        = local.run_url.api
     VERTEX_PROJECT = var.project_id
-    VERTEX_REGION  = var.region
+    VERTEX_REGION  = var.vertex_region
     VERTEX_MODEL   = var.vertex_model
   }
 

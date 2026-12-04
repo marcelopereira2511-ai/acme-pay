@@ -126,6 +126,64 @@ def test_reads_tool_calls_from_the_answer():
     assert reply.tool_calls == (ToolCall("hand_off", {"reason": "x"}),)
 
 
+def test_keeps_the_thought_signature_of_a_tool_call():
+    model, _ = gemini(
+        lambda _: httpx.Response(
+            200,
+            json={
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "functionCall": {"name": "hand_off", "args": {"reason": "x"}},
+                                    "thoughtSignature": "c2lnbmF0dXJl",
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+    )
+
+    reply = model.reply("s", [Turn(role="user", text="q")], TOOLS)
+
+    assert reply.tool_calls == (ToolCall("hand_off", {"reason": "x"}, signature="c2lnbmF0dXJl"),)
+
+
+def test_sends_a_tool_calls_thought_signature_back_with_the_call():
+    # Gemini 3 answers 400 ("missing a thought_signature") if the call comes back without it.
+    model, seen = gemini(
+        lambda _: httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+        )
+    )
+    turns = [
+        Turn(role="user", text="status?"),
+        Turn(
+            role="model",
+            tool_calls=(
+                ToolCall("get_payment", {"payment_id": "p1"}, signature="c2lnbmF0dXJl"),
+                ToolCall("get_payment", {"payment_id": "p2"}),
+            ),
+        ),
+        Turn(role="tool", tool_name="get_payment", tool_result={"payment": {"id": "p1"}}),
+        Turn(role="tool", tool_name="get_payment", tool_result={"payment": {"id": "p2"}}),
+    ]
+
+    model.reply("s", turns, TOOLS)
+
+    parts = json.loads(seen[0].content)["contents"][1]["parts"]
+    assert parts == [
+        {
+            "functionCall": {"name": "get_payment", "args": {"payment_id": "p1"}},
+            "thoughtSignature": "c2lnbmF0dXJl",
+        },
+        {"functionCall": {"name": "get_payment", "args": {"payment_id": "p2"}}},
+    ]
+
+
 @pytest.mark.parametrize(
     ("response", "message"),
     [
