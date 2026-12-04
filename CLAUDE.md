@@ -58,8 +58,12 @@ Only the owner can do:
 
 1. **Supabase project (F15, F5, S4).** Its sign-up, rate-limit and MFA settings were read and
    recorded in the threat model on 2026-12-03, and the e-mails for a factor added and removed
-   were turned on. Left: try `mfa.enroll` with a password-only session on an account that
-   already has a verified factor and record the answer; decide whether sign-up stays on
+   were turned on. `mfa.enroll` was tried on 2026-12-04 with a password-only session on an account
+   that already has a verified factor: refused, 403 `insufficient_aal` (so only an account with
+   no factor can be taken over by enrolling, which the dashboard's gate prevents, ADR 0019).
+   A real sign-in worked on the same day and the account, payments, webhooks and team
+   screens opened without visible errors; the DevTools checks (console, cookie flags, proof-of-work time)
+   were not reported. Left: decide whether sign-up stays on
    (it is on, and the limit of 30 sign-ins per 5 minutes is per address, so the dashboard's
    one address holds it for everyone: measure it in the load tests).
 2. **The first real deletion.** Set `AUTH_ADMIN_KEY` to a `sb_secret_…` key and erase a
@@ -568,8 +572,8 @@ consents of an erased account stay unlinked for 3 years and are then deleted
     sorted imports and read the reviews' Biome points; CI is the first real run.
   - Backticks in a bash heredoc break the Bash tool here (see Phase 3); write the script with the
     Write tool and run it.
-- **Not verified.** A real sign-in through the proof of work; Supabase's rule for a second
-  enrolment; Biome; the worst-case time of an inbox run against a provider that
+- **Not verified.** The proof of work's console, cookie flags and time in DevTools (a real
+  sign-in did work); Biome; the worst-case time of an inbox run against a provider that
   does not answer (bounded, not measured); the proof of work on a slow phone.
 
 ## Phase 6 as built: the cloud wiring (ADR 0022)
