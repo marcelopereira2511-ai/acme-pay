@@ -58,12 +58,22 @@ Only the owner can do:
 
 1. **Supabase project (F15, F5, S4).** Its sign-up, rate-limit and MFA settings were read and
    recorded in the threat model on 2026-12-03, and the e-mails for a factor added and removed
-   were turned on. Left: try `mfa.enroll` with a password-only session on an account that
-   already has a verified factor and record the answer; decide whether sign-up stays on
-   (it is on, and the limit of 30 sign-ins per 5 minutes is per address, so the dashboard's
-   one address holds it for everyone: measure it in the load tests).
-2. **The first real deletion.** Set `AUTH_ADMIN_KEY` to a `sb_secret_…` key and erase a
-   throwaway user (F12).
+   were turned on. `mfa.enroll` was tried on 2026-12-04 with a password-only session on an account
+   that already has a verified factor: refused, 403 `insufficient_aal` (so only an account with
+   no factor can be taken over by enrolling, which the dashboard's gate prevents, ADR 0019).
+   A real sign-in worked on the same day and the account, payments, webhooks and team
+   screens opened without visible errors; the DevTools checks (console, cookie flags, proof-of-work time)
+   were not reported. **Sign-up was turned off on 2026-12-04** (Authentication, Sign In / Providers;
+   saved and checked after a reload); people now exist only if the owner invites them in the
+   Supabase panel and adds a `memberships` row. Left: the limit of 30 sign-ins per 5 minutes is
+   per address, so the dashboard's one address holds it for everyone: measure it in the load tests.
+2. **The first real deletion: done 2026-12-04.** With `AUTH_ADMIN_KEY` set in `.env`, a
+   throwaway admin was erased through `/account` (the first try answered 403 `step_up_required`
+   and went to the code screen, as designed; the second, within five minutes, ended on
+   `/login?erased=1`). The database shows the membership gone, one `erased_accounts` marker and one
+   `unlinked_proofs` row; the page only redirects there when the API answers success, which needs
+   the Supabase admin call to have succeeded. The owner then saw Authentication, Users in Supabase:
+   only the owner's own user is left. F12's first part is closed; keep the key out of the repository.
 3. **A browser pass with a real sign-in.** `/account` and the signed-in screens in the
    rebuilt stack with DevTools open, under the production policy; and one real sign-in
    through the proof of work, which was never exercised (it would send credentials to
@@ -518,9 +528,9 @@ consents of an erased account stay unlinked for 3 years and are then deleted
     the body says `user_not_found`.
   - `test/integration/fixtures.ts` gives every environment a fake `identityAdmin`
     (`env.identityAdmin.deleted`, `.failNext(n)`).
-- **Not verified.** The Supabase admin call has never run for real (the first real use:
-  put a `sb_secret_…` key in `.env` as `AUTH_ADMIN_KEY`, create a throwaway user, erase
-  it, and check the key's header, the 404 body and that the user is gone). The migration
+- **Not verified.** The Supabase admin call ran for real on 2026-12-04 (see "Next step", item 2);
+  the user is gone from the Supabase list. Not seen: the 404 body for an already-deleted user.
+  The migration
   as a non-superuser (check `rolsuper`/`rolbypassrls` of the Cloud SQL `migrator`). The
   account pages and the download in a browser under the production policy. The cost of
   the per-person lock. `AUTH_ADMIN_KEY` is not in the Terraform.
@@ -568,8 +578,8 @@ consents of an erased account stay unlinked for 3 years and are then deleted
     sorted imports and read the reviews' Biome points; CI is the first real run.
   - Backticks in a bash heredoc break the Bash tool here (see Phase 3); write the script with the
     Write tool and run it.
-- **Not verified.** A real sign-in through the proof of work; Supabase's rule for a second
-  enrolment; Biome; the worst-case time of an inbox run against a provider that
+- **Not verified.** The proof of work's console, cookie flags and time in DevTools (a real
+  sign-in did work); Biome; the worst-case time of an inbox run against a provider that
   does not answer (bounded, not measured); the proof of work on a slow phone.
 
 ## Phase 6 as built: the cloud wiring (ADR 0022)
