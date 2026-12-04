@@ -6,12 +6,23 @@ variable "project_id" {
   type = string
 }
 
+variable "project_number" {
+  description = "The billing budget API wants the project number, not the id."
+  type        = string
+}
+
 variable "billing_account" {
   type = string
 }
 
 variable "budget_usd" {
-  type = number
+  description = "The budget amount, in budget_currency (the name is historical)."
+  type        = number
+}
+
+variable "budget_currency" {
+  description = "Must be the billing account's own currency, or the API answers 400."
+  type        = string
 }
 
 variable "alert_email" {
@@ -99,12 +110,12 @@ resource "google_billing_budget" "monthly" {
   display_name    = "${var.name} monthly budget"
 
   budget_filter {
-    projects = ["projects/${var.project_id}"]
+    projects = ["projects/${var.project_number}"]
   }
 
   amount {
     specified_amount {
-      currency_code = "USD"
+      currency_code = var.budget_currency
       units         = tostring(var.budget_usd)
     }
   }

@@ -461,8 +461,10 @@ module "monitoring" {
 
   name                     = var.name
   project_id               = var.project_id
+  project_number           = var.project_number
   billing_account          = var.billing_account
   budget_usd               = var.budget_usd
+  budget_currency          = var.budget_currency
   alert_email              = var.alert_email
   dead_letter_subscription = module.pubsub.dead_letter_subscription
 
