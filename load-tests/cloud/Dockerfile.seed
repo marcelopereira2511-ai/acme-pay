@@ -1,0 +1,8 @@
+# Runs the seed SQL once, in the temporary database: a Cloud Run job reads
+# DATABASE_URL (the migrator's, pointed at the temporary database) and applies it.
+# Build context: load-tests/.
+FROM postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+COPY cloud/seed-run.sh /seed-run.sh
+COPY cloud/.work/data/seed.sql /seed.sql
+USER postgres
+ENTRYPOINT ["sh", "/seed-run.sh"]

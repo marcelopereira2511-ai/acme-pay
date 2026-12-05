@@ -1,0 +1,7 @@
+# k6 with the scenarios and the synthetic users baked in, so a Cloud Run job can run it
+# in the same region as the API. The users' tokens work only against the temporary
+# issuer, which is deleted after the run. Build context: load-tests/.
+FROM grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276
+COPY scenarios /scenarios
+COPY cloud/.work/data/users.json /work/users.json
+ENTRYPOINT ["k6"]

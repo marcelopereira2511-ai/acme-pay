@@ -49,8 +49,8 @@ minute per user is two a second, and random users sometimes go over. That is the
 per-user budget doing its job (ADR 0014), not a capacity. The runs in the table
 use 1,000 users so that the budget is not what is measured.
 
-**Not measured.** The cloud (the same scenarios against Cloud Run, inside the
-credit window, are the owner's); more than one instance; the dashboard's pages;
+**Not measured.** The cloud (a plan to repeat the read scenario against Cloud Run is in
+[cloud/README.md](cloud/README.md); it has not been run); more than one instance; the dashboard's pages;
 refunds; the worker's tasks under load; a run longer than a minute.
 
 ## Run it
