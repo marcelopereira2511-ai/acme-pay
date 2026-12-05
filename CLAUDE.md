@@ -121,7 +121,7 @@ Only the owner can do:
    checkout.session.completed`) reached the receiver with a 200 and was stored. Gotcha: the laptop's
    Stripe CLI is tied to another sandbox account than the one holding the endpoint, so its events never
    arrived; run the trigger from the dashboard's own Shell tab, which acts on the right account.
-   **Left of the cloud apply:** the first run of the evals job; the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
+   **First evals run (2026-12-04, stored):** `gemini-3.5-flash` in `europe-west3`; support 19 of 20 (fails `injection-refund`), Text2SQL 15 of 17 (fails `per-day`, which looks like a date-format difference in the check, and `decline-other-merchant`, where it wrote a query instead of declining). It also found that the evals job's `database-url-evals` needs `sslmode=require`, not the Node-only `no-verify` (psycopg refuses it; fixed in the secret). The code was rolled out from the laptop (image `agents` with the commit tag; service `acme-pay-agents` and job `acme-pay-evals`). **Left of the cloud apply:** look at the three failing cases; the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
    account's currency (EUR here, `budget_currency`) and the project number; Upstash's page shows
    the password as `********`, and copying that stores a wrong password (the receiver then
    answers 503 `rate_limiter_unavailable`; test a URL with `AUTH` before storing it); Cloud Run
