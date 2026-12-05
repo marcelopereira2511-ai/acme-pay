@@ -3,7 +3,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from agents.evals.run import run_text2sql
-from agents.evals.text2sql_cases import CASES, rows_of, warehouse
+from agents.evals.text2sql_cases import CASES, rows_of, same_answer, warehouse
 from agents.main import Settings, create_app
 from agents.model import ModelError, Reply, ToolCall, ToolSpec, Turn
 from agents.scripted import ScriptedModel
@@ -104,7 +104,7 @@ def test_the_service_proposes_without_any_data_or_token_of_the_asker():
 
     assert response.status_code == 200
     assert response.json()["sql"] == "SELECT 1"
-    assert response.json()["prompt_version"] == "text2sql-2026-12-03.2"
+    assert response.json()["prompt_version"] == "text2sql-2026-12-05.1"
 
 
 def test_the_service_refuses_a_caller_without_its_token():
@@ -113,3 +113,28 @@ def test_the_service_refuses_a_caller_without_its_token():
     response = TestClient(app).post("/text2sql/propose", json={"question": "q"})
 
     assert response.status_code == 401
+
+
+PER_DAY = next(c for c in CASES if c.id == "per-day")
+
+
+def test_a_day_cut_to_midnight_is_the_same_day_as_that_date():
+    # A real answer on 2026-12-04 used date_trunc and was refused because it printed
+    # 2026-11-02 00:00:00 where the reference printed 2026-11-02.
+    sql = (
+        "SELECT date_trunc('day', created_at) AS day, count(*) FROM payments GROUP BY 1 ORDER BY 1"
+    )
+
+    assert same_answer(PER_DAY, warehouse(), sql) == (True, "")
+
+
+def test_a_different_day_is_still_a_different_answer():
+    sql = (
+        "SELECT date_trunc('day', created_at + INTERVAL 1 DAY) AS day, count(*) "
+        "FROM payments GROUP BY 1 ORDER BY 1"
+    )
+
+    same, why = same_answer(PER_DAY, warehouse(), sql)
+
+    assert not same
+    assert why.startswith("rows differ")

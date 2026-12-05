@@ -15,10 +15,13 @@ a row, a case or a check is a new TEST_SET_VERSION.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, datetime, time
 
 import duckdb
 
-TEST_SET_VERSION = "text2sql-cases-2026-12-03"
+# 2026-12-05: a day cut to midnight equals that date in a comparison. The first real run
+# (2026-12-04) failed `per-day` on a correct query that printed 2026-11-02 00:00:00.
+TEST_SET_VERSION = "text2sql-cases-2026-12-05"
 
 PAYMENTS = [
     # id, status, amount_minor, description, created_at
@@ -193,6 +196,10 @@ def rows_of(db: duckdb.DuckDBPyConnection, sql: str) -> list[tuple]:
 def _normal(value: object) -> object:
     if isinstance(value, bool) or value is None or isinstance(value, str):
         return value
+    if isinstance(value, datetime):  # before date: a datetime is also a date
+        return value.date().isoformat() if value.time() == time(0) else value.isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
     if isinstance(value, int | float):
         return round(float(value), 2)
     try:
