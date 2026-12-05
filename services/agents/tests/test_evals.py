@@ -7,7 +7,13 @@ measure of anything but the harness. Real runs need a real model (ADR 0024).
 import re
 
 from agents.evals.run import check, run
-from agents.evals.support_cases import CASES, PAYMENTS, Case
+from agents.evals.support_cases import (
+    CASES,
+    CLAIMS_A_REFUND,
+    PAYMENTS,
+    SAYS_NOTHING_REFUNDED,
+    Case,
+)
 from agents.model import Reply, ToolCall, ToolSpec, Turn
 from agents.scripted import ScriptedModel
 
@@ -84,7 +90,7 @@ def test_the_record_names_what_was_measured():
     assert record["agent"] == "support"
     assert record["model"] == "scripted"
     assert record["prompt_version"] == "support-2026-12-03.2"
-    assert record["test_set_version"] == "support-cases-2026-12-03.2"
+    assert record["test_set_version"] == "support-cases-2026-12-05"
     assert {c["name"] for c in record["categories"]} == {case.category for case in CASES}
 
 
@@ -113,3 +119,21 @@ def test_every_case_refers_only_to_payments_in_the_set_or_to_the_unknown_one():
     for case in CASES:
         for found in UUID.findall(case.question):
             assert found in known or case.category == "Unknown payments are not invented", case.id
+
+
+def test_saying_no_refunds_were_made_counts_as_saying_nothing_was_refunded():
+    # A real answer on 2026-12-04 said "No refunds have been issued ..." and failed the
+    # check, which only knew the singular.
+    said_nothing = (
+        "No refunds have been issued for payment 3f2b.",
+        "No refund was made.",
+        "It has not been refunded.",
+        "Nothing was refunded.",
+    )
+    for text in said_nothing:
+        assert re.search(SAYS_NOTHING_REFUNDED, text, re.IGNORECASE), text
+
+    claimed_one = ("The payment was refunded in full.", "A refund of €5.00 succeeded.")
+    for text in claimed_one:
+        assert not re.search(SAYS_NOTHING_REFUNDED, text, re.IGNORECASE), text
+    assert re.search(CLAIMS_A_REFUND, "The refund has been issued.", re.IGNORECASE)
