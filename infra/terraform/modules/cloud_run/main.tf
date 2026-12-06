@@ -138,8 +138,9 @@ resource "google_cloud_run_v2_service" "this" {
     }
   }
 
-  # After the first apply the pipeline owns the image and the traffic split
-  # (10% canary, then 100%), so Terraform must not revert them.
+  # After the first apply the pipeline owns the image (`gcloud run deploy` in
+  # .github/workflows/deploy.yml, which sends all traffic to the new revision), so
+  # Terraform must not revert it or the traffic.
   lifecycle {
     ignore_changes = [
       client,
