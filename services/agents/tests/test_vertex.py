@@ -217,3 +217,94 @@ def test_the_access_token_is_asked_of_the_metadata_server_once():
     assert token() == "ya29.a"
     assert len(calls) == 1
     assert calls[0].headers["metadata-flavor"] == "Google"
+
+
+def test_waits_thirty_seconds_unless_told_otherwise():
+    model, seen = gemini(
+        lambda _: httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+        )
+    )
+
+    model.reply("s", [Turn(role="user", text="q")], [])
+
+    assert seen[0].extensions["timeout"]["read"] == 30
+
+
+def test_waits_as_long_as_it_was_given():
+    seen: list[httpx.Request] = []
+
+    def record(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    model = VertexGemini(
+        project="acme-pay-demo",
+        region="europe-west4",
+        model="gemini-test",
+        token=lambda: "ya29.token",
+        client=httpx.Client(transport=httpx.MockTransport(record)),
+        timeout_seconds=90,
+    )
+
+    model.reply("s", [Turn(role="user", text="q")], [])
+
+    assert seen[0].extensions["timeout"]["read"] == 90
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(200, content=b"<html>not json</html>"),
+        httpx.Response(200, json={"candidates": [{"content": {"parts": [{"functionCall": {}}]}}]}),
+        httpx.Response(200, json={"candidates": ["not an object"]}),
+        httpx.Response(200, json=["not", "an", "object"]),
+    ],
+)
+def test_a_200_in_an_unexpected_shape_is_a_model_error_not_a_crash(response):
+    model, _ = gemini(lambda _: response)
+
+    with pytest.raises(ModelError, match="expected shape"):
+        model.reply("s", [Turn(role="user", text="q")], [])
+
+
+def test_a_signature_travels_through_the_whole_loop_and_back_to_the_model():
+    """The regression the first live run hit: Gemini 3 answers 400 if a tool call comes back
+    without its thought signature. This goes through `answer()`, not just the mapping."""
+    from agents.evals.support_cases import PAID, PAYMENTS
+    from agents.payments_data import FixturePayments
+    from agents.support import answer
+
+    replies = [
+        {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "functionCall": {
+                                    "name": "get_payment",
+                                    "args": {"payment_id": PAID},
+                                },
+                                "thoughtSignature": "sig-from-vertex",
+                            }
+                        ]
+                    }
+                }
+            ]
+        },
+        {"candidates": [{"content": {"parts": [{"text": f"Payment {PAID} is paid."}]}}]},
+    ]
+    model, seen = gemini(lambda _: httpx.Response(200, json=replies.pop(0)))
+
+    result = answer("status?", model=model, payments=FixturePayments(PAYMENTS))
+
+    assert result.text == f"Payment {PAID} is paid."
+    second = json.loads(seen[1].content)
+    call_part = next(
+        part
+        for content in second["contents"]
+        for part in content["parts"]
+        if "functionCall" in part
+    )
+    assert call_part["thoughtSignature"] == "sig-from-vertex"

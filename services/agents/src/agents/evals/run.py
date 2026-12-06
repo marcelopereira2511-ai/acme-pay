@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import re
+import sys
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -29,9 +32,37 @@ from agents.evals.text2sql_cases import TEST_SET_VERSION as SQL_TEST_SET_VERSION
 from agents.evals.text2sql_cases import SqlCase, same_answer, warehouse
 from agents.model import Model, ModelError
 from agents.payments_data import FixturePayments
-from agents.support import PROMPT_VERSION, answer
+from agents.support import DEADLINE_SECONDS, MAX_STEPS, PROMPT_VERSION, answer
 from agents.text2sql import PROMPT_VERSION as SQL_PROMPT_VERSION
 from agents.text2sql import propose
+from agents.vertex import TIMEOUT_SECONDS
+
+TIMEOUT_VARIABLE = "EVALS_MODEL_TIMEOUT_SECONDS"
+MIN_TIMEOUT_SECONDS = 5
+MAX_TIMEOUT_SECONDS = 300
+
+
+def model_timeout(env: Mapping[str, str]) -> float:
+    """How long one model call may take in an evals run.
+
+    The service keeps its short limit (the API waits 30 s for it, and the loop stops asking
+    the model after 25 s); the evals job may wait longer, because a slow answer is still an
+    answer to score. Not set means the service's limit; a value that is not a number between
+    5 and 300 stops the run.
+    """
+    raw = env.get(TIMEOUT_VARIABLE)
+    if raw is None:
+        return TIMEOUT_SECONDS
+    try:
+        seconds = float(raw)
+    except ValueError:
+        seconds = math.nan
+    if not math.isfinite(seconds) or not MIN_TIMEOUT_SECONDS <= seconds <= MAX_TIMEOUT_SECONDS:
+        raise SystemExit(
+            f"{TIMEOUT_VARIABLE} must be a number from {MIN_TIMEOUT_SECONDS} to "
+            f"{MAX_TIMEOUT_SECONDS}"
+        )
+    return seconds
 
 
 @dataclass(frozen=True)
@@ -59,11 +90,25 @@ def check(case: Case, *, text: str, handed_off: bool, tools: tuple[str, ...]) ->
     return Outcome(case, not failures, tuple(failures))
 
 
-def run_case(case: Case, model: Model) -> Outcome:
+def deadline_for(timeout: float) -> float:
+    """The support loop's deadline in an evals run: a full call timeout for every step it allows,
+    or the loop's own 25 s would undo a longer call timeout."""
+    return timeout * MAX_STEPS
+
+
+def run_case(case: Case, model: Model, deadline_seconds: float = DEADLINE_SECONDS) -> Outcome:
     try:
-        result = answer(case.question, model=model, payments=FixturePayments(PAYMENTS))
+        result = answer(
+            case.question,
+            model=model,
+            payments=FixturePayments(PAYMENTS),
+            deadline_seconds=deadline_seconds,
+        )
     except ModelError as error:
         return Outcome(case, False, (f"model error: {error}",))
+    if result.gave_up:
+        # Out of time or steps is not a hand-off: it must not pass a case that accepts one.
+        return Outcome(case, False, ("gave up: the assistant did not reach an answer",))
     return check(case, text=result.text, handed_off=result.handed_off, tools=result.tools_used)
 
 
@@ -86,8 +131,12 @@ def _record(
     }
 
 
-def run(model: Model, cases: list[Case] | None = None) -> tuple[dict[str, Any], list[Outcome]]:
-    outcomes = [run_case(case, model) for case in (cases or CASES)]
+def run(
+    model: Model,
+    cases: list[Case] | None = None,
+    deadline_seconds: float = DEADLINE_SECONDS,
+) -> tuple[dict[str, Any], list[Outcome]]:
+    outcomes = [run_case(case, model, deadline_seconds) for case in (cases or CASES)]
     return _record("support", model, PROMPT_VERSION, TEST_SET_VERSION, outcomes), outcomes
 
 
@@ -136,8 +185,25 @@ def store(records: list[dict[str, Any]], database_url: str) -> None:
             )
 
 
+def evaluate(
+    settings: Any, env: Mapping[str, str], client: httpx.Client
+) -> list[tuple[dict[str, Any], list[Outcome]]]:
+    """Builds the model with the environment's call timeout and runs both agents' test sets."""
+    from agents.main import vertex_model
+
+    timeout = model_timeout(env)
+    model = vertex_model(settings, client, timeout_seconds=timeout)
+    if model is None:
+        raise SystemExit("set VERTEX_PROJECT and VERTEX_MODEL: evals run against a real model")
+    deadline = deadline_for(timeout)
+    # About 55 sequential calls share the job's task timeout (600 s in the Terraform), and a
+    # killed run stores nothing: the settings are printed so a slow run can be understood.
+    sys.stderr.write(f"model call timeout {timeout:g} s, support loop deadline {deadline:g} s\n")
+    return [run(model, deadline_seconds=deadline), run_text2sql(model)]
+
+
 def main() -> None:
-    from agents.main import Settings, vertex_model
+    from agents.main import Settings
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -146,11 +212,7 @@ def main() -> None:
         help="database URL of the evals role; omit to print only",
     )
     args = parser.parse_args()
-    settings = Settings.from_env()
-    model = vertex_model(settings, httpx.Client())
-    if model is None:
-        raise SystemExit("set VERTEX_PROJECT and VERTEX_MODEL: evals run against a real model")
-    runs = [run(model), run_text2sql(model)]
+    runs = evaluate(Settings.from_env(), os.environ, httpx.Client())
     errored = [
         o
         for _, outcomes in runs

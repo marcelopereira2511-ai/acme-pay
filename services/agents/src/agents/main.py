@@ -22,12 +22,30 @@ from agents.payments_data import UUID, ApiPayments, DataError, NotAllowedError
 from agents.support import MAX_QUESTION_CHARS, QuestionError, answer
 from agents.text2sql import QuestionError as SqlQuestionError
 from agents.text2sql import propose
-from agents.vertex import VertexGemini, metadata_token
+from agents.vertex import TIMEOUT_SECONDS, VertexGemini, metadata_token
 
 SERVICE_NAME = "agents"
 MIN_TOKEN_LENGTH = 24
-MODEL_NAME = re.compile(r"^[a-z0-9][a-z0-9.\-]{1,80}$")
-PROJECT_ID = re.compile(r"^[a-z][a-z0-9-]{4,28}[a-z0-9]$")
+MODEL_NAME = re.compile(r"[a-z0-9][a-z0-9.\-]{1,80}")
+PROJECT_ID = re.compile(r"[a-z][a-z0-9-]{4,28}[a-z0-9]")
+# The data stays in the EU (ADR 0027): a region outside it is a mistake, not a choice. A list,
+# not a pattern: europe-west2 (London) and europe-west6 (Zurich) are not in the EU.
+EU_REGIONS = frozenset(
+    {
+        "europe-west1",  # Belgium
+        "europe-west3",  # Frankfurt
+        "europe-west4",  # Netherlands
+        "europe-west8",  # Milan
+        "europe-west9",  # Paris
+        "europe-west10",  # Berlin
+        "europe-west12",  # Turin
+        "europe-north1",  # Finland
+        "europe-north2",  # Stockholm
+        "europe-southwest1",  # Madrid
+        "europe-central2",  # Warsaw
+    }
+)
+DEFAULT_VERTEX_REGION = "europe-west3"
 
 
 class ConfigError(RuntimeError):
@@ -56,10 +74,13 @@ class Settings:
             raise ConfigError("AGENTS_TOKEN is required outside the cloud")
         project = env.get("VERTEX_PROJECT") or None
         model = env.get("VERTEX_MODEL") or None
-        if project is not None and not PROJECT_ID.match(project):
+        region = env.get("VERTEX_REGION") or DEFAULT_VERTEX_REGION
+        if project is not None and not PROJECT_ID.fullmatch(project):
             raise ConfigError("VERTEX_PROJECT is not a project id")
-        if model is not None and not MODEL_NAME.match(model):
+        if model is not None and (not MODEL_NAME.fullmatch(model) or ".." in model):
             raise ConfigError("VERTEX_MODEL is not a model name")
+        if region not in EU_REGIONS:
+            raise ConfigError("VERTEX_REGION is not a region in the EU")
         api_url = env.get("API_URL", "http://api:8080")
         if cloud and not api_url.startswith("https://"):
             raise ConfigError("in the cloud API_URL is https")
@@ -67,7 +88,7 @@ class Settings:
             api_url=api_url,
             agents_token=token,
             vertex_project=project,
-            vertex_region=env.get("VERTEX_REGION", "europe-west4"),
+            vertex_region=region,
             vertex_model=model,
             cloud=cloud,
         )
@@ -95,7 +116,9 @@ class SupportAnswer(BaseModel):
 ModelFactory = Callable[[Settings, httpx.Client], Model | None]
 
 
-def vertex_model(settings: Settings, client: httpx.Client) -> Model | None:
+def vertex_model(
+    settings: Settings, client: httpx.Client, *, timeout_seconds: float = TIMEOUT_SECONDS
+) -> Model | None:
     if settings.vertex_project is None or settings.vertex_model is None:
         return None
     return VertexGemini(
@@ -104,6 +127,7 @@ def vertex_model(settings: Settings, client: httpx.Client) -> Model | None:
         model=settings.vertex_model,
         token=metadata_token(client),
         client=client,
+        timeout_seconds=timeout_seconds,
     )
 
 

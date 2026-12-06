@@ -146,3 +146,40 @@ def test_a_question_must_be_one_to_five_hundred_characters(question):
 def test_a_model_that_says_nothing_is_an_error():
     with pytest.raises(ModelError):
         answer("hello", model=ScriptedModel([Reply()]), payments=payments())
+
+
+def test_the_loop_stops_asking_the_model_when_its_deadline_has_passed():
+    now = [0.0]
+
+    def slow(_system, _turns, _tools):
+        now[0] += 40  # one model call takes 40 s
+        return Reply(tool_calls=(ToolCall("get_payment", {"payment_id": PAID}),))
+
+    result = answer("q", model=ScriptedModel(slow), payments=payments(), clock=lambda: now[0])
+
+    assert result.handed_off
+    assert result.handoff_reason == "the assistant did not reach an answer"
+    assert result.tools_used == ("get_payment",)  # the second call was never made
+
+
+def test_a_longer_deadline_lets_a_slow_model_finish():
+    now = [0.0]
+    replies = [
+        Reply(tool_calls=(ToolCall("get_payment", {"payment_id": PAID}),)),
+        Reply(text=f"Payment {PAID} is paid."),
+    ]
+
+    def slow(_system, _turns, _tools):
+        now[0] += 40
+        return replies.pop(0)
+
+    result = answer(
+        "q",
+        model=ScriptedModel(slow),
+        payments=payments(),
+        clock=lambda: now[0],
+        deadline_seconds=40 * MAX_STEPS,
+    )
+
+    assert not result.handed_off
+    assert result.text == f"Payment {PAID} is paid."

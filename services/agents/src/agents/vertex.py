@@ -118,8 +118,10 @@ class VertexGemini:
         model: str,
         token: Callable[[], str],
         client: httpx.Client,
+        timeout_seconds: float = TIMEOUT_SECONDS,
     ) -> None:
         self._model = model
+        self._timeout = timeout_seconds
         self._token = token
         self._client = client
         self._url = (
@@ -151,7 +153,7 @@ class VertexGemini:
                 self._url,
                 json=body,
                 headers={"authorization": f"Bearer {self._token()}"},
-                timeout=TIMEOUT_SECONDS,
+                timeout=self._timeout,
             )
         except httpx.HTTPError as error:
             raise ModelError(
@@ -160,4 +162,9 @@ class VertexGemini:
         if response.status_code != httpx.codes.OK:
             # The body can echo the request; only the status is kept.
             raise ModelError(f"Vertex AI answered {response.status_code}")
-        return _reply(response.json())
+        try:
+            return _reply(response.json())
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            # A 200 whose body is not Vertex AI's documented shape: one more way for the
+            # model to be unusable, not a crash of the caller. The body is never quoted.
+            raise ModelError("Vertex AI's answer was not in the expected shape") from error

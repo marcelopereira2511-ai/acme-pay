@@ -58,7 +58,13 @@ Each step that spends money or changes the cloud is the owner's to approve.
 - Forced row-level security binds a table's owner, and the migrator is neither a superuser nor
   `BYPASSRLS` (checked 2026-12-04). `seed-run.sh` therefore turns FORCE off for its inserts and on
   again after; the API's role is not the owner, so RLS applies to it either way.
-- The seed SQL predates migrations 0008 to 0010 (outbox triggers, the reports views). It has not been
-  run against them yet; the temporary database is where that gets found out.
+- The seed SQL predates migrations 0008 to 0010 (outbox triggers, the reports views). On 2026-12-06 it was
+  run, through `seed-run.sh` as written, against a scratch Postgres migrated through 0010 as an owner that is
+  neither a superuser nor `BYPASSRLS` (like the Cloud SQL `migrator`): 20 merchants, 1 000 memberships and
+  1 000 payments went in, and the API's role read 50 payments for one merchant and none without one.
+  `sh load-tests/cloud/check-seed-local.sh` repeats it (Docker, Node and the `acme-pay/backend:local` image).
+  It has still not run in the cloud. The script refuses any database but `acme_pay_load`, and forces again only
+  the tables that were forced: one table (`unlinked_proofs`, migration 0006) is deliberately not forced, because
+  `SECURITY DEFINER` triggers write to it, and forcing it would break the erasure of an account.
 - The k6 image has its users' tokens in it, valid four hours and only for the temporary issuer.
   Delete the image in step 7.

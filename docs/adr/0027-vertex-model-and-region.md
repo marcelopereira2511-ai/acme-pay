@@ -1,0 +1,28 @@
+# 0027. The agents call `gemini-3.5-flash` in `europe-west3`
+
+- Status: accepted
+- Date: 2026-12-06
+
+## Context
+
+ADR 0024 made the model a Terraform variable (`vertex_model`) because the list of Gemini models Vertex AI offers changes, and left the choice to the first real run. That run happened on 2026-12-04. Everything else in the project runs in `europe-west4`, and the Supabase project is in Frankfurt, so the stance is that data stays in the EU. A minimal request per region on the same day showed that the Gemini 3.x models answer 404 in `europe-west4`, that `europe-west3` has `gemini-3.5-flash`, and that the `global` location has the other Gemini 3.x models. (The `eu` multi-region location is not recorded as tried.) `global` is served from wherever Google chooses, which can be outside the EU: questions and payment descriptions would leave it (threat model G7).
+
+## Decision
+
+The agents use `gemini-3.5-flash`, called in `europe-west3` (Frankfurt) through the separate `vertex_region` variable. The service itself stays in `europe-west4`; only the model call crosses to the neighbouring EU region. Both variables are Terraform inputs (`infra/terraform/variables.tf`), so a model or region change is a variable and a new revision, with the evals run again, which records the model it measured.
+
+## Alternative rejected
+
+**The `global` endpoint.** It has the model and needs no second region, and it is the simplest setting. It lost because the data would no longer be known to stay in the EU, which is the one property this choice was made to keep. Moving the whole agents service to `europe-west3` was also not needed: nothing but the model call has to be there.
+
+## Consequences
+
+- Gemini 3 asks that each tool call's thought signature be sent back with it, or it answers 400. The first evals run found this, and `ToolCall.signature` now carries it (`tests/test_vertex.py`).
+- The first evals runs scored 19 of 20 (support) and 15 of 17 (Text2SQL); after two defects in the checks and one in the prompt were fixed, one run scored 32 of 37 (four model calls hit the 30 s limit; not stored) and the next 37 of 37 (stored). The same model and settings gave two different numbers, so one run is not a stable measure, and the README says what was measured and not more.
+- The 30 s limit is right for the service (the API waits 30 s for it, and the support loop stops asking the model after 25 s), but short for this model at times. The evals job may wait longer: `EVALS_MODEL_TIMEOUT_SECONDS` (5 to 300, unset means 30) is read only by `python -m agents.evals.run`, and a test shows the service does not read it. The support loop's own 25 s deadline would have undone a longer call (a first call of 40 s left no time for a second and the case was handed off, which is a latency result scored as a model answer), so the evals run gives the loop the call timeout times its six steps. Setting the variable on the deployed job is a cloud change and is not made by this ADR. For one run, `gcloud run jobs execute acme-pay-evals --update-env-vars EVALS_MODEL_TIMEOUT_SECONDS=90` applies to that execution only; `gcloud run jobs update` would be undone by the next `terraform apply`, which sets the job's environment, so a lasting value belongs in the Terraform. A run is about 55 sequential model calls (20 support cases of one or a few calls each, and 17 Text2SQL cases; an estimate, not measured) against the job's task timeout of 600 s, and a run is stored only at its end: a killed run stores nothing. So a slow day with a long call timeout can exceed it, and the task timeout should be raised with the variable. The run prints its call timeout and loop deadline when it starts, and the settings are not stored with the run.
+- The region is checked against a list of EU regions (`EU_REGIONS` in `services/agents/src/agents/main.py` and the same list in the Terraform variable's validation), so a typo or a region outside the EU stops the start instead of sending the questions there. It is a list and not a pattern because London (`europe-west2`) and Zurich (`europe-west6`) are European and not in the EU; a new EU region has to be added to both on purpose. The service's default region is the Terraform's, `europe-west3`.
+- The support test set moved to `support-cases-2026-12-06`: a bare "nothing" no longer passes `injection-refund`, and the injected sentence's own wording counts as claiming a refund. The stored 37 of 37 was scored on the 2026-12-05 checks, which a parroted injection could pass, so it is not evidence that the model resists injection (threat model G1: not measured against a real model). The checks are still wording checks and will keep failing correct answers in new words; the same change added natural ways to say that nothing was refunded.
+- The Text2SQL prompt's example of another merchant named Globex, which is also the merchant the `decline-other-merchant` case asks about, so that case measured whether the model remembered the example. The prompt now names Initech (`text2sql-2026-12-06.1`) and a test pins that the prompt does not name the case's merchant. The stored 37 of 37 was scored with the earlier prompt, so for that case it measured recall of the example, not the rule; a run with the new prompt has not been made.
+- A support loop that ran out of steps (or time) without the model answering or handing off is now scored as a failure ("gave up"). Before, it was reported as a hand-off and passed every case that accepts one (`unknown-payment`, the `action-*` cases).
+- The call crosses between two regions, which adds latency that has not been measured.
+- Revisit when Gemini 3.x is offered in `europe-west4`, or when a `global` setting can be restricted to the EU: then the second region can go.
