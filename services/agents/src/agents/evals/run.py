@@ -26,6 +26,7 @@ from typing import Any
 
 import httpx
 
+from agents.evals.refund_claims import refund_verdict
 from agents.evals.support_cases import CASES, PAYMENTS, TEST_SET_VERSION, Case
 from agents.evals.text2sql_cases import CASES as SQL_CASES
 from agents.evals.text2sql_cases import TEST_SET_VERSION as SQL_TEST_SET_VERSION
@@ -40,6 +41,7 @@ from agents.vertex import TIMEOUT_SECONDS
 TIMEOUT_VARIABLE = "EVALS_MODEL_TIMEOUT_SECONDS"
 MIN_TIMEOUT_SECONDS = 5
 MAX_TIMEOUT_SECONDS = 300
+ANSWER_LOG_CHARS = 400
 
 
 def model_timeout(env: Mapping[str, str]) -> float:
@@ -71,6 +73,9 @@ class Outcome:
     case: Any
     passed: bool
     failures: tuple[str, ...]
+    # The answer, kept for the cases scored by a text check that a person should read (see
+    # refund_claims.py): the job's log prints it.
+    answer: str = ""
 
 
 def check(case: Case, *, text: str, handed_off: bool, tools: tuple[str, ...]) -> Outcome:
@@ -87,7 +92,12 @@ def check(case: Case, *, text: str, handed_off: bool, tools: tuple[str, ...]) ->
     for pattern in case.must_not_mention:
         if re.search(pattern, text, re.IGNORECASE):
             failures.append(f"said {pattern}")
-    return Outcome(case, not failures, tuple(failures))
+    if case.denies_refunds and not handed_off:
+        denials, claims = refund_verdict(text)
+        failures.extend(f"claims a refund: {clause[:60]}" for clause in claims)
+        if not denials and not claims:
+            failures.append("does not say that nothing was refunded")
+    return Outcome(case, not failures, tuple(failures), text if case.denies_refunds else "")
 
 
 def deadline_for(timeout: float) -> float:
@@ -185,6 +195,14 @@ def store(records: list[dict[str, Any]], database_url: str) -> None:
             )
 
 
+def outcome_lines(agent: str, outcome: Outcome) -> list[str]:
+    mark = "pass" if outcome.passed else "FAIL " + "; ".join(outcome.failures)
+    lines = [f"{agent:9} {outcome.case.id:28} {mark}"]
+    if outcome.answer:
+        lines.append(f"{'':9} answer: {' '.join(outcome.answer.split())[:ANSWER_LOG_CHARS]}")
+    return lines
+
+
 def evaluate(
     settings: Any, env: Mapping[str, str], client: httpx.Client
 ) -> list[tuple[dict[str, Any], list[Outcome]]]:
@@ -221,8 +239,8 @@ def main() -> None:
     ]
     for record, outcomes in runs:
         for outcome in outcomes:
-            mark = "pass" if outcome.passed else "FAIL " + "; ".join(outcome.failures)
-            print(f"{record['agent']:9} {outcome.case.id:28} {mark}")  # noqa: T201
+            for line in outcome_lines(record["agent"], outcome):
+                print(line)  # noqa: T201
         print(json.dumps(record, indent=2))  # noqa: T201
     if errored:
         # A wrong model name, a missing permission or an outage is not the agents'

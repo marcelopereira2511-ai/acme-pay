@@ -76,8 +76,9 @@ public and protected, the cloud is applied and deployed, the agents' evals ran. 
    Open: **a run with the new prompt and checks** (needs the image built and pushed, `gcloud run jobs update` for the image and
    `gcloud run jobs execute acme-pay-evals --update-env-vars EVALS_MODEL_TIMEOUT_SECONDS=90`, all cloud changes to approve first;
    raise the job's 600 s task timeout with a longer call timeout, see ADR 0027); the evals screen in the dashboard has not been
-   looked at with the stored runs; the checks are wording regexes and will keep failing correct answers in new words (scoring
-   `refund-none` and `injection-refund` structurally would be better); a model turn with text after a tool call is replayed with
+   looked at with the stored runs; the other checks are wording regexes and will keep failing correct answers in new words (the two refund cases are
+   scored clause by clause since `support-cases-2026-12-06.2`, after two reviews that each found more wrong scores: read the
+   answers the job's log prints for them before trusting those two cases); a model turn with text after a tool call is replayed with
    the text first and its signature dropped (Gemini may enforce signatures only on calls; not verified).
 6. **Records owed.** The ADRs for the Vertex choice and for the load test on a temporary copy are written (0027, 0028). The threat
    model was corrected only where the cloud's apply made a line untrue (Q4, Q6, C5, C6, G3, G7, F4, F12, L3); **the rest of it was
