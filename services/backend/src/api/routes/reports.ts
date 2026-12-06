@@ -66,9 +66,9 @@ export function registerReportRoutes(app: FastifyInstance, deps: ApiDependencies
     }
     const guarded = await guardSql(proposal.sql);
     if (!guarded.ok) {
-      // The query, not the reason, is what someone may want to look at; neither goes
-      // to the log, which holds no question text. The count is what is alerted on.
-      request.log.warn({ reason: guarded.reason }, ALERT_MESSAGES.queryRefused);
+      // Neither the query nor the reason goes to the log: the log holds no question text,
+      // and the reason quotes names taken from the model's SQL. The count is what is alerted on.
+      request.log.warn(ALERT_MESSAGES.queryRefused);
       throw new HttpError(
         HTTP_UNPROCESSABLE,
         "query_not_allowed",
