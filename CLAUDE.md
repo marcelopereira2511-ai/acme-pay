@@ -42,8 +42,9 @@ for cloud work, so the deploy should follow soon after the code is ready.
 ## Pending tasks (updated 2026-12-06; this is the list to start from, and to change when one moves)
 
 Everything else in this file is history and reference. State: the whole project is built, the repository is
-public and protected, the cloud is applied and deployed, the agents' evals ran. `main` was at pull request
-47 before the one that wrote this list. Only what follows is open, in the order to do it:
+public and protected, the cloud is applied and deployed, the agents' evals ran. `main` is at pull request
+51. What Claude can do without the owner is done (2026-12-06: PRs 48 to 50); what follows needs the owner's hand or
+explicit approval of a cloud change. Only this is open, in the order to do it:
 
 1. **Cloud load test (read scenario, 1, 2 and 4 API instances).** The plan, with what it cannot measure and why,
    is `load-tests/cloud/README.md`. Done and merged (PR 46): the shared module `load-tests/people.mjs`, the preparer, the three
@@ -80,11 +81,19 @@ public and protected, the cloud is applied and deployed, the agents' evals ran. 
    scored clause by clause since `support-cases-2026-12-06.2`, after two reviews that each found more wrong scores: read the
    answers the job's log prints for them before trusting those two cases); a model turn with text after a tool call is replayed with
    the text first and its signature dropped (Gemini may enforce signatures only on calls; not verified).
-6. **Records owed.** The ADRs for the Vertex choice and for the load test on a temporary copy are written (0027, 0028). The threat
-   model was corrected only where the cloud's apply made a line untrue (Q4, Q6, C5, C6, G3, G7, F4, F12, L3); **the rest of it was
-   not read again against what is deployed**, and the cloud as built is still not observed (see its "Not examined").
+6. **Records.** The ADRs for the Vertex choice and for the load test on a temporary copy are written (0027, 0028), and the threat
+   model was read again on 2026-12-06 against the code and, with read-only calls, the deployed cloud (PR 50; its header names what
+   was read back and what was not). Still not read back: Secret Manager's and the other IAM bindings, Pub/Sub, BigQuery, GitHub's
+   settings. The design gaps it records (C10 the deployer's reach over the migration job, C11 no egress control, C12 no certificate
+   check on the database link, T3 no memory cap for generated queries) are decisions to take, not defects to patch.
 7. **The owner's, no code.** The ten-year accounting period (an accountant or a lawyer); no legal texts (decided). The repository
    is public, so the README is the CV page: read it once as a stranger would.
+8. **Found by the read-back of 2026-12-06, to decide.** (a) Account erasure is off in the cloud: `AUTH_ADMIN_KEY` is not set on the
+   deployed API, so erasure answers 503 there (the real erasure of 2026-12-04 ran on the laptop). Either the owner sets the secret
+   (`auth-admin-key`; it can delete any Supabase user) or the README says plainly that cloud erasure is not enabled. (b) The deployed
+   `acme-pay-agents` service runs image `a421da0`, built on the laptop; `main` has changed since (timeouts, the EU region list, the
+   Text2SQL prompt, the clause-level refund checks), so the cloud runs the old code until the images are rebuilt and deployed (the
+   `deploy` workflow does all four, with the owner's approval on `production`). (c) Cloud SQL's deletion protection is off.
 
 ### How to operate it (machine facts, found the hard way)
 
