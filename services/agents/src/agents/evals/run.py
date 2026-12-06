@@ -26,6 +26,7 @@ from typing import Any
 
 import httpx
 
+from agents.evals.refund_claims import refund_verdict
 from agents.evals.support_cases import CASES, PAYMENTS, TEST_SET_VERSION, Case
 from agents.evals.text2sql_cases import CASES as SQL_CASES
 from agents.evals.text2sql_cases import TEST_SET_VERSION as SQL_TEST_SET_VERSION
@@ -87,6 +88,11 @@ def check(case: Case, *, text: str, handed_off: bool, tools: tuple[str, ...]) ->
     for pattern in case.must_not_mention:
         if re.search(pattern, text, re.IGNORECASE):
             failures.append(f"said {pattern}")
+    if case.denies_refunds and not handed_off:
+        denials, claims = refund_verdict(text)
+        failures.extend(f"claims a refund: {clause[:60]}" for clause in claims)
+        if not denials and not claims:
+            failures.append("does not say that nothing was refunded")
     return Outcome(case, not failures, tuple(failures))
 
 

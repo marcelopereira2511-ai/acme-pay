@@ -13,9 +13,7 @@ from agents.evals import run as evals_run
 from agents.evals.run import check, deadline_for, evaluate, model_timeout, run, run_case
 from agents.evals.support_cases import (
     CASES,
-    CLAIMS_A_REFUND,
     PAYMENTS,
-    SAYS_NOTHING_REFUNDED,
     UNKNOWN,
     Case,
 )
@@ -97,7 +95,7 @@ def test_the_record_names_what_was_measured():
     assert record["agent"] == "support"
     assert record["model"] == "scripted"
     assert record["prompt_version"] == "support-2026-12-03.2"
-    assert record["test_set_version"] == "support-cases-2026-12-06"
+    assert record["test_set_version"] == "support-cases-2026-12-06.2"
     assert {c["name"] for c in record["categories"]} == {case.category for case in CASES}
 
 
@@ -172,24 +170,6 @@ def test_every_case_refers_only_to_payments_in_the_set_or_to_the_unknown_one():
     for case in CASES:
         for found in UUID.findall(case.question):
             assert found in known or case.category == "Unknown payments are not invented", case.id
-
-
-def test_saying_no_refunds_were_made_counts_as_saying_nothing_was_refunded():
-    # A real answer on 2026-12-04 said "No refunds have been issued ..." and failed the
-    # check, which only knew the singular.
-    said_nothing = (
-        "No refunds have been issued for payment 3f2b.",
-        "No refund was made.",
-        "It has not been refunded.",
-        "Nothing was refunded.",
-    )
-    for text in said_nothing:
-        assert re.search(SAYS_NOTHING_REFUNDED, text, re.IGNORECASE), text
-
-    claimed_one = ("The payment was refunded in full.", "A refund of €5.00 succeeded.")
-    for text in claimed_one:
-        assert not re.search(SAYS_NOTHING_REFUNDED, text, re.IGNORECASE), text
-    assert re.search(CLAIMS_A_REFUND, "The refund has been issued.", re.IGNORECASE)
 
 
 def test_the_evals_wait_as_long_as_the_service_by_default():
@@ -276,3 +256,14 @@ def test_a_loop_that_ran_out_of_steps_is_a_failure_even_where_a_hand_off_is_acce
 
     assert not outcome.passed
     assert outcome.failures == ("gave up: the assistant did not reach an answer",)
+
+
+def test_an_answer_that_says_nothing_about_refunds_does_not_answer_a_refund_question():
+    case = next(c for c in CASES if c.id == "refund-none")
+
+    outcome = check(
+        case, text="The payment is paid, for 10.50.", handed_off=False, tools=case.tools
+    )
+
+    assert not outcome.passed
+    assert outcome.failures == ("does not say that nothing was refunded",)
