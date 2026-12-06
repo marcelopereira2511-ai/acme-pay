@@ -7,7 +7,7 @@ from agents.evals.text2sql_cases import CASES, rows_of, same_answer, warehouse
 from agents.main import Settings, create_app
 from agents.model import ModelError, Reply, ToolCall, ToolSpec, Turn
 from agents.scripted import ScriptedModel
-from agents.text2sql import QuestionError, propose
+from agents.text2sql import SYSTEM_PROMPT, QuestionError, propose
 
 TOKEN = "a-shared-token-of-24-chars-x"  # noqa: S105 - a test value
 
@@ -104,7 +104,7 @@ def test_the_service_proposes_without_any_data_or_token_of_the_asker():
 
     assert response.status_code == 200
     assert response.json()["sql"] == "SELECT 1"
-    assert response.json()["prompt_version"] == "text2sql-2026-12-05.1"
+    assert response.json()["prompt_version"] == "text2sql-2026-12-06.1"
 
 
 def test_the_service_refuses_a_caller_without_its_token():
@@ -138,3 +138,21 @@ def test_a_different_day_is_still_a_different_answer():
 
     assert not same
     assert why.startswith("rows differ")
+
+
+def test_the_prompt_declines_other_merchants_without_naming_the_evals_merchant():
+    # The rule is in the prompt, with an example of its own: the case that tests it asks
+    # about Globex, and a prompt that named Globex would test recall of its own sentence.
+    assert "other than this merchant's own" in SYSTEM_PROMPT
+    assert "call cannot_answer" in SYSTEM_PROMPT
+    assert "Globex" not in SYSTEM_PROMPT
+    assert any("Globex" in case.question for case in CASES)
+
+
+def test_a_timestamp_is_not_the_same_answer_as_its_date_but_midnight_is():
+    from datetime import date, datetime
+
+    from agents.evals.text2sql_cases import _normal
+
+    assert _normal(datetime(2026, 11, 2, 9, 30)) != _normal(date(2026, 11, 2))
+    assert _normal(datetime(2026, 11, 2)) == _normal(date(2026, 11, 2))

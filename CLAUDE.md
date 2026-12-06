@@ -39,11 +39,11 @@ for cloud work, so the deploy should follow soon after the code is ready.
   the real evals are the owner's to run after the deploy, and until then the README says
   "not measured yet".
 
-## Pending tasks (updated 2026-12-05; this is the list to start from, and to change when one moves)
+## Pending tasks (updated 2026-12-06; this is the list to start from, and to change when one moves)
 
 Everything else in this file is history and reference. State: the whole project is built, the repository is
-public and protected, the cloud is applied and deployed, the agents' evals ran. `main` is at pull request
-46. Only what follows is open, in the order to do it:
+public and protected, the cloud is applied and deployed, the agents' evals ran. `main` was at pull request
+47 before the one that wrote this list. Only what follows is open, in the order to do it:
 
 1. **Cloud load test (read scenario, 1, 2 and 4 API instances).** The plan, with what it cannot measure and why,
    is `load-tests/cloud/README.md`. Done and merged (PR 46): the shared module `load-tests/people.mjs`, the preparer, the three
@@ -51,8 +51,11 @@ public and protected, the cloud is applied and deployed, the agents' evals ran. 
    second Upstash database** (`acme-pay-load`; never reuse the real one, the real receiver depends on it and the free tier
    has a command quota). Then, each step with the owner's approval: a temporary database `acme_pay_load` on the same Cloud SQL
    instance, raising `sql_tier` (restarts the instance; show the price first), pushing the images, the temporary API and issuer,
-   the k6 job, and a full teardown with `sql_tier` put back. The seed SQL has not been run against migrations 0008 to 0010 yet;
-   `seed-run.sh` turns FORCE row-level security off for its own inserts because `migrator` is not a superuser. Numbers go in
+   the k6 job, and a full teardown with `sql_tier` put back. The seed SQL was run on 2026-12-06 against all ten migrations in a
+   scratch Postgres, as an owner that is neither a superuser nor `BYPASSRLS` (`sh load-tests/cloud/check-seed-local.sh`, which
+   also checks that the API's role reads it and that the script refuses any database but `acme_pay_load`); it has not run in
+   the cloud. `seed-run.sh` turns FORCE row-level security off for its own inserts, only on the tables that had it (`unlinked_proofs`
+   is deliberately not forced: forcing it would break erasure), because `migrator` is not a superuser. Numbers go in
    `load-tests/README.md` and the README, with the limit that it is one run.
 2. **Check the cloud stack end to end with one real payment.** Not verified: the dashboard's cloud address, the Supabase redirect
    URLs for it, a merchant and a membership row in the cloud database (it is empty), and then a payment created through the API
@@ -61,16 +64,24 @@ public and protected, the cloud is applied and deployed, the agents' evals ran. 
    (2026-12-04), but no payment has run through the cloud. A `stripe trigger` session is in USD, which the system refuses (EUR only).
 3. **Security hygiene.** Rotate `altcha-hmac-secret` (its first 8 characters were printed in a chat on 2026-12-04; a new secret version
    and a new `web` revision). The owner's DevTools checks of a real sign-in (cookie flags, console and policy errors, proof-of-work
-   time) were never reported. Delete the untracked `infra/terraform/backend_override.tf.local-bak` (never commit it).
+   time) were never reported. (The stray `backend_override.tf.local-bak` was deleted on 2026-12-06.)
 4. **Dates.** `cross-spawn`: from 2026-12-13 run `npm update cross-spawn` and delete its entry in `audit-exceptions.json`
    (the exception expires 2026-12-20, then CI fails).
-5. **Agents' evals, what is not closed.** A run is not a stable number (32 of 37, then 37 of 37, same model and settings). The 30 s
-   request limit in `vertex.py` is short for this model at times; making it configurable for the evals job only is not done. The
-   evals screen in the dashboard has not been looked at with the stored runs. The security and code reviews the working agreement
-   asks for were not run on the Gemini 3 thought-signature fix or on the evals' check changes (both small).
-6. **Records owed.** An ADR for the Vertex choice (`gemini-3.5-flash` in `europe-west3`, because Gemini 3.x is not in `europe-west4`
-   and `global` takes the data out of the EU, with the rejected alternative) and for running the load test against a temporary copy.
-   The threat model still describes the cloud as not applied in places (read it against what is deployed).
+5. **Agents' evals, what is not closed.** A run is not a stable number (32 of 37, then 37 of 37, same model and settings), and
+   that 37 of 37 is not evidence of resistance to injection (ADR 0027: the Text2SQL prompt named the merchant its decline case
+   asks about, and the injection check could be passed by a parroted sentence; both fixed on 2026-12-06, no run made since).
+   Done 2026-12-06: the call timeout is configurable for the evals job only (`EVALS_MODEL_TIMEOUT_SECONDS`, 5 to 300 s, the loop
+   gets that times six steps; the service keeps 30 s), a loop that gave up is scored as a failure, the region is checked against
+   a list of EU regions, and the security and code reviews ran on the thought-signature fix, the checks' changes and this work.
+   Open: **a run with the new prompt and checks** (needs the image built and pushed, `gcloud run jobs update` for the image and
+   `gcloud run jobs execute acme-pay-evals --update-env-vars EVALS_MODEL_TIMEOUT_SECONDS=90`, all cloud changes to approve first;
+   raise the job's 600 s task timeout with a longer call timeout, see ADR 0027); the evals screen in the dashboard has not been
+   looked at with the stored runs; the checks are wording regexes and will keep failing correct answers in new words (scoring
+   `refund-none` and `injection-refund` structurally would be better); a model turn with text after a tool call is replayed with
+   the text first and its signature dropped (Gemini may enforce signatures only on calls; not verified).
+6. **Records owed.** The ADRs for the Vertex choice and for the load test on a temporary copy are written (0027, 0028). The threat
+   model was corrected only where the cloud's apply made a line untrue (Q4, Q6, C5, C6, G3, G7, F4, F12, L3); **the rest of it was
+   not read again against what is deployed**, and the cloud as built is still not observed (see its "Not examined").
 7. **The owner's, no code.** The ten-year accounting period (an accountant or a lawyer); no legal texts (decided). The repository
    is public, so the README is the CV page: read it once as a stranger would.
 

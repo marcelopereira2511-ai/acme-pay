@@ -90,6 +90,8 @@ class Answer:
     tools_used: tuple[str, ...] = field(default_factory=tuple)
     model: str = ""
     prompt_version: str = PROMPT_VERSION
+    # The loop ran out of time or steps without the model answering or handing off.
+    gave_up: bool = False
 
 
 class QuestionError(ValueError):
@@ -134,6 +136,7 @@ def answer(
     model: Model,
     payments: Payments,
     clock: Callable[[], float] = time.monotonic,
+    deadline_seconds: float = DEADLINE_SECONDS,
 ) -> Answer:
     question = question.strip()
     if not question or len(question) > MAX_QUESTION_CHARS:
@@ -141,7 +144,7 @@ def answer(
 
     turns: list[Turn] = [Turn(role="user", text=question)]
     used: list[str] = []
-    deadline = clock() + DEADLINE_SECONDS
+    deadline = clock() + deadline_seconds
     for _ in range(MAX_STEPS):
         if clock() >= deadline:
             break
@@ -162,5 +165,10 @@ def answer(
                 Turn(role="tool", tool_name=call.name, tool_result=json.loads(json.dumps(result)))
             )
     return Answer(
-        HANDOFF_ANSWER, True, "the assistant did not reach an answer", tuple(used), model.name
+        HANDOFF_ANSWER,
+        True,
+        "the assistant did not reach an answer",
+        tuple(used),
+        model.name,
+        gave_up=True,
     )

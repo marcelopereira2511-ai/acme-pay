@@ -28,3 +28,7 @@ Phase 9 of the plan asks a merchant's question in words to be answered from thei
 ## Consequences
 
 A merchant can ask, for example, "how much was refunded each month" and get rows, without anyone writing an endpoint for it. The allow-list is deliberately narrow: some correct queries (a regular expression, a function not listed, `= ANY(array)`) are refused, and the 422 says so. A declined question returns the model's reason. Rows come as the driver gives them: bigint and numeric as strings, float8 as numbers, times as ISO strings, days in UTC. A query the guard passed but the database refused as not allowed is logged with the same alert as a refusal, since the two then disagree. The evals run on DuckDB, not Postgres, so a query that only one of them accepts can pass or fail unfairly; the reference queries were written to run on both. Nothing has run against Vertex AI. There is no screen: like the support agent, the reports assistant is reached through the API (`POST /v1/reports/questions`) and its scores appear on the evals screen.
+
+## Addendum 2026-12-06
+
+The test-set and prompt versions named above have moved since: the Text2SQL prompt is now `text2sql-2026-12-06.1` (its example of another merchant no longer names the one its test asks about, see [ADR 0027](0027-vertex-model-and-region.md)). Each stored run records the versions it was scored with.

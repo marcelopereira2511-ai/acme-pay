@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from agents.evals.support_cases import PAID, PAYMENTS
 from agents.main import ConfigError, Settings, create_app
-from agents.model import ModelError, Reply, ToolCall
+from agents.model import ModelError, Reply, ToolCall, Turn
 from agents.scripted import ScriptedModel
 
 MERCHANT = "00000000-0000-4000-8000-000000000001"
@@ -110,3 +110,66 @@ def test_settings_refuse_what_only_a_laptop_may_do():
     cloud = Settings.from_env({"K_SERVICE": "acme-pay-agents", "API_URL": "https://api.run.app"})
     assert cloud.cloud
     assert cloud.agents_token is None
+
+
+@pytest.mark.parametrize(
+    "region",
+    [
+        "us-central1",
+        "global",
+        "attacker.example/x?",
+        "europe-west3\n",
+        "europe",
+        "europe-west2",  # London, not in the EU
+        "europe-west6",  # Zurich, not in the EU
+    ],
+)
+def test_settings_refuse_a_region_outside_the_eu(region):
+    with pytest.raises(ConfigError, match="VERTEX_REGION"):
+        Settings.from_env({**LOCAL, "VERTEX_REGION": region})
+
+
+@pytest.mark.parametrize("name", ["gemini..x", "gemini-3.5-flash\n"])
+def test_settings_refuse_a_model_name_with_dots_or_a_newline(name):
+    with pytest.raises(ConfigError, match="VERTEX_MODEL"):
+        Settings.from_env({**LOCAL, "VERTEX_MODEL": name})
+
+
+def test_settings_refuse_a_project_id_with_a_newline():
+    with pytest.raises(ConfigError, match="VERTEX_PROJECT"):
+        Settings.from_env({**LOCAL, "VERTEX_PROJECT": "acme-pay-demo\n"})
+
+
+def test_the_region_defaults_to_frankfurt_and_an_empty_one_is_the_default():
+    assert Settings.from_env(LOCAL).vertex_region == "europe-west3"
+    assert Settings.from_env({**LOCAL, "VERTEX_REGION": ""}).vertex_region == "europe-west3"
+    assert Settings.from_env({**LOCAL, "VERTEX_REGION": "europe-west4"}).vertex_region == (
+        "europe-west4"
+    )
+
+
+def test_the_service_keeps_its_thirty_seconds_whatever_the_evals_variable_says():
+    from agents.main import vertex_model
+
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if "metadata.google.internal" in str(request.url):
+            return httpx.Response(200, json={"access_token": "ya29.t", "expires_in": 3600})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+    settings = Settings.from_env(
+        {
+            **LOCAL,
+            "VERTEX_PROJECT": "acme-pay-demo",
+            "VERTEX_MODEL": "gemini-test",
+            "EVALS_MODEL_TIMEOUT_SECONDS": "300",
+        }
+    )
+    model = vertex_model(settings, httpx.Client(transport=httpx.MockTransport(handler)))
+    assert model is not None
+
+    model.reply("s", [Turn(role="user", text="q")], [])
+
+    assert seen[-1].extensions["timeout"]["read"] == 30

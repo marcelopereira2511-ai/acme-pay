@@ -77,6 +77,15 @@ variable "vertex_region" {
   description = "Region of the Vertex AI endpoint. Not the same as `region`: the Gemini 3.x models are not offered in europe-west4, and the global endpoint would take the data out of the EU. Checked on 2026-12-04: gemini-3.5-flash answers in europe-west3."
   type        = string
   default     = "europe-west3"
+
+  validation {
+    # The same list as EU_REGIONS in services/agents/src/agents/main.py (London and Zurich are not in the EU).
+    condition = contains([
+      "europe-west1", "europe-west3", "europe-west4", "europe-west8", "europe-west9", "europe-west10",
+      "europe-west12", "europe-north1", "europe-north2", "europe-southwest1", "europe-central2",
+    ], var.vertex_region)
+    error_message = "vertex_region must be a region in the EU: the data stays in the EU (ADR 0027)."
+  }
 }
 
 variable "trust_proxy_hops" {
