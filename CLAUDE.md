@@ -59,7 +59,91 @@ for cloud work, so the deploy should follow soon after the code is ready.
 - **Test payments** are Stripe's test mode only (no real money; the code refuses live keys and live events). The owner does the real
   sign-in and types the test card (`4242 4242 4242 4242`, any future date, any CVC); Claude never enters card or password data.
 
+## Final stretch plan (decided 2026-12-07; read this first)
+
+The owner wants every gap below built, then a real test payment, then a last audit on specifications they will give, then the
+deploy and the demo video. **Order: build, real payment, last audit, deploy, record.** Do not start the audit before the owner
+gives its specifications. The "Pending tasks" list after this section still holds (items 3 to 8); this plan supersedes its
+item 2. State when this was written: `main` at pull request 56 (`7a343da`), branches cleaned (only `main` and `docs/threat-model`
+remain; the latter holds one obsolete CLAUDE.md commit that is not in `main`).
+
+**Decisions (do not ask again).**
+
+- **Merges.** The owner merges every pull request; auto-merge is off in the repository and they chose to keep it off. One pull
+  request per block of related work, branched from `main`, never stacked. After opening one, tell them its number and that CI is
+  running (a session cannot wait for CI, and `get_status` is cached and was stale once). When they say CI passed, check with
+  `gh pr view <n> --json headRefOid,statusCheckRollup` that the PR head is the commit whose seven checks succeeded.
+- **B6 is the full scope:** a balance screen computed from the ledger, Stripe disputes (`charge.dispute.*`) stored and listed, and
+  simulated payouts that post ledger entries, created by an owner or admin behind a recent second factor.
+- **D3 is outbound webhooks:** a merchant registers a URL and receives our events (payment paid, refund) signed, with a test send,
+  a delivery history and a resend; it reuses the outbox.
+- **The real payment is made locally** against Stripe's real sandbox before the audit (`STRIPE_API_BASE_URL=https://api.stripe.com`
+  in `.env`; the owner types the test card), and repeated in the cloud while recording, after the deploy.
+- **The video.** The owner will not use their voice: text captions (as in their earlier n8n, Monday and Google Drive agent video)
+  or an AI voice. Claude drives the app in the browser and explains it while the owner watches; the sign-in, the authenticator
+  code and the card are the owner's to type.
+
+**Defaults taken without asking (the owner may veto; each gets its ADR).**
+
+- **D2, e-mails:** no external provider (zero cost): in-app notifications and an e-mail outbox with a provider-agnostic sender that
+  only logs; a real provider only if the owner makes a free account later.
+- **A3 (invitations), A2 (authenticator recovery) and the existing erasure** all need the Supabase admin key (`AUTH_ADMIN_KEY`),
+  held only by the API and used after a recent second factor. They are built and stay off when the key is not set, which is the
+  cloud's state by the owner's decision of 2026-12-07; the owner decides at deploy whether to set it there.
+- **A2:** recovery codes made when the authenticator is enrolled (stored hashed, one use each), spent together with a password
+  sign-in to remove the factor through the admin API, so the person enrols again.
+- **A5:** an account with no merchant can create its own and becomes its owner (sign-up is off, so only invited people exist).
+- **B3:** a review queue for payments that failed here and that the provider says were paid, with an acknowledgement and a note
+  (the `rechecked_at` mark ADR 0018 named). It never reopens a failed payment: ADR 0018 rejected that.
+
+**The gaps** (found on 2026-12-07 by reading the dashboard's pages and the API's routes; sizes are estimates). The owner hit the
+first one on 2026-12-05: the Supabase recovery e-mail's link signs the person in, and the dashboard has no new-password form.
+
+| #   | Gap                                                                                                                                             | Today                                                                                                                 | Size |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ---- |
+| A1  | Set a new password: a forgot-password link on the login page, a new-password page for the recovery session, change password in the account page | the link signs the person in and stops; nothing in `services/web` calls `resetPasswordForEmail` or `updateUser`       | M    |
+| A2  | Recover the account when the phone with the authenticator is lost                                                                               | nothing                                                                                                               | M-L  |
+| A3  | Invite a person, who accepts                                                                                                                    | sign-up is off; people are made in Supabase's panel and given a `memberships` row by SQL                              | L    |
+| A4  | Team management: change a role, remove a member                                                                                                 | `PATCH /v1/team/:userId` exists; the Team page is read-only and there is no remove route                              | M    |
+| A5  | Create a merchant                                                                                                                               | `GET /v1/merchant` only; the demo merchant is made by SQL                                                             | M    |
+| B1  | Create a payment in the dashboard                                                                                                               | `POST /v1/payments` only, with a token; the dashboard has no create call                                              | M    |
+| B2  | Filter and search payments                                                                                                                      | the list takes a cursor and nothing else                                                                              | S-M  |
+| B3  | Resolve "failed here, paid at Stripe"                                                                                                           | an alert and "a person decides" (ADR 0018), with no screen                                                            | M-L  |
+| B4  | Retry webhook rows that failed                                                                                                                  | the inbox page and `GET /v1/webhooks/inbox` are read-only                                                             | M    |
+| B5  | CSV export of payments, ledger and reconciliation                                                                                               | only the personal-data export                                                                                         | M    |
+| B6  | Balance, payouts, disputes                                                                                                                      | none                                                                                                                  | L    |
+| C1  | Screens to ask the support agent and Text2SQL                                                                                                   | `POST /v1/support/questions` and `/v1/reports/questions` exist, with evals; the dashboard shows only the eval results | M-L  |
+| D1  | Audit log viewer                                                                                                                                | entries are written; no route reads them (F8)                                                                         | M    |
+| D2  | E-mails and notifications                                                                                                                       | no sender at all                                                                                                      | M-L  |
+| D3  | Outbound webhooks                                                                                                                               | none (the Webhook inbox is for Stripe's events)                                                                       | L    |
+| D4  | The README's Compose table says the API has "API keys"                                                                                          | there is no API-key feature: fix the text                                                                             | XS   |
+
+**Suggested blocks.** A block may be more than one pull request when one would be too large to review; nothing is stacked, so a
+pull request that needs another's code waits for its merge.
+
+1. **PR 0, docs:** this section, and D4.
+2. **Block 1, identity:** A1, then A4, A5, A3, A2.
+3. **Block 2, payments:** B1, B2, B5, B4, B3.
+4. **Block 3, operation:** D1, D3, D2.
+5. **Block 4:** C1, then B6 (it needs its own ADR, migrations and ledger rules).
+
+**What every pull request carries (the working agreement, unchanged):** tests first (red, then green), with integration tests on a
+real Postgres where the database is involved; an ADR with the rejected alternative; migrations numbered after `0010` with row-level
+security forced on every new table; the threat model updated in the same pull request (entries, findings, header date); a row in
+the README's "What the tests prove"; Biome (`sh scripts/biome-docker.sh check --write <files>`, then `check .`); an independent code
+review and, for identity, roles, money or secrets, a security review, whose findings are checked against the sources before they
+are fixed (every review so far found real overclaims); conventional commits with the Co-Authored-By trailer; a pull request
+description ending with the 🤖 line.
+
+**The owner's to do, with nothing to build:** rotate the test account's password (it was typed in a chat on 2026-12-05: Supabase
+panel, Authentication, Users; A1 will make it possible from the app); add the cloud dashboard's address to Supabase's redirect URLs;
+give their Supabase user id for the membership row in the cloud; read DevTools on a real sign-in (Claude can read the console and
+the network in the browser pane while they sign in); give the audit's specifications; delete `redis-url-load` and the second
+Upstash database when the cloud ends.
+
 ## Pending tasks (updated 2026-12-07, end of day; this is the list to start from, and to change when one moves)
+
+> The Final stretch plan above comes first; it supersedes item 2 below.
 
 Everything else in this file is history and reference. State: the whole project is built, the repository is
 public and protected, the cloud is applied and deployed, the agents' evals ran. `main` is at pull request 53, plus the one of 2026-12-07 that records the cloud load test. What Claude can do without the owner is done (PRs 48 to 52, 2026-12-06 and 07); what follows needs the owner's hand or
