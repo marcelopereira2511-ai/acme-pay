@@ -28,6 +28,7 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     "POST /v1/payments/:paymentId/refresh": 30,
     "POST /v1/payments/:paymentId/refunds": 10,
     "PATCH /v1/team/:userId": 10,
+    "DELETE /v1/team/:userId": 10,
     "POST /v1/terms/accept": 10,
     // Each question is a call to a model, which costs money.
     "POST /v1/support/questions": 10,

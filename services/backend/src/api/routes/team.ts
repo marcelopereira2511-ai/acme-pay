@@ -1,6 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { canChangeRole, hasPermission, ROLES, type Role } from "../../auth/roles.ts";
+import {
+  canChangeRole,
+  canRemoveMember,
+  hasPermission,
+  ROLES,
+  type Role,
+} from "../../auth/roles.ts";
 import { assertRecentSecondFactor } from "../../auth/step-up.ts";
 import { ALERT_MESSAGES } from "../../shared/alert-messages.ts";
 import { forbidden, notFound } from "../../shared/errors.ts";
@@ -8,6 +14,7 @@ import { parseInput } from "../../shared/validation.ts";
 import { type MerchantContext, withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
 
+const HTTP_NO_CONTENT = 204;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
 
@@ -95,6 +102,25 @@ async function changeRole(
   return member;
 }
 
+async function removeMember(context: MerchantContext, target: MemberRow): Promise<void> {
+  await context.client.query("DELETE FROM memberships WHERE merchant_id = $1 AND user_id = $2", [
+    context.merchantId,
+    target.user_id,
+  ]);
+  // Written in the same transaction: there is no removal without its audit record.
+  await context.client.query(
+    `INSERT INTO audit_log (merchant_id, actor_user_id, action, target, detail, trace_id)
+     VALUES ($1, $2, 'team.member_removed', $3, $4, $5)`,
+    [
+      context.merchantId,
+      context.identity.userId,
+      target.user_id,
+      JSON.stringify({ role: target.role }),
+      context.traceId,
+    ],
+  );
+}
+
 export function registerTeamRoutes(app: FastifyInstance, deps: ApiDependencies): void {
   app.get("/team", async (request) => {
     const query = parseInput(listQuerySchema, request.query);
@@ -146,5 +172,39 @@ export function registerTeamRoutes(app: FastifyInstance, deps: ApiDependencies):
     // The new role only: who was changed is in the merchant's audit log, not here.
     request.log.info({ new_role: body.role }, ALERT_MESSAGES.roleChanged);
     return changed;
+  });
+
+  app.delete("/team/:userId", async (request, reply) => {
+    const params = parseInput(memberParamsSchema, request.params);
+    const removedRole = await withMerchantContext(
+      deps.pool,
+      request,
+      "team:manage",
+      async (context) => {
+        if (context.isDemo) {
+          throw forbidden("demo_read_only", "The demo merchant is read-only for this action");
+        }
+        assertRecentSecondFactor(context.identity, deps.now(), deps.stepUpMaxAgeSeconds);
+
+        // The same lock as a role change: two owners removing each other at the same
+        // moment queue, and the second finds that it has already been removed.
+        const { actor, target } = await lockActorAndTarget(context, params.userId);
+        const isAllowed =
+          hasPermission(actor.role, "team:manage") &&
+          canRemoveMember({
+            actorRole: actor.role,
+            isSelf: target.user_id === actor.user_id,
+            targetRole: target.role,
+          });
+        if (!isAllowed) {
+          throw forbidden();
+        }
+        await removeMember(context, target);
+        return target.role;
+      },
+    );
+    // After the commit. The role only: who was removed is in the merchant's audit log.
+    request.log.info({ removed_role: removedRole }, "team member removed");
+    return reply.code(HTTP_NO_CONTENT).send();
   });
 }
