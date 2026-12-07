@@ -286,9 +286,9 @@ Only the owner can do:
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-About 1,030 tests, last counted on 2026-12-03: 704 unit (308 backend, 396 web), 302 integration
-against real Postgres in Testcontainers, 27 more for the CI audit script (`npm run test:scripts`),
-plus the Python suites and the Playwright accessibility pass. The README's "What the tests prove"
+1,473 tests, counted on 2026-12-07 with the commands CI runs, all passing: 706 unit (310 backend, 396 web), 332
+integration against real Postgres in Testcontainers, 27 for the CI audit script (`npm run test:scripts`) and 408 in
+Python (390 agents, 18 warehouse), plus the Playwright accessibility pass. The README's "What the tests prove"
 table is the contract: keep it truthful, extend it each phase.
 
 ## How to run and verify
