@@ -43,7 +43,7 @@ for cloud work, so the deploy should follow soon after the code is ready.
 
 Everything else in this file is history and reference. State: the whole project is built, the repository is
 public and protected, the cloud is applied and deployed, the agents' evals ran. `main` is at pull request
-51. What Claude can do without the owner is done (2026-12-06: PRs 48 to 50); what follows needs the owner's hand or
+52. What Claude can do without the owner is done (PRs 48 to 52, 2026-12-06 and 07); what follows needs the owner's hand or
 explicit approval of a cloud change. Only this is open, in the order to do it:
 
 1. **Cloud load test (read scenario, 1, 2 and 4 API instances).** The plan, with what it cannot measure and why,
@@ -63,20 +63,24 @@ explicit approval of a cloud change. Only this is open, in the order to do it:
    (the API in the cloud always calls Stripe's sandbox: `STRIPE_API_BASE_URL` must stay unset there), paid with a test card, its
    webhook reaching the receiver and the worker booking it. The signing secret is real now and a Stripe-sent event was stored
    (2026-12-04), but no payment has run through the cloud. A `stripe trigger` session is in USD, which the system refuses (EUR only).
-3. **Security hygiene.** Rotate `altcha-hmac-secret` (its first 8 characters were printed in a chat on 2026-12-04; a new secret version
-   and a new `web` revision). The owner's DevTools checks of a real sign-in (cookie flags, console and policy errors, proof-of-work
+3. **Security hygiene.** `altcha-hmac-secret` was rotated on 2026-12-07 (new version 2, `web` revision 00005 serving all traffic, version 1
+   disabled, not destroyed: `gcloud secrets versions enable 1 altcha-hmac-secret` undoes it). The owner's DevTools checks of a real sign-in (cookie flags, console and policy errors, proof-of-work
    time) were never reported. (The stray `backend_override.tf.local-bak` was deleted on 2026-12-06.)
 4. **Dates.** `cross-spawn`: from 2026-12-13 run `npm update cross-spawn` and delete its entry in `audit-exceptions.json`
    (the exception expires 2026-12-20, then CI fails).
 5. **Agents' evals, what is not closed.** A run is not a stable number (32 of 37, then 37 of 37, same model and settings), and
-   that 37 of 37 is not evidence of resistance to injection (ADR 0027: the Text2SQL prompt named the merchant its decline case
-   asks about, and the injection check could be passed by a parroted sentence; both fixed on 2026-12-06, no run made since).
+   the earlier 37 of 37 was not evidence of resistance to injection (ADR 0027: the Text2SQL prompt named the merchant its decline case
+   asks about, and the injection check could be passed by a parroted sentence; both fixed on 2026-12-06). **A run on 2026-12-07 with
+   the fixed prompt and checks, from the image of `main` at `fddc7cc`, scored 37 of 37 and was stored** (83 s; the two refund answers
+   were read, both plain denials): one run, not a stable number.
    Done 2026-12-06: the call timeout is configurable for the evals job only (`EVALS_MODEL_TIMEOUT_SECONDS`, 5 to 300 s, the loop
    gets that times six steps; the service keeps 30 s), a loop that gave up is scored as a failure, the region is checked against
    a list of EU regions, and the security and code reviews ran on the thought-signature fix, the checks' changes and this work.
-   Open: **a run with the new prompt and checks** (needs the image built and pushed, `gcloud run jobs update` for the image and
-   `gcloud run jobs execute acme-pay-evals --update-env-vars EVALS_MODEL_TIMEOUT_SECONDS=90`, all cloud changes to approve first;
-   raise the job's 600 s task timeout with a longer call timeout, see ADR 0027); the evals screen in the dashboard has not been
+   Open: the job's 600 s task timeout against a longer call timeout (the 2026-12-07 run took 83 s, so it was not needed; see
+   ADR 0027); to repeat a run: build and push the image (the laptop's Docker needs a short-lived login to the registry, then
+   `docker logout`), `gcloud run jobs update acme-pay-evals --image ...`, `gcloud run jobs execute acme-pay-evals --update-env-vars
+   EVALS_MODEL_TIMEOUT_SECONDS=90`, then read the job's log (`gcloud logging read` through the bundled Python, as the quotes break
+   `gcloud.cmd`); the evals screen in the dashboard has not been
    looked at with the stored runs; the other checks are wording regexes and will keep failing correct answers in new words (the two refund cases are
    scored clause by clause since `support-cases-2026-12-06.2`, after two reviews that each found more wrong scores: read the
    answers the job's log prints for them before trusting those two cases); a model turn with text after a tool call is replayed with
@@ -90,10 +94,11 @@ explicit approval of a cloud change. Only this is open, in the order to do it:
    is public, so the README is the CV page: read it once as a stranger would.
 8. **Found by the read-back of 2026-12-06, to decide.** (a) Account erasure is off in the cloud: `AUTH_ADMIN_KEY` is not set on the
    deployed API, so erasure answers 503 there (the real erasure of 2026-12-04 ran on the laptop). Either the owner sets the secret
-   (`auth-admin-key`; it can delete any Supabase user) or the README says plainly that cloud erasure is not enabled. (b) The deployed
-   `acme-pay-agents` service runs image `a421da0`, built on the laptop; `main` has changed since (timeouts, the EU region list, the
-   Text2SQL prompt, the clause-level refund checks), so the cloud runs the old code until the images are rebuilt and deployed (the
-   `deploy` workflow does all four, with the owner's approval on `production`). (c) Cloud SQL's deletion protection is off.
+   (`auth-admin-key`; it can delete any Supabase user) or the README says plainly that cloud erasure is not enabled. (b) The agents service and the evals job were
+   moved on 2026-12-07 to an image built on the laptop from `main` at `fddc7cc` (the service is on revision 00006); the API, the
+   dashboard, the receiver, the worker and the dbt job still run the images of the `deploy` workflow's last run (`41465f51e71a`),
+   which predate PRs 48 to 51 (the only backend change since is a log line); the next `deploy` run, with the owner's approval on
+   `production`, brings them level. (c) Cloud SQL's deletion protection is off.
 
 ### How to operate it (machine facts, found the hard way)
 
