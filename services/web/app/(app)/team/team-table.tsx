@@ -1,14 +1,19 @@
 import table from "../../../components/ui/table.module.css";
-import type { TeamMember } from "../../../lib/api/types";
+import type { Role, TeamMember } from "../../../lib/api/types";
 import { formatDateTime, label } from "../../../lib/format";
+import { MemberActions } from "./member-actions";
 import styles from "./team.module.css";
 
 type Props = {
   members: readonly TeamMember[];
   currentUserId: string;
+  /** The role of the person looking at the page, and whether the merchant is the demo. */
+  actorRole: Role;
+  isDemo: boolean;
 };
 
-export function TeamTable({ members, currentUserId }: Props) {
+export function TeamTable({ members, currentUserId, actorRole, isDemo }: Props) {
+  const canManage = !isDemo && (actorRole === "owner" || actorRole === "admin");
   return (
     <div className={table.scroll}>
       <table className={table.table} aria-label="Team members">
@@ -17,6 +22,7 @@ export function TeamTable({ members, currentUserId }: Props) {
             <th>User</th>
             <th>Role</th>
             <th className={table.numeric}>Joined</th>
+            {canManage && <th className={table.numeric}>Manage</th>}
           </tr>
         </thead>
         <tbody>
@@ -32,6 +38,17 @@ export function TeamTable({ members, currentUserId }: Props) {
               <td className={`${table.numeric} ${table.muted} ${table.nowrap}`}>
                 <time dateTime={member.created_at}>{formatDateTime(member.created_at)}</time>
               </td>
+              {canManage && (
+                <td className={table.numeric}>
+                  <MemberActions
+                    userId={member.user_id}
+                    memberRole={member.role}
+                    actorRole={actorRole}
+                    isSelf={member.user_id === currentUserId}
+                    isDemo={isDemo}
+                  />
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

@@ -12,9 +12,11 @@ vi.mock("../lib/supabase/server", () => ({
 
 import {
   AccountErasedError,
+  deleteTeamMember,
   getExport,
   getMe,
   listPayments,
+  patchTeamRole,
   postErasure,
   postRefund,
   UnauthorizedError,
@@ -356,6 +358,82 @@ describe("the calls about the person's own account", () => {
       stubFetch(new Response("{}", { status: 401 }));
 
       await expect(postErasure()).rejects.toBeInstanceOf(UnauthorizedError);
+    });
+  });
+
+  describe("patchTeamRole and deleteTeamMember", () => {
+    const MEMBER_ID = "11111111-1111-4111-8111-111111111111";
+
+    it("changes a role with the token, the merchant and the new role, and nothing else", async () => {
+      const fetchMock = stubFetch(new Response("{}", { status: 200 }));
+
+      const result = await patchTeamRole(MERCHANT_ID, MEMBER_ID, "support");
+
+      const { url, init, headers } = sentRequest(fetchMock);
+      expect(result).toEqual({ ok: true });
+      expect(url).toBe(`http://api.test/v1/team/${MEMBER_ID}`);
+      expect(init.method).toBe("PATCH");
+      expect(headers.authorization).toBe("Bearer test-token");
+      expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
+      expect(JSON.parse(init.body as string)).toEqual({ role: "support" });
+      expect(init.cache).toBe("no-store");
+    });
+
+    it("removes a member with the token and the merchant, and no body", async () => {
+      const fetchMock = stubFetch(new Response(null, { status: 204 }));
+
+      const result = await deleteTeamMember(MERCHANT_ID, MEMBER_ID);
+
+      const { url, init, headers } = sentRequest(fetchMock);
+      expect(result).toEqual({ ok: true });
+      expect(url).toBe(`http://api.test/v1/team/${MEMBER_ID}`);
+      expect(init.method).toBe("DELETE");
+      expect(headers.authorization).toBe("Bearer test-token");
+      expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
+      expect(init.body).toBeUndefined();
+    });
+
+    it("never puts an id that is not one into the address", async () => {
+      const fetchMock = stubFetch(new Response(null, { status: 204 }));
+
+      await deleteTeamMember(MERCHANT_ID, "../payments?x=1");
+
+      expect(sentRequest(fetchMock).url).toBe(
+        `http://api.test/v1/team/${encodeURIComponent("../payments?x=1")}`,
+      );
+    });
+
+    it("keeps only the status and the code of a refusal", async () => {
+      stubFetch(
+        new Response(
+          JSON.stringify({ error: { code: "step_up_required", message: "Confirm with a code" } }),
+          { status: 403 },
+        ),
+      );
+
+      expect(await deleteTeamMember(MERCHANT_ID, MEMBER_ID)).toEqual({
+        ok: false,
+        status: 403,
+        code: "step_up_required",
+      });
+    });
+
+    it("reports an answer that never came as status 0", async () => {
+      stubFetch(new Error("socket hang up"));
+
+      expect(await patchTeamRole(MERCHANT_ID, MEMBER_ID, "analyst")).toEqual({
+        ok: false,
+        status: 0,
+        code: "network",
+      });
+    });
+
+    it("raises an expired session instead of reporting it as a refusal", async () => {
+      stubFetch(new Response("{}", { status: 401 }));
+
+      await expect(deleteTeamMember(MERCHANT_ID, MEMBER_ID)).rejects.toBeInstanceOf(
+        UnauthorizedError,
+      );
     });
   });
 

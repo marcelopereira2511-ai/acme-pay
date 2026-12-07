@@ -22,6 +22,7 @@ import {
   paymentDetailSchema,
   paymentSchema,
   type RefundReason,
+  type Role,
   type TeamMember,
   teamMemberSchema,
 } from "./types";
@@ -308,6 +309,58 @@ export async function postErasure(): Promise<AccountResult> {
   }
   const body: unknown = await response.json().catch(() => null);
   return { ok: false, status: response.status, code: errorCodeOf(body) };
+}
+
+const TEAM_TIMEOUT_MS = 15_000;
+
+/** What the API said to a change of the team. Only the status and the code are kept. */
+export type TeamResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+async function teamRequest(
+  merchantId: string,
+  userId: string,
+  request: { readonly method: "PATCH" | "DELETE"; readonly body?: unknown },
+): Promise<TeamResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/v1/team/${encodeURIComponent(userId)}`, {
+      method: request.method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "x-merchant-id": merchantId,
+        ...(request.body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(TEAM_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw await unauthorizedFrom(response);
+  }
+  if (response.ok) {
+    return { ok: true };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  return { ok: false, status: response.status, code: errorCodeOf(body) };
+}
+
+/** Gives a member of the team another role. The API decides whether the caller may. */
+export function patchTeamRole(merchantId: string, userId: string, role: Role): Promise<TeamResult> {
+  return teamRequest(merchantId, userId, { method: "PATCH", body: { role } });
+}
+
+/** Removes a member from the team. The API decides whether the caller may. */
+export function deleteTeamMember(merchantId: string, userId: string): Promise<TeamResult> {
+  return teamRequest(merchantId, userId, { method: "DELETE" });
 }
 
 /**

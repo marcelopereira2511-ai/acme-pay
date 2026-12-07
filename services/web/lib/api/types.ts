@@ -127,9 +127,12 @@ export type EvalRun = z.infer<typeof evalRunSchema>;
 
 export type Role = Merchant["role"];
 
+/** The roles the API knows, most trusted first. */
+export const ROLES = ["owner", "admin", "developer", "analyst", "support"] as const;
+
 export const teamMemberSchema = z.object({
   user_id: z.string(),
-  role: z.enum(["owner", "admin", "developer", "analyst", "support"]),
+  role: z.enum(ROLES),
   created_at: z.string(),
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;

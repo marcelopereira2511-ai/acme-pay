@@ -86,6 +86,24 @@ test("the refund dialog opens and closes from the keyboard, and gives focus back
   await expect(open).toBeFocused();
 });
 
+test("the remove-member dialog opens and closes from the keyboard, and gives focus back", async ({
+  page,
+}) => {
+  await page.goto("/team");
+  // Until the page has hydrated, a key press reaches a button with no handler yet.
+  await page.waitForLoadState("networkidle");
+  const open = page.getByRole("button", { name: /^Remove member/ }).first();
+  await open.focus();
+  await page.keyboard.press("Enter");
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
+});
+
 test("the account menu opens from the keyboard and closes with Escape", async ({ page }) => {
   await page.goto("/payments");
   await page.waitForLoadState("networkidle");
