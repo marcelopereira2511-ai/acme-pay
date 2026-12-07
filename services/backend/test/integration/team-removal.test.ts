@@ -421,6 +421,45 @@ describe("removing a member: what must stand or fall together", () => {
   });
 });
 
+describe("removing a member: the roles that count are the ones found when the lock is held", () => {
+  /** Waits until some statement is held up by a lock, which is what a request that arrives early looks like. */
+  async function waitForALockWait(): Promise<void> {
+    for (let attempt = 0; attempt < 100; attempt += 1) {
+      const waiting = await env.admin.query(
+        "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()",
+      );
+      if ((waiting.rowCount ?? 0) > 0) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error("no request ever waited for the lock");
+  }
+
+  test("an admin who is demoted while the request waits is refused, and nobody is removed", async () => {
+    const shop = await createShop();
+    // The demotion is made and not yet committed: the admin's request reads its role as
+    // admin, passes the first check, and then waits for the row.
+    await env.admin.query("BEGIN");
+    await env.admin.query(
+      "UPDATE memberships SET role = 'developer' WHERE merchant_id = $1 AND user_id = $2",
+      [shop.merchant.id, shop.admin.id],
+    );
+    try {
+      const pending = remove(await steppedUp(shop.admin), shop.analyst);
+      await waitForALockWait();
+      await env.admin.query("COMMIT");
+
+      const response = await pending;
+
+      expect(response.statusCode).toBe(403);
+      expect(await isMember(shop.merchant, shop.analyst)).toBe(true);
+    } finally {
+      await env.admin.query("ROLLBACK").catch(() => undefined);
+    }
+  });
+});
+
 describe("removing a member: three owners at the same moment", () => {
   const ROUNDS = 10;
 

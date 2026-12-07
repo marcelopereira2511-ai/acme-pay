@@ -6,24 +6,42 @@ const actions = vi.hoisted(() => ({ changeMemberRole: vi.fn(), removeMember: vi.
 vi.mock("../lib/team-actions", () => actions);
 
 import { MemberActions } from "../app/(app)/team/member-actions";
+import { TEAM_MEMBERS_ID, TeamStatus } from "../app/(app)/team/team-status";
 
 const MEMBER = "3a7c1e90-2222-4a00-8000-000000000002";
 const MERCHANT = "00000000-0000-4000-8000-000000000001";
 
 type Props = Parameters<typeof MemberActions>[0];
 
-function renderActions(overrides: Partial<Props> = {}) {
-  return render(
-    <MemberActions
-      merchantId={MERCHANT}
-      userId={MEMBER}
-      memberRole="developer"
-      actorRole="owner"
-      isSelf={false}
-      isDemo={false}
-      {...overrides}
-    />,
+function tree(overrides: Partial<Props> = {}) {
+  return (
+    <TeamStatus>
+      <div id={TEAM_MEMBERS_ID} tabIndex={-1}>
+        <MemberActions
+          merchantId={MERCHANT}
+          userId={MEMBER}
+          memberRole="developer"
+          actorRole="owner"
+          isSelf={false}
+          isDemo={false}
+          {...overrides}
+        />
+      </div>
+    </TeamStatus>
   );
+}
+
+function renderActions(overrides: Partial<Props> = {}) {
+  return render(tree(overrides));
+}
+
+/** A promise the test settles by hand, to look at the page while a request is out. */
+function deferred<T>() {
+  let settle: (value: T) => void = () => undefined;
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
 }
 
 beforeEach(() => {
@@ -62,6 +80,13 @@ describe("what the team page offers to whom", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  it("an owner is offered the controls over another owner", () => {
+    renderActions({ actorRole: "owner", memberRole: "owner" });
+
+    expect(screen.getByRole("combobox")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /^remove member/i })).not.toBeNull();
+  });
+
   it("an owner may give any role, and an admin any role but owner", () => {
     const { unmount } = renderActions({ actorRole: "owner" });
     const ownerOptions = screen.getAllByRole("option").map((option) => option.textContent);
@@ -76,7 +101,7 @@ describe("what the team page offers to whom", () => {
 
 describe("changing a role", () => {
   const select = () => screen.getByRole("combobox") as HTMLSelectElement;
-  const save = () => screen.getByRole("button", { name: /save role/i }) as HTMLButtonElement;
+  const save = () => screen.getByRole("button", { name: /^sav(e|ing) role/i }) as HTMLButtonElement;
 
   it("starts on the member's own role, with nothing to save", () => {
     renderActions({ memberRole: "analyst" });
@@ -91,7 +116,7 @@ describe("changing a role", () => {
     expect(select().getAttribute("aria-label")).toMatch(/3a7c1e90/);
   });
 
-  it("sends the chosen role to the action", async () => {
+  it("sends the chosen role, for the merchant and the member the page shows", async () => {
     renderActions();
     fireEvent.change(select(), { target: { value: "support" } });
     expect(save().disabled).toBe(false);
@@ -115,14 +140,60 @@ describe("changing a role", () => {
   it("shows why it failed, to a screen reader as well, and keeps the choice", async () => {
     actions.changeMemberRole.mockResolvedValue({ error: "You are not allowed to do that." });
     renderActions();
-    fireEvent.change(select(), { target: { value: "owner" } });
+    // Not the first option: a form that reset itself would go back to that one.
+    fireEvent.change(select(), { target: { value: "support" } });
 
     await act(async () => {
       fireEvent.click(save());
     });
 
-    expect((await screen.findByRole("alert")).textContent).toBe("You are not allowed to do that.");
-    expect(select().value).toBe("owner");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toBe("You are not allowed to do that.");
+    expect(select().value).toBe("support");
+    expect(select().getAttribute("aria-describedby")).toBe(alert.id);
+  });
+
+  it("is off while the request is out, and its name says so", async () => {
+    const answer = deferred<{ done: true }>();
+    actions.changeMemberRole.mockReturnValue(answer.promise);
+    renderActions();
+    fireEvent.change(select(), { target: { value: "support" } });
+
+    await act(async () => {
+      fireEvent.click(save());
+    });
+
+    await waitFor(() => expect(select().disabled).toBe(true));
+    expect(save().disabled).toBe(true);
+    expect(save().getAttribute("aria-label")).toMatch(/^saving role/i);
+    expect(save().textContent).toBe("Saving…");
+    await act(async () => {
+      answer.settle({ done: true });
+    });
+  });
+
+  it("says it was done, and keeps the focus on the select, which Save no longer holds", async () => {
+    actions.changeMemberRole.mockResolvedValue({ done: true });
+    renderActions();
+    fireEvent.change(select(), { target: { value: "support" } });
+
+    await act(async () => {
+      fireEvent.click(save());
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole("status").textContent).toMatch(/changed to Support/),
+    );
+    expect(document.activeElement).toBe(select());
+  });
+
+  it("shows a role that someone else changed, instead of sending the old one back", () => {
+    const { rerender } = renderActions({ memberRole: "developer" });
+
+    rerender(tree({ memberRole: "analyst" }));
+
+    expect(select().value).toBe("analyst");
+    expect(save().disabled).toBe(true);
   });
 });
 
@@ -150,7 +221,7 @@ describe("removing a member", () => {
     ).toMatch(/3a7c1e90/);
   });
 
-  it("asks first, and says what it means", async () => {
+  it("asks first, and says what it means, without promising a way back", async () => {
     renderActions();
 
     await openDialog();
@@ -163,7 +234,7 @@ describe("removing a member", () => {
     expect(actions.removeMember).not.toHaveBeenCalled();
   });
 
-  it("removes only when the confirmation is pressed", async () => {
+  it("removes only when the confirmation is pressed, the merchant and the member the page shows", async () => {
     renderActions();
     await openDialog();
 
@@ -172,7 +243,6 @@ describe("removing a member", () => {
     });
 
     await waitFor(() => expect(actions.removeMember).toHaveBeenCalledTimes(1));
-    // The merchant the page shows, then the member.
     expect(actions.removeMember.mock.calls[0]?.slice(0, 2)).toEqual([MERCHANT, MEMBER]);
   });
 
@@ -197,5 +267,39 @@ describe("removing a member", () => {
 
     expect((await screen.findByRole("alert")).textContent).toBe("You are not allowed to do that.");
     expect(screen.getByRole("dialog")).not.toBeNull();
+  });
+
+  it("closes when it is done, says so, and puts the focus on the list, which the row no longer holds", async () => {
+    actions.removeMember.mockResolvedValue({ done: true });
+    renderActions();
+    await openDialog();
+
+    await act(async () => {
+      fireEvent.click(confirmButton());
+    });
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("status").textContent).toMatch(/removed/i);
+    expect(document.activeElement).toBe(document.getElementById(TEAM_MEMBERS_ID));
+  });
+
+  it("is off while the request is out", async () => {
+    const answer = deferred<{ done: true }>();
+    actions.removeMember.mockReturnValue(answer.promise);
+    renderActions();
+    await openDialog();
+
+    await act(async () => {
+      fireEvent.click(confirmButton());
+    });
+
+    await waitFor(() => expect(confirmButton().disabled).toBe(true));
+    expect(confirmButton().textContent).toBe("Removing…");
+    expect((screen.getByRole("button", { name: /cancel/i }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    await act(async () => {
+      answer.settle({ done: true });
+    });
   });
 });

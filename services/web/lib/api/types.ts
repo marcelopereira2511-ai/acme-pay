@@ -77,12 +77,15 @@ export interface Page<T> {
   readonly nextCursor: string | null;
 }
 
+/** The roles the API knows, most trusted first. */
+export const ROLES = ["owner", "admin", "developer", "analyst", "support"] as const;
+
 export const merchantSchema = z.object({
   id: z.string(),
   name: z.string(),
   status: z.enum(["active", "suspended"]),
   is_demo: z.boolean(),
-  role: z.enum(["owner", "admin", "developer", "analyst", "support"]),
+  role: z.enum(ROLES),
 });
 export type Merchant = z.infer<typeof merchantSchema>;
 
@@ -126,9 +129,6 @@ export const evalRunSchema = z.object({
 export type EvalRun = z.infer<typeof evalRunSchema>;
 
 export type Role = Merchant["role"];
-
-/** The roles the API knows, most trusted first. */
-export const ROLES = ["owner", "admin", "developer", "analyst", "support"] as const;
 
 export const teamMemberSchema = z.object({
   user_id: z.string(),

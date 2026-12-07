@@ -376,7 +376,10 @@ describe("the calls about the person's own account", () => {
       expect(headers.authorization).toBe("Bearer test-token");
       expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
       expect(JSON.parse(init.body as string)).toEqual({ role: "support" });
+      expect(headers["content-type"]).toBe("application/json");
       expect(init.cache).toBe("no-store");
+      // An answer that never comes must not hang the page for ever.
+      expect(init.signal).toBeInstanceOf(AbortSignal);
     });
 
     it("removes a member with the token and the merchant, and no body", async () => {
@@ -391,9 +394,12 @@ describe("the calls about the person's own account", () => {
       expect(headers.authorization).toBe("Bearer test-token");
       expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
       expect(init.body).toBeUndefined();
+      // A DELETE that says it carries JSON and carries none is refused by the API.
+      expect(headers["content-type"]).toBeUndefined();
+      expect(init.signal).toBeInstanceOf(AbortSignal);
     });
 
-    it("never puts an id that is not one into the address", async () => {
+    it("encodes an id that is not one, so it cannot change the address", async () => {
       const fetchMock = stubFetch(new Response(null, { status: 204 }));
 
       await deleteTeamMember(MERCHANT_ID, "../payments?x=1");

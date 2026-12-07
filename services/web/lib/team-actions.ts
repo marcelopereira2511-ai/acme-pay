@@ -20,6 +20,7 @@ const TEAM_PATH = "/team";
 const BAD_FORM = "The request could not be read. Reload the page and try again.";
 const STALE_MERCHANT =
   "This page shows a different merchant from the one you are acting for now. Reload the page.";
+const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 
 const roleChangeSchema = z.object({
@@ -68,8 +69,9 @@ async function changeTeam(
   if (failure.kind === "step_up") {
     redirect(stepUpUrl(TEAM_PATH));
   }
-  if (result.status === HTTP_NOT_FOUND) {
-    // The list is out of date (someone else removed them): show what is there now.
+  if (result.status === HTTP_FORBIDDEN || result.status === HTTP_NOT_FOUND) {
+    // What the page offered is out of date (a role changed, a member already removed):
+    // show what is there now, so it does not go on offering what is refused.
     revalidatePath(TEAM_PATH);
   }
   return { error: failure.message };
@@ -99,7 +101,6 @@ export async function removeMember(
   shownMerchantId: string,
   userId: string,
   _previous: TeamActionState,
-  _formData: FormData,
 ): Promise<TeamActionState> {
   const fields = memberSchema.safeParse({ merchantId: shownMerchantId, userId });
   if (!fields.success) {

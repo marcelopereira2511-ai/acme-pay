@@ -22,6 +22,7 @@ import {
   paymentDetailSchema,
   paymentSchema,
   type RefundReason,
+  ROLES,
   type Role,
   type TeamMember,
   teamMemberSchema,
@@ -30,7 +31,7 @@ import {
 const membershipSchema = z.object({
   merchant_id: z.string(),
   merchant_name: z.string(),
-  role: z.enum(["owner", "admin", "developer", "analyst", "support"]),
+  role: z.enum(ROLES),
   is_demo: z.boolean(),
 });
 export type Membership = z.infer<typeof membershipSchema>;
@@ -314,9 +315,7 @@ export async function postErasure(): Promise<AccountResult> {
 const TEAM_TIMEOUT_MS = 15_000;
 
 /** What the API said to a change of the team. Only the status and the code are kept. */
-export type TeamResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly status: number; readonly code: string };
+export type TeamResult = AccountResult;
 
 async function teamRequest(
   merchantId: string,

@@ -1,8 +1,10 @@
 import table from "../../../components/ui/table.module.css";
 import type { Role, TeamMember } from "../../../lib/api/types";
 import { formatDateTime, label } from "../../../lib/format";
+import { canManageTeam, shortId } from "../../../lib/team-rules";
 import { MemberActions } from "./member-actions";
 import styles from "./team.module.css";
+import { TEAM_MEMBERS_ID } from "./team-status";
 
 type Props = {
   /** The merchant the members belong to, which the actions check against the session. */
@@ -15,9 +17,10 @@ type Props = {
 };
 
 export function TeamTable({ merchantId, members, currentUserId, actorRole, isDemo }: Props) {
-  const canManage = !isDemo && (actorRole === "owner" || actorRole === "admin");
+  const canManage = canManageTeam(actorRole, isDemo);
   return (
-    <div className={table.scroll}>
+    // Focusable by script only: it is where the focus goes when the row that had it is gone.
+    <div id={TEAM_MEMBERS_ID} tabIndex={-1} className={table.scroll}>
       <table className={table.table} aria-label="Team members">
         <thead>
           <tr>
@@ -31,7 +34,7 @@ export function TeamTable({ merchantId, members, currentUserId, actorRole, isDem
           {members.map((member) => (
             <tr key={member.user_id}>
               <td className={table.nowrap}>
-                <span className="mono">{member.user_id.slice(0, 8)}</span>
+                <span className="mono">{shortId(member.user_id)}</span>
                 {member.user_id === currentUserId && <span className={styles.you}>you</span>}
               </td>
               <td>

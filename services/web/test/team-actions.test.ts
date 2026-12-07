@@ -96,6 +96,22 @@ describe("changeMemberRole", () => {
     expect(state.done).toBeUndefined();
   });
 
+  it("refreshes the page when the refusal means what it offered is out of date", async () => {
+    api.patchTeamRole.mockResolvedValue({ ok: false, status: 403, code: "forbidden" });
+
+    await changeMemberRole(MERCHANT, MEMBER, {}, form({ role: "owner" }));
+
+    expect(cache.revalidatePath).toHaveBeenCalledWith("/team");
+  });
+
+  it("does not refresh it for a failure that says nothing about the list", async () => {
+    api.patchTeamRole.mockResolvedValue({ ok: false, status: 500, code: "internal_error" });
+
+    await changeMemberRole(MERCHANT, MEMBER, {}, form({ role: "support" }));
+
+    expect(cache.revalidatePath).not.toHaveBeenCalled();
+  });
+
   it("sends a session that is gone to sign-in, and does not swallow the redirect", async () => {
     api.patchTeamRole.mockRejectedValue(new api.UnauthorizedError("no session"));
 
@@ -126,14 +142,14 @@ describe("a page that shows another merchant than the session's", () => {
   });
 
   it("removes nobody, and says to reload, when a member is removed from it", async () => {
-    const state = await removeMember(OTHER, MEMBER, {}, form({}));
+    const state = await removeMember(OTHER, MEMBER, {});
 
     expect(state.error).toMatch(/different merchant/i);
     expect(api.deleteTeamMember).not.toHaveBeenCalled();
   });
 
   it("refuses an id of a merchant that is not one", async () => {
-    const state = await removeMember("not-an-id", MEMBER, {}, form({}));
+    const state = await removeMember("not-an-id", MEMBER, {});
 
     expect(state.error).toMatch(/could not be read/i);
     expect(api.deleteTeamMember).not.toHaveBeenCalled();
@@ -142,7 +158,7 @@ describe("a page that shows another merchant than the session's", () => {
 
 describe("removeMember", () => {
   it("removes the member from the merchant in the session, and asks the page to show it", async () => {
-    const state = await removeMember(MERCHANT, MEMBER, {}, form({}));
+    const state = await removeMember(MERCHANT, MEMBER, {});
 
     expect(state).toEqual({ done: true });
     expect(api.deleteTeamMember).toHaveBeenCalledWith(MERCHANT, MEMBER);
@@ -150,7 +166,7 @@ describe("removeMember", () => {
   });
 
   it("refuses an id that is not one, before it asks the API anything", async () => {
-    const state = await removeMember(MERCHANT, "not-an-id", {}, form({}));
+    const state = await removeMember(MERCHANT, "not-an-id", {});
 
     expect(state.error).toMatch(/could not be read/i);
     expect(api.deleteTeamMember).not.toHaveBeenCalled();
@@ -159,7 +175,7 @@ describe("removeMember", () => {
   it("sends a missing second factor to the code screen and back to the team page", async () => {
     api.deleteTeamMember.mockResolvedValue({ ok: false, status: 403, code: "step_up_required" });
 
-    await expect(removeMember(MERCHANT, MEMBER, {}, form({}))).rejects.toMatchObject({
+    await expect(removeMember(MERCHANT, MEMBER, {})).rejects.toMatchObject({
       to: "/step-up?next=%2Fteam",
     });
   });
@@ -167,7 +183,7 @@ describe("removeMember", () => {
   it("says what went wrong in its own words, and still refreshes a list that may have moved on", async () => {
     api.deleteTeamMember.mockResolvedValue({ ok: false, status: 404, code: "not_found" });
 
-    const state = await removeMember(MERCHANT, MEMBER, {}, form({}));
+    const state = await removeMember(MERCHANT, MEMBER, {});
 
     expect(state.error).toMatch(/not found/i);
     expect(cache.revalidatePath).toHaveBeenCalledWith("/team");
@@ -176,7 +192,7 @@ describe("removeMember", () => {
   it("sends a session that is gone to sign-in", async () => {
     api.deleteTeamMember.mockRejectedValue(new api.UnauthorizedError("no session"));
 
-    await expect(removeMember(MERCHANT, MEMBER, {}, form({}))).rejects.toMatchObject({
+    await expect(removeMember(MERCHANT, MEMBER, {})).rejects.toMatchObject({
       to: "/login",
     });
   });
