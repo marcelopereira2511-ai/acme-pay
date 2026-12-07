@@ -69,10 +69,11 @@ remain; the latter holds one obsolete CLAUDE.md commit that is not in `main`).
 
 **Decisions (do not ask again).**
 
-- **Merges.** The owner merges every pull request; auto-merge is off in the repository and they chose to keep it off. One pull
-  request per block of related work, branched from `main`, never stacked. After opening one, tell them its number and that CI is
-  running (a session cannot wait for CI, and `get_status` is cached and was stale once). When they say CI passed, check with
-  `gh pr view <n> --json headRefOid,statusCheckRollup` that the PR head is the commit whose seven checks succeeded.
+- **Merges (changed 2026-12-07, later: Claude merges).** The owner authorised Claude to merge a pull request once its seven CI
+  checks are green and the reviews have run and their findings are handled. Auto-merge stays off in the repository: Claude merges
+  by hand with `gh pr merge`, after checking with `gh pr view <n> --json headRefOid,statusCheckRollup` that the PR head is the
+  commit whose seven checks succeeded (`get_status` is cached and was stale once). One pull request per block of related work,
+  branched from `main`, never stacked. Bind each PR to the monitor and turn on Auto-fix so CI failures wake the session.
 - **B6 is the full scope:** a balance screen computed from the ledger, Stripe disputes (`charge.dispute.*`) stored and listed, and
   simulated payouts that post ledger entries, created by an owner or admin behind a recent second factor.
 - **D3 is outbound webhooks:** a merchant registers a URL and receives our events (payment paid, refund) signed, with a test send,
