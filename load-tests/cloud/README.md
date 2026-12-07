@@ -62,6 +62,7 @@ It does **not** measure:
   memory from the real ones and never printed.
 - **The API's service account was given access to `redis-url-load`**, which had no access policy at
   all. The binding was removed at the end and the policy is empty again.
+- **The migration job re-set the real roles' passwords.** The roles are instance-wide and the migration runner sets the four service roles' passwords from the secrets the job carries, which were the real ones: the values were the same, so no credential changed.
 - **A temporary service account** (`acme-pay-load-tmp`, no roles) for the issuer and the k6 job, so
   that neither runs as the default compute account.
 - **The tier was raised after the temporary API had been tried**, not before the seed, to keep the
