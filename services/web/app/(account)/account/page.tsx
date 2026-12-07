@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { PageHeader } from "../../../components/ui/PageHeader";
@@ -7,7 +8,14 @@ import { DeleteAccountDialog } from "./delete-account-dialog";
 
 export const metadata = { title: "Account — Acme Pay" };
 
-export default async function AccountPage() {
+type Props = {
+  searchParams: Promise<{ password?: string | string[] }>;
+};
+
+export default async function AccountPage({ searchParams }: Props) {
+  // Set by the password change that has just ended here. Only the exact value shows
+  // the notice; anything else in the address is ignored.
+  const passwordChanged = (await searchParams).password === "changed";
   const state = await accountState();
   if (state.kind === "erased") {
     return <FinishDeleting />;
@@ -21,6 +29,25 @@ export default async function AccountPage() {
         description="What this dashboard keeps about you, and what you can do with it."
       />
       <div className={styles.stack}>
+        {passwordChanged && (
+          <p className={styles.notice} role="status">
+            Your password was changed. Your other devices were signed out.
+          </p>
+        )}
+        <Card title="Password" description="What you sign in with.">
+          <div className={styles.copy}>
+            <p>
+              Choose a new password whenever you like, for example if you think someone else knows
+              it. If you have forgotten it, use &ldquo;Forgot your password?&rdquo; on the sign-in
+              page instead.
+            </p>
+          </div>
+          <Button asChild variant="secondary" size="md">
+            <Link href="/account/password">Change password</Link>
+          </Button>
+          <p className={styles.note}>You will be asked for a code from your authenticator app.</p>
+        </Card>
+
         <Card
           title="Your data"
           description="A copy of everything this service holds about you, as a JSON file."

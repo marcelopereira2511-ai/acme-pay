@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AccountErasedError, getMe, UnauthorizedError } from "../../../lib/api/client";
 import { usePreviewFixtures } from "../../../lib/env";
@@ -48,6 +49,11 @@ export default async function LoginPage({ searchParams }: Props) {
           </p>
         )}
         <LoginForm preview={usePreviewFixtures} />
+        {!usePreviewFixtures && (
+          <p className={styles.footLink}>
+            <Link href="/forgot-password">Forgot your password?</Link>
+          </p>
+        )}
       </div>
     </main>
   );
