@@ -6,6 +6,9 @@ import { expect, type Page, test } from "@playwright/test";
 // test with axe's own description of what and where.
 const SCREENS = [
   { name: "sign-in", path: "/login" },
+  { name: "forgot password", path: "/forgot-password" },
+  { name: "choose a new password", path: "/reset-password" },
+  { name: "change password", path: "/account/password" },
   { name: "payments", path: "/payments" },
   { name: "payment detail", path: "/payments/pay-paid-refunded" },
   { name: "webhook inbox", path: "/inbox" },

@@ -224,6 +224,12 @@ services:
       NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL:-}
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:-}
       ALTCHA_HMAC_SECRET: ${ALTCHA_HMAC_SECRET:-altcha_hmac_secret_local_only_0123456789}
+      # The address people reach the dashboard at: the password-reset e-mail's link is
+      # built from it, never from the request (ADR 0029). It must be the address typed in
+      # the browser, host included (the README uses 127.0.0.1): the cookie that lets the
+      # link work belongs to that host. Add it to the project's redirect URLs in Supabase,
+      # or the provider sends the link to its own Site URL.
+      SITE_URL: ${SITE_URL:-http://127.0.0.1:3000}
       # Spent proof-of-work challenges, shared as they are in the cloud (ADR 0021).
       REDIS_URL: redis://redis:6379
     depends_on:

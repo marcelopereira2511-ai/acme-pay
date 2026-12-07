@@ -20,12 +20,22 @@ function harden(options: CookieOptions | undefined): CookieOptions {
   };
 }
 
+export interface ClientOptions {
+  /**
+   * Ignore the provider library's deletions of cookies. Asking for a password reset writes
+   * the PKCE verifier before the request and, when the provider refuses it, deletes it
+   * again: a refusal then differs from an acceptance in the cookies of the response, and
+   * the difference tells who has an account. Without deletions both leave the same ones.
+   */
+  readonly dropCookieDeletions?: boolean;
+}
+
 /**
  * Server-side Supabase client, bound to the request's cookies. Used for
  * sign-in, session refresh and reads; the browser never holds a Supabase
  * client. The session lives in httpOnly cookies, never in localStorage.
  */
-export async function createClient() {
+export async function createClient(options: ClientOptions = {}) {
   const cookieStore = await cookies();
   const env = getSupabaseEnv();
   return createServerClient(
@@ -40,8 +50,11 @@ export async function createClient() {
           // In a Server Component this throws (cookies are read-only there);
           // that is fine, the proxy refreshes the session instead.
           try {
-            for (const { name, value, options } of cookiesToSet) {
-              cookieStore.set(name, value, harden(options));
+            for (const { name, value, options: cookieOptions } of cookiesToSet) {
+              if (options.dropCookieDeletions === true && value === "") {
+                continue;
+              }
+              cookieStore.set(name, value, harden(cookieOptions));
             }
           } catch {
             // Called from a Server Component; ignore.

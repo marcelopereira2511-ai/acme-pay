@@ -85,6 +85,7 @@ locals {
       env = {
         RUNTIME                              = "cloud"
         API_URL                              = local.run_url.api
+        SITE_URL                             = local.run_url.web
         NEXT_PUBLIC_SUPABASE_URL             = var.supabase_url
         NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = var.supabase_publishable_key
       }
