@@ -884,9 +884,8 @@ consents of an erased account stay unlinked for 3 years and are then deleted
 
 Written from the code and the ADRs, then read against the code by an independent
 security review, which found the first draft overstated some controls and missed some
-threats (both corrected). Boundaries TB1-TB9, 80 entries (W web, A API, D database, H
-webhooks, K tasks, P provider, Q queue, S Supabase, C build and cloud, L lifecycle, N not
-built), each with control, evidence and a status, and findings F1-F18.
+threats (both corrected). Boundaries TB1-TB9, 97 entries (W web, A API, D database, H
+webhooks, K tasks, P provider, Q queue, S Supabase, C build and cloud, L lifecycle, N not built, T Text2SQL), each with control, evidence and a status, and findings F1-F19.
 
 - **Keep it true.** A new route, role, table, secret, component or dependency updates
   it in the same PR; a `Mitigated` entry names its evidence and says if the test would
