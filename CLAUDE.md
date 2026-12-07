@@ -419,7 +419,8 @@ Python/FastAPI skeleton. Tenant isolation is Postgres
 RLS driven by transaction-local `set_config` (ADR 0005). Three service roles,
 none can bypass RLS, and only two can DELETE: the worker, on six tables and only
 rows past their retention period (ADR 0010, 0016, 0017), and the API, only its own
-person's membership, terms acceptances and consents (ADR 0017): `acme_app` (API); `acme_webhook`
+person's membership, terms acceptances and consents (ADR 0017) and, in the merchant selected for
+the request, another member's membership when the caller is its owner or admin (ADR 0030): `acme_app` (API); `acme_webhook`
 (the internet-facing receiver, inbox INSERT + duplicate counter only, nothing
 else); `acme_system` (worker: owns the two queues, reads payments/refunds
 across merchants, writes only inside the merchant selected for the

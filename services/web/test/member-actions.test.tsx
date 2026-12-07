@@ -8,12 +8,14 @@ vi.mock("../lib/team-actions", () => actions);
 import { MemberActions } from "../app/(app)/team/member-actions";
 
 const MEMBER = "3a7c1e90-2222-4a00-8000-000000000002";
+const MERCHANT = "00000000-0000-4000-8000-000000000001";
 
 type Props = Parameters<typeof MemberActions>[0];
 
 function renderActions(overrides: Partial<Props> = {}) {
   return render(
     <MemberActions
+      merchantId={MERCHANT}
       userId={MEMBER}
       memberRole="developer"
       actorRole="owner"
@@ -99,7 +101,13 @@ describe("changing a role", () => {
     });
 
     await waitFor(() => expect(actions.changeMemberRole).toHaveBeenCalledTimes(1));
-    const [userId, , data] = actions.changeMemberRole.mock.calls[0] as [string, unknown, FormData];
+    const [merchantId, userId, , data] = actions.changeMemberRole.mock.calls[0] as [
+      string,
+      string,
+      unknown,
+      FormData,
+    ];
+    expect(merchantId).toBe(MERCHANT);
     expect(userId).toBe(MEMBER);
     expect(data.get("role")).toBe("support");
   });
@@ -150,6 +158,8 @@ describe("removing a member", () => {
     const text = screen.getByRole("dialog").textContent ?? "";
     expect(text).toMatch(/loses access/i);
     expect(text).toMatch(/audit log/i);
+    // There is no way to add a member back yet: the dialog must not promise one.
+    expect(text).not.toMatch(/add them again/i);
     expect(actions.removeMember).not.toHaveBeenCalled();
   });
 
@@ -162,7 +172,8 @@ describe("removing a member", () => {
     });
 
     await waitFor(() => expect(actions.removeMember).toHaveBeenCalledTimes(1));
-    expect(actions.removeMember.mock.calls[0]?.[0]).toBe(MEMBER);
+    // The merchant the page shows, then the member.
+    expect(actions.removeMember.mock.calls[0]?.slice(0, 2)).toEqual([MERCHANT, MEMBER]);
   });
 
   it("does nothing when it is cancelled", async () => {

@@ -22,6 +22,7 @@ export default async function TeamPage() {
           <EmptyState title="No members" description="This merchant has no members yet." />
         ) : (
           <TeamTable
+            merchantId={merchant.merchant_id}
             members={page.data}
             currentUserId={me.user_id}
             actorRole={merchant.role}

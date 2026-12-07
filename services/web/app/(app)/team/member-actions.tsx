@@ -21,6 +21,8 @@ import styles from "./team.module.css";
 const SHORT_ID_LENGTH = 8;
 
 type Props = {
+  /** The merchant this page shows: the actions refuse to act if the session has moved on. */
+  merchantId: string;
   userId: string;
   memberRole: Role;
   /** The role of the person looking at the page. */
@@ -34,7 +36,12 @@ type Props = {
  * Owners and admins manage the team; nobody changes or removes themselves; only an
  * owner touches an owner or gives that role; the demo merchant's team is read-only.
  */
-function canManage({ memberRole, actorRole, isSelf, isDemo }: Omit<Props, "userId">): boolean {
+function canManage({
+  memberRole,
+  actorRole,
+  isSelf,
+  isDemo,
+}: Pick<Props, "memberRole" | "actorRole" | "isSelf" | "isDemo">): boolean {
   if (isDemo || isSelf || (actorRole !== "owner" && actorRole !== "admin")) {
     return false;
   }
@@ -51,31 +58,33 @@ export function MemberActions(props: Props) {
   return (
     <div className={styles.actions}>
       <RoleForm
+        merchantId={props.merchantId}
         userId={props.userId}
         short={short}
         current={props.memberRole}
         options={assignable}
       />
-      <RemoveDialog userId={props.userId} short={short} />
+      <RemoveDialog merchantId={props.merchantId} userId={props.userId} short={short} />
     </div>
   );
 }
 
 type RoleFormProps = {
+  merchantId: string;
   userId: string;
   short: string;
   current: Role;
   options: readonly Role[];
 };
 
-function RoleForm({ userId, short, current, options }: RoleFormProps) {
+function RoleForm({ merchantId, userId, short, current, options }: RoleFormProps) {
   const id = useId();
   // The choice lives in state and the request is built from it, as in the refund dialog:
   // React 19 resets a form given an `action` after every run, a select included, and a
   // person whose change was refused should not have to choose again.
   const [role, setRole] = useState<Role>(current);
   const [state, action, pending] = useActionState<TeamActionState, FormData>(
-    (previous, data) => changeMemberRole(userId, previous, data),
+    (previous, data) => changeMemberRole(merchantId, userId, previous, data),
     {},
   );
 
@@ -123,7 +132,15 @@ function RoleForm({ userId, short, current, options }: RoleFormProps) {
   );
 }
 
-function RemoveDialog({ userId, short }: { userId: string; short: string }) {
+function RemoveDialog({
+  merchantId,
+  userId,
+  short,
+}: {
+  merchantId: string;
+  userId: string;
+  short: string;
+}) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
 
@@ -137,18 +154,23 @@ function RemoveDialog({ userId, short }: { userId: string; short: string }) {
       <Dialog.Portal>
         <Dialog.Overlay className={dialog.overlay} />
         {/* Mounted only while the dialog is open, so every opening starts clean. */}
-        <RemoveContent userId={userId} short={short} onDone={close} />
+        <RemoveContent merchantId={merchantId} userId={userId} short={short} onDone={close} />
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-type RemoveContentProps = { userId: string; short: string; onDone: () => void };
+type RemoveContentProps = {
+  merchantId: string;
+  userId: string;
+  short: string;
+  onDone: () => void;
+};
 
-function RemoveContent({ userId, short, onDone }: RemoveContentProps) {
+function RemoveContent({ merchantId, userId, short, onDone }: RemoveContentProps) {
   const id = useId();
   const [state, action, pending] = useActionState<TeamActionState, FormData>(
-    (previous, data) => removeMember(userId, previous, data),
+    (previous, data) => removeMember(merchantId, userId, previous, data),
     {},
   );
 
@@ -176,7 +198,7 @@ function RemoveContent({ userId, short, onDone }: RemoveContentProps) {
       <Dialog.Title className={dialog.title}>Remove this member?</Dialog.Title>
       <Dialog.Description className={dialog.description}>
         Member {short} loses access to this merchant as soon as you confirm. What they did stays in
-        the audit log, and you can add them again later.
+        the audit log.
       </Dialog.Description>
       <form className={form.form} onSubmit={submit} noValidate>
         {state.error !== undefined && (

@@ -5,6 +5,8 @@ import { MemberActions } from "./member-actions";
 import styles from "./team.module.css";
 
 type Props = {
+  /** The merchant the members belong to, which the actions check against the session. */
+  merchantId: string;
   members: readonly TeamMember[];
   currentUserId: string;
   /** The role of the person looking at the page, and whether the merchant is the demo. */
@@ -12,7 +14,7 @@ type Props = {
   isDemo: boolean;
 };
 
-export function TeamTable({ members, currentUserId, actorRole, isDemo }: Props) {
+export function TeamTable({ merchantId, members, currentUserId, actorRole, isDemo }: Props) {
   const canManage = !isDemo && (actorRole === "owner" || actorRole === "admin");
   return (
     <div className={table.scroll}>
@@ -41,6 +43,7 @@ export function TeamTable({ members, currentUserId, actorRole, isDemo }: Props) 
               {canManage && (
                 <td className={table.numeric}>
                   <MemberActions
+                    merchantId={merchantId}
                     userId={member.user_id}
                     memberRole={member.role}
                     actorRole={actorRole}

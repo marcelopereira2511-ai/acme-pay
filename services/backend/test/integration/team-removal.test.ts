@@ -290,7 +290,9 @@ describe("what the API's database role may delete from memberships", () => {
   test("the last owner still cannot be deleted, by any route", async () => {
     const shop = await createShop();
 
-    const failure = await asApp(shop.admin.id, shop.merchant.id, (client) =>
+    // Through this policy the actor is an owner and so is not the last one; the one way
+    // left to take the last owner out is their own row, which the trigger refuses.
+    const failure = await asApp(shop.owner.id, shop.merchant.id, (client) =>
       client.query("DELETE FROM memberships WHERE merchant_id = $1 AND user_id = $2", [
         shop.merchant.id,
         shop.owner.id,
@@ -299,5 +301,158 @@ describe("what the API's database role may delete from memberships", () => {
 
     expect(failure).toMatchObject({ code: NOT_THE_LAST_OWNER });
     expect(await isMember(shop.merchant, shop.owner)).toBe(true);
+  });
+});
+
+describe("what the API's database role may delete when it names nobody", () => {
+  // The failure these guard against is a statement that forgets its WHERE clause: an
+  // erasure selects each merchant while it works, so what the database allows for a
+  // selected merchant is what such a mistake could reach.
+  const blanketDelete = (client: pg.PoolClient) => client.query("DELETE FROM memberships");
+
+  test("a developer's statement removes only the developer's own row", async () => {
+    const shop = await createShop();
+
+    const result = await asApp(shop.developer.id, shop.merchant.id, blanketDelete);
+
+    expect(result.rowCount).toBe(1);
+    expect(await isMember(shop.merchant, shop.developer)).toBe(false);
+    for (const other of [shop.owner, shop.admin, shop.analyst]) {
+      expect(await isMember(shop.merchant, other)).toBe(true);
+    }
+  });
+
+  test("an admin's statement removes members who are not owners, and never an owner", async () => {
+    const shop = await createShop();
+
+    const result = await asApp(shop.admin.id, shop.merchant.id, blanketDelete);
+
+    expect(result.rowCount).toBe(3);
+    expect(await isMember(shop.merchant, shop.owner)).toBe(true);
+  });
+
+  test("an owner's statement is refused whole by the last-owner rule, and removes nothing", async () => {
+    const shop = await createShop();
+
+    const failure = await asApp(shop.owner.id, shop.merchant.id, blanketDelete).catch(
+      (error: { code?: string }) => error,
+    );
+
+    expect(failure).toMatchObject({ code: NOT_THE_LAST_OWNER });
+    for (const member of [shop.owner, shop.admin, shop.developer, shop.analyst]) {
+      expect(await isMember(shop.merchant, member)).toBe(true);
+    }
+  });
+
+  test.each([
+    ["an analyst naming a developer", "analyst", "developer"],
+    ["a developer naming an analyst", "developer", "analyst"],
+    ["an admin naming an owner", "admin", "owner"],
+  ] as const)("%s removes nothing", async (_label, actorKey, targetKey) => {
+    const shop = await createShop();
+
+    const result = await asApp(shop[actorKey].id, shop.merchant.id, (client) =>
+      client.query("DELETE FROM memberships WHERE merchant_id = $1 AND user_id = $2", [
+        shop.merchant.id,
+        shop[targetKey].id,
+      ]),
+    );
+
+    expect(result.rowCount).toBe(0);
+    expect(await isMember(shop.merchant, shop[targetKey])).toBe(true);
+  });
+
+  test("a person can still leave, which is not what this policy is for", async () => {
+    const shop = await createShop();
+
+    const result = await asApp(shop.analyst.id, shop.merchant.id, (client) =>
+      client.query("DELETE FROM memberships WHERE user_id = $1", [shop.analyst.id]),
+    );
+
+    expect(result.rowCount).toBe(1);
+  });
+});
+
+describe("removing a member: what must stand or fall together", () => {
+  test("the removal and its audit entry are one transaction: with the entry refused, nobody is removed", async () => {
+    const shop = await createShop();
+    await env.admin.query(`CREATE FUNCTION refuse_removal_audit() RETURNS trigger
+      LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'audit refused'; END $$`);
+    await env.admin.query(`CREATE TRIGGER refuse_removal_audit BEFORE INSERT ON audit_log
+      FOR EACH ROW WHEN (NEW.action = 'team.member_removed') EXECUTE FUNCTION refuse_removal_audit()`);
+
+    try {
+      const response = await remove(await steppedUp(shop.owner), shop.analyst);
+
+      expect(response.statusCode).toBe(500);
+      expect(await isMember(shop.merchant, shop.analyst)).toBe(true);
+    } finally {
+      await env.admin.query("DROP TRIGGER refuse_removal_audit ON audit_log");
+      await env.admin.query("DROP FUNCTION refuse_removal_audit()");
+    }
+  });
+
+  test("a delete the database refuses is not reported as done, and is not audited", async () => {
+    const shop = await createShop();
+    const policy = await env.admin.query(
+      `SELECT pg_get_expr(polqual, polrelid) AS expression FROM pg_policy
+       WHERE polname = 'memberships_delete_in_merchant'`,
+    );
+    const original: string = policy.rows[0].expression;
+    await env.admin.query(
+      "ALTER POLICY memberships_delete_in_merchant ON memberships USING (false)",
+    );
+
+    try {
+      const response = await remove(await steppedUp(shop.owner), shop.analyst);
+      const audit = await env.admin.query(
+        "SELECT 1 FROM audit_log WHERE merchant_id = $1 AND action = 'team.member_removed'",
+        [shop.merchant.id],
+      );
+
+      expect(response.statusCode).toBe(403);
+      expect(audit.rowCount).toBe(0);
+      expect(await isMember(shop.merchant, shop.analyst)).toBe(true);
+    } finally {
+      await env.admin.query(
+        `ALTER POLICY memberships_delete_in_merchant ON memberships USING (${original})`,
+      );
+    }
+  });
+});
+
+describe("removing a member: three owners at the same moment", () => {
+  const ROUNDS = 10;
+
+  test("requests that lock the owners in different orders queue, and never deadlock", async () => {
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const merchant = await env.createMerchant();
+      const people = [await env.createUser(), await env.createUser(), await env.createUser()];
+      const [low, middle, high] = people.toSorted((a, b) => a.id.localeCompare(b.id)) as [
+        TestUser,
+        TestUser,
+        TestUser,
+      ];
+      for (const person of people) {
+        await env.addMember(merchant, person, "owner");
+      }
+
+      // The lowest removes the middle one while the middle one removes the highest: the
+      // second would ask for a lock below one it already holds if owners were locked late.
+      const responses = await Promise.all([
+        remove(await steppedUp(low), middle),
+        remove(await steppedUp(middle), high),
+        remove(await steppedUp(high), low),
+      ]);
+
+      const owners = await env.admin.query(
+        "SELECT count(*)::int AS count FROM memberships WHERE merchant_id = $1 AND role = 'owner'",
+        [merchant.id],
+      );
+      for (const response of responses) {
+        expect([204, 403]).toContain(response.statusCode);
+      }
+      expect(owners.rows[0].count).toBeGreaterThanOrEqual(1);
+    }
   });
 });
