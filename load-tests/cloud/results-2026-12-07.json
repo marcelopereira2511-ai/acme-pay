@@ -1,0 +1,171 @@
+{
+  "date": "2026-12-07",
+  "scenario": "read: list 20 payments, open the first (two requests per iteration)",
+  "step_seconds": 20,
+  "environment": {
+    "api": "Cloud Run, 1 vCPU, 512 MiB, concurrency 80, pool of 5 database connections, min = max instances",
+    "database": "Cloud SQL for PostgreSQL 17, db-custom-4-15360 (4 vCPU, 15 GB), private IP, temporary database acme_pay_load",
+    "redis": "Upstash free plan, TLS, a second account (region not known)",
+    "load": "k6 2.4.0 as a Cloud Run job (4 vCPU, 16 GiB) in europe-west4, 1000 synthetic users, open model",
+    "data": "20 merchants, 1000 users, 1000 payments"
+  },
+  "steps": [
+    {
+      "instances_asked": 1,
+      "instances_that_served": 1,
+      "iterations_per_second_asked": 100,
+      "requests_per_second_asked": 200,
+      "requests_sent": 4002,
+      "served_200_per_second_in_the_20s": 199.8,
+      "k6_requests_per_second_over_whole_run": 199.4,
+      "failed_ratio": 0.0,
+      "latency_ms": {
+        "median": 33.715,
+        "p95": 39.996,
+        "p99": 50.651,
+        "max": 78.784
+      },
+      "dropped_iterations": 0,
+      "seconds_to_drain_after_the_20s": 0.0
+    },
+    {
+      "instances_asked": 1,
+      "instances_that_served": 1,
+      "iterations_per_second_asked": 200,
+      "requests_per_second_asked": 400,
+      "requests_sent": 7364,
+      "served_200_per_second_in_the_20s": 353.6,
+      "k6_requests_per_second_over_whole_run": 281.9,
+      "failed_ratio": 0.0,
+      "latency_ms": {
+        "median": 847.207,
+        "p95": 4218.852,
+        "p99": 4980.511,
+        "max": 5012.321
+      },
+      "dropped_iterations": 320,
+      "seconds_to_drain_after_the_20s": 5.0
+    },
+    {
+      "instances_asked": 1,
+      "instances_that_served": 1,
+      "iterations_per_second_asked": 300,
+      "requests_per_second_asked": 600,
+      "requests_sent": 4873,
+      "served_200_per_second_in_the_20s": 217.8,
+      "k6_requests_per_second_over_whole_run": 157.1,
+      "failed_ratio": 0.0205,
+      "latency_ms": {
+        "median": 5102.888,
+        "p95": 9757.663,
+        "p99": 10214.743,
+        "max": 10304.732
+      },
+      "dropped_iterations": 3558,
+      "seconds_to_drain_after_the_20s": 6.6
+    },
+    {
+      "instances_asked": 2,
+      "instances_that_served": 2,
+      "iterations_per_second_asked": 200,
+      "requests_per_second_asked": 400,
+      "requests_sent": 7962,
+      "served_200_per_second_in_the_20s": 397.4,
+      "k6_requests_per_second_over_whole_run": 396.5,
+      "failed_ratio": 0.0,
+      "latency_ms": {
+        "median": 192.185,
+        "p95": 816.734,
+        "p99": 897.392,
+        "max": 1038.139
+      },
+      "dropped_iterations": 20,
+      "seconds_to_drain_after_the_20s": 0.0
+    },
+    {
+      "instances_asked": 2,
+      "instances_that_served": 2,
+      "iterations_per_second_asked": 400,
+      "requests_per_second_asked": 800,
+      "requests_sent": 11131,
+      "served_200_per_second_in_the_20s": 502.5,
+      "k6_requests_per_second_over_whole_run": 368.8,
+      "failed_ratio": 0.0464,
+      "latency_ms": {
+        "median": 1177.4,
+        "p95": 10249.247,
+        "p99": 10452.889,
+        "max": 10579.516
+      },
+      "dropped_iterations": 2310,
+      "seconds_to_drain_after_the_20s": 10.1
+    },
+    {
+      "instances_asked": 2,
+      "instances_that_served": 2,
+      "iterations_per_second_asked": 600,
+      "requests_per_second_asked": 1200,
+      "requests_sent": 11499,
+      "served_200_per_second_in_the_20s": 421.8,
+      "k6_requests_per_second_over_whole_run": 363.7,
+      "failed_ratio": 0.1921,
+      "latency_ms": {
+        "median": 1828.503,
+        "p95": 10365.274,
+        "p99": 10535.217,
+        "max": 10878.839
+      },
+      "dropped_iterations": 5577,
+      "seconds_to_drain_after_the_20s": 10.3
+    },
+    {
+      "instances_asked": 4,
+      "instances_that_served": 3,
+      "iterations_per_second_asked": 400,
+      "requests_per_second_asked": 800,
+      "requests_sent": 14920,
+      "served_200_per_second_in_the_20s": 719.1,
+      "k6_requests_per_second_over_whole_run": 612.9,
+      "failed_ratio": 0.0,
+      "latency_ms": {
+        "median": 263.3,
+        "p95": 4383.456,
+        "p99": 4504.428,
+        "max": 4556.028
+      },
+      "dropped_iterations": 541,
+      "seconds_to_drain_after_the_20s": 4.3
+    },
+    {
+      "instances_asked": 4,
+      "instances_that_served": 3,
+      "iterations_per_second_asked": 800,
+      "requests_per_second_asked": 1600,
+      "requests_sent": 17713,
+      "served_200_per_second_in_the_20s": 767.3,
+      "k6_requests_per_second_over_whole_run": 561.3,
+      "failed_ratio": 0.0743,
+      "latency_ms": {
+        "median": 2117.482,
+        "p95": 10240.888,
+        "p99": 10429.466,
+        "max": 10830.949
+      },
+      "dropped_iterations": 6796,
+      "seconds_to_drain_after_the_20s": 10.2
+    }
+  ],
+  "evidence": {
+    "failures": "every failed request was a 429 from Cloud Run ('aborted after waiting too long for an available instance'): 4142 in the request log, equal to the sum of k6's failures; no 5xx and none from the API's limiter",
+    "redis_store_errors_in_api_log": 0,
+    "api_container_cpu_p99_per_minute_max": 0.51,
+    "api_container_memory_p99_max": 0.26,
+    "cloud_sql_cpu_max_of_4_vcpu": 0.16,
+    "cloud_sql_connections_max": 17,
+    "connections_note": "2 other connections plus 5 per active instance (7, 12, 17 at 1, 2, 3 instances)",
+    "four_instances_asked": "Cloud Run started 3: the revision's MinInstancesProvisioned condition stayed Unknown (MinInstancesWarming)",
+    "cpu_note": "Cloud Monitoring's CPU figures are per minute and a step lasts 20 to 30 seconds of it, so they cannot show a saturation that short: CPU is not ruled out as the limit of one instance.",
+    "dropped_iterations_note": "k6 dropped iterations when no virtual user was free (up to 59% of those asked); 'failed_ratio' is a share of the requests sent."
+  },
+  "note": "One run per point. 'served' counts the 200 responses completed inside the 20 seconds of offered load, from Cloud Run's request log: k6's own requests-per-second figure is divided by the whole run, which in a saturated step includes up to 10 seconds of draining."
+}
