@@ -7,6 +7,8 @@ const NO_STORE = "no-store";
 // Per person and per moment: never prerendered, never shared between people.
 export const dynamic = "force-dynamic";
 
+const HTTP_METHOD_NOT_ALLOWED = 405;
+
 /**
  * A redirect with a relative address, on purpose: one built from the request is
  * built from the address the server was started on, which in a container is
@@ -30,4 +32,15 @@ function redirectTo(path: string): Response {
 export async function GET(request: Request): Promise<Response> {
   const outcome = await completeEmailLink(new URL(request.url).searchParams);
   return redirectTo(outcome.kind === "ok" ? outcome.destination : INVALID_LINK_PATH);
+}
+
+/**
+ * Next answers a HEAD by running the GET, and a link checker or a prefetcher that only
+ * wanted to look at the address would then spend the one-time token. A HEAD gets nothing.
+ */
+export function HEAD(): Response {
+  return new Response(null, {
+    status: HTTP_METHOD_NOT_ALLOWED,
+    headers: { allow: "GET", "cache-control": NO_STORE },
+  });
 }

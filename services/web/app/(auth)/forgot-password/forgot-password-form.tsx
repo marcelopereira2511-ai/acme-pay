@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { Button } from "../../../components/ui/Button";
 import { type ResetRequestState, requestPasswordReset } from "../../../lib/password-actions";
 import styles from "../login/login.module.css";
@@ -27,10 +27,19 @@ export function ForgotPasswordForm() {
     {},
   );
 
+  // The form that was focused is gone once the message takes its place: put the focus on
+  // the message, which is also what makes a screen reader read it.
+  const noticeRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (state.sent === true) {
+      noticeRef.current?.focus();
+    }
+  }, [state.sent]);
+
   if (state.sent === true) {
     return (
       <>
-        <p className={styles.notice} role="status">
+        <p ref={noticeRef} tabIndex={-1} className={styles.notice} role="status">
           If that address has an account, we have sent a link to choose a new password. It works
           once and expires soon. Check your spam folder if it does not arrive.
         </p>

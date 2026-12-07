@@ -20,6 +20,21 @@ const RECOVERED: EmailLinkOutcome = { kind: "ok", destination: RECOVERY_DESTINAT
 
 type Auth = Awaited<ReturnType<typeof createClient>>["auth"];
 
+/** The provider's code for a refusal, which is safe to log; its message can carry the link. */
+function codeOf(error: unknown): string {
+  const code = typeof error === "object" && error !== null ? Reflect.get(error, "code") : undefined;
+  return typeof code === "string" ? code : "?";
+}
+
+/**
+ * What kind of link the provider says a code came from. It is not in the library's
+ * types, but it is in what comes back: the library keeps it with the verifier that it
+ * wrote when the request was made.
+ */
+function redirectTypeOf(data: unknown): unknown {
+  return typeof data === "object" && data !== null ? Reflect.get(data, "redirectType") : undefined;
+}
+
 /** Runs the provider's check and turns any refusal, or failure to ask, into "invalid". */
 async function viaProvider(
   check: (auth: Auth) => Promise<{ error: unknown }>,
@@ -27,9 +42,14 @@ async function viaProvider(
   try {
     const supabase = await createClient();
     const { error } = await check(supabase.auth);
-    return error === null ? RECOVERED : INVALID;
+    if (error === null) {
+      return RECOVERED;
+    }
+    // Why an operator is told, so that a link that always fails can be looked into: the
+    // code, never the message.
+    console.warn("an e-mail link was refused:", codeOf(error));
+    return INVALID;
   } catch (error) {
-    // The kind only: the message of a failed request can carry the link.
     console.error(
       "an e-mail link could not be checked:",
       error instanceof Error ? error.name : "?",
@@ -42,8 +62,9 @@ async function viaProvider(
  * Turns the link in a password-recovery e-mail into a session. Two shapes arrive
  * here: a token hash with its type (the link a project's e-mail template builds,
  * which works from any browser) and a code (the link that comes back through the
- * provider, which needs the browser that asked for it). Only recovery is handled,
- * so no other kind of link can sign anyone in here, and the destination is ours.
+ * provider, which needs the browser that asked for it). Only recovery is handled, so no
+ * other kind of link can sign anyone in here: a token hash must say recovery, and a code
+ * must have been asked for as one. The destination is ours.
  */
 export async function completeEmailLink(params: URLSearchParams): Promise<EmailLinkOutcome> {
   const rawHash = params.get("token_hash");
@@ -62,7 +83,15 @@ export async function completeEmailLink(params: URLSearchParams): Promise<EmailL
     if (!code.success) {
       return INVALID;
     }
-    return viaProvider((auth) => auth.exchangeCodeForSession(code.data));
+    return viaProvider(async (auth) => {
+      const result = await auth.exchangeCodeForSession(code.data);
+      if (result.error === null && redirectTypeOf(result.data) !== RECOVERY_TYPE) {
+        // A session made by some other kind of link is not for this door: end it here.
+        await auth.signOut({ scope: "local" });
+        return { error: new Error("not a recovery link") };
+      }
+      return result;
+    });
   }
   return INVALID;
 }

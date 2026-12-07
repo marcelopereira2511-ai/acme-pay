@@ -1,15 +1,11 @@
-import { redirect } from "next/navigation";
 import { NewPasswordForm } from "../../../components/forms/NewPasswordForm";
 import { usePreviewFixtures } from "../../../lib/env";
 import { setNewPassword } from "../../../lib/password-actions";
-import { passwordSession } from "../../../lib/password-session";
-import { stepUpUrl } from "../../../lib/redirect";
+import { RESET_FLOW } from "../../../lib/password-flows";
+import { guardPasswordPage } from "../../../lib/password-gate";
 import styles from "../login/login.module.css";
 
 export const metadata = { title: "Choose a new password — Acme Pay" };
-
-const THIS_PAGE = "/reset-password";
-const INVALID_LINK = "/forgot-password?link=invalid";
 
 /**
  * Where the e-mailed link leads. The link has already signed the person in; an
@@ -19,13 +15,7 @@ const INVALID_LINK = "/forgot-password?link=invalid";
  */
 export default async function ResetPasswordPage() {
   if (!usePreviewFixtures) {
-    const session = await passwordSession();
-    if (session === "none") {
-      redirect(INVALID_LINK);
-    }
-    if (session === "step_up") {
-      redirect(stepUpUrl(THIS_PAGE));
-    }
+    await guardPasswordPage(RESET_FLOW);
   }
 
   return (
@@ -36,7 +26,10 @@ export default async function ResetPasswordPage() {
           <span className={styles.testTag}>Test mode</span>
         </div>
         <h1 className={styles.heading}>Choose a new password</h1>
-        <p className={styles.sub}>You will be signed out of your other devices when you save it.</p>
+        <p className={styles.sub}>
+          Your other sessions will be ended when you save it: they cannot be renewed, though one
+          that is open right now may keep working until it expires.
+        </p>
         <NewPasswordForm
           action={setNewPassword}
           submitLabel="Save password"

@@ -83,6 +83,8 @@ describe("the forgot-password form", () => {
     const notice = await screen.findByRole("status");
     expect(notice.textContent).toMatch(/if that address has an account/i);
     expect(screen.queryByLabelText("Email")).toBeNull();
+    // The button that was focused is gone: the message takes the focus, so it is read out.
+    expect(document.activeElement).toBe(notice);
   });
 
   it("shows what went wrong, to a screen reader as well", async () => {

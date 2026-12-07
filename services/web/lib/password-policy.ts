@@ -20,7 +20,7 @@ export function passwordProblem(password: string, confirmation: string): string 
     return `Use at least ${PASSWORD_MIN_LENGTH} characters.`;
   }
   if (encoder.encode(password).length > PASSWORD_MAX_BYTES) {
-    return `That password is too long. Keep it under ${PASSWORD_MAX_BYTES} bytes, which is about ${PASSWORD_MAX_BYTES} letters and fewer with accents or symbols.`;
+    return `That password is too long. Use at most ${PASSWORD_MAX_BYTES} bytes, which is about ${PASSWORD_MAX_BYTES} letters and fewer with accents or symbols.`;
   }
   if (password !== confirmation) {
     return "The two passwords do not match.";

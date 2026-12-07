@@ -7,8 +7,9 @@ import { z } from "zod";
  */
 export const SECOND_FACTOR_MAX_AGE_SECONDS = 300;
 
-// A clock a little ahead of ours is not a code from the future.
-const CLOCK_SKEW_SECONDS = 60;
+// A clock a little ahead of ours is not a code from the future. The same five seconds the
+// API allows (backend auth/step-up.ts).
+const CLOCK_SKEW_SECONDS = 5;
 const MS_PER_SECOND = 1000;
 // What the identity provider records for a code from an authenticator app.
 const SECOND_FACTOR_METHOD = "totp";

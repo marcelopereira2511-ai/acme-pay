@@ -1,32 +1,24 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import { NewPasswordForm } from "../../../../components/forms/NewPasswordForm";
 import { Card } from "../../../../components/ui/Card";
 import { PageHeader } from "../../../../components/ui/PageHeader";
 import { usePreviewFixtures } from "../../../../lib/env";
 import { changePassword } from "../../../../lib/password-actions";
-import { passwordSession } from "../../../../lib/password-session";
-import { stepUpUrl } from "../../../../lib/redirect";
+import { CHANGE_FLOW } from "../../../../lib/password-flows";
+import { guardPasswordPage } from "../../../../lib/password-gate";
 import styles from "../account.module.css";
 
 export const metadata = { title: "Change password — Acme Pay" };
 
-const THIS_PAGE = "/account/password";
-
 /**
  * Changing the password of the signed-in person. The code from the authenticator
- * app is asked for before the form is shown, so nobody types a password and is then
- * sent away to enter a code.
+ * app is asked for before the form is shown, so that it is usually done before anything
+ * is typed; the action asks again when the form is sent, because the code can age in
+ * between, and the two fields are then to be typed again.
  */
 export default async function ChangePasswordPage() {
   if (!usePreviewFixtures) {
-    const session = await passwordSession();
-    if (session === "none") {
-      redirect("/login");
-    }
-    if (session === "step_up") {
-      redirect(stepUpUrl(THIS_PAGE));
-    }
+    await guardPasswordPage(CHANGE_FLOW);
   }
 
   return (
@@ -43,7 +35,8 @@ export default async function ChangePasswordPage() {
             pendingLabel="Saving…"
           />
           <p className={styles.note}>
-            Your other devices are signed out when you save it.{" "}
+            Your other sessions are ended when you save it: they cannot be renewed, though one that
+            is open right now may keep working until it expires.{" "}
             <Link href="/account">Back to your account</Link>
           </p>
         </Card>

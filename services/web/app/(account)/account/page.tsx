@@ -12,10 +12,25 @@ type Props = {
   searchParams: Promise<{ password?: string | string[] }>;
 };
 
+/**
+ * What to say about the password change that has just ended here. Only the exact values
+ * the action sets show anything; whatever else is in the address is ignored. Nothing is
+ * claimed beyond what the provider was asked to do: another session that is open right
+ * now keeps the access token it holds until it expires.
+ */
+function passwordNotice(value: string | string[] | undefined): string | undefined {
+  switch (value) {
+    case "changed":
+      return "Your password was changed. Your other sessions were ended: they cannot be renewed, though one that is open right now may keep working until it expires.";
+    case "changed_sessions_open":
+      return "Your password was changed, but we could not end your other sessions.";
+    default:
+      return undefined;
+  }
+}
+
 export default async function AccountPage({ searchParams }: Props) {
-  // Set by the password change that has just ended here. Only the exact value shows
-  // the notice; anything else in the address is ignored.
-  const passwordChanged = (await searchParams).password === "changed";
+  const notice = passwordNotice((await searchParams).password);
   const state = await accountState();
   if (state.kind === "erased") {
     return <FinishDeleting />;
@@ -29,24 +44,12 @@ export default async function AccountPage({ searchParams }: Props) {
         description="What this dashboard keeps about you, and what you can do with it."
       />
       <div className={styles.stack}>
-        {passwordChanged && (
+        {notice !== undefined && (
           <p className={styles.notice} role="status">
-            Your password was changed. Your other devices were signed out.
+            {notice}
           </p>
         )}
-        <Card title="Password" description="What you sign in with.">
-          <div className={styles.copy}>
-            <p>
-              Choose a new password whenever you like, for example if you think someone else knows
-              it. If you have forgotten it, use &ldquo;Forgot your password?&rdquo; on the sign-in
-              page instead.
-            </p>
-          </div>
-          <Button asChild variant="secondary" size="md">
-            <Link href="/account/password">Change password</Link>
-          </Button>
-          <p className={styles.note}>You will be asked for a code from your authenticator app.</p>
-        </Card>
+        <PasswordCard />
 
         <Card
           title="Your data"
@@ -94,6 +97,24 @@ export default async function AccountPage({ searchParams }: Props) {
         </Card>
       </div>
     </>
+  );
+}
+
+function PasswordCard() {
+  return (
+    <Card title="Password" description="What you sign in with.">
+      <div className={styles.copy}>
+        <p>
+          Choose a new password whenever you like, for example if you think someone else knows it.
+          If you have forgotten it, use &ldquo;Forgot your password?&rdquo; on the sign-in page
+          instead.
+        </p>
+      </div>
+      <Button asChild variant="secondary" size="md">
+        <Link href="/account/password">Change password</Link>
+      </Button>
+      <p className={styles.note}>You will be asked for a code from your authenticator app.</p>
+    </Card>
   );
 }
 

@@ -55,7 +55,11 @@ describe("the new-password form", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("The two passwords do not match.");
     expect(field("New password").getAttribute("aria-invalid")).toBe("true");
-    expect(field("New password").getAttribute("aria-describedby")).toBe(alert.id);
+    const described = (field("New password").getAttribute("aria-describedby") ?? "").split(" ");
+    expect(described).toContain(alert.id);
+    // The hint about the length is not lost when an error is shown as well.
+    expect(described.length).toBe(2);
+    expect(field("Type it again").getAttribute("aria-describedby")).toBe(alert.id);
   });
 
   it("shows no error before anything went wrong", () => {

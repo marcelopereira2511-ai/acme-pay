@@ -56,6 +56,27 @@ describe("passwordUpdateFailure", () => {
     expect(failure).toEqual({ kind: "message", message: expect.stringMatching(/sign in again/i) });
   });
 
+  it.each([
+    [{ status: 400, name: "AuthSessionMissingError" }],
+    [{ status: 400, name: "AuthSessionMissingError", message: "Auth session missing!" }],
+  ])("starts again when the provider says there is no session: %j", (error) => {
+    expect(passwordUpdateFailure(error)).toEqual({ kind: "session_lost" });
+  });
+
+  it("tells a person who is being limited to wait, with no code to go by", () => {
+    expect(passwordUpdateFailure({ status: 429 })).toEqual({
+      kind: "message",
+      message: expect.stringMatching(/Wait/),
+    });
+  });
+
+  it("asks for a fresh sign-in when the provider cannot use the proof of one either", () => {
+    expect(passwordUpdateFailure({ status: 400, code: "reauthentication_not_valid" })).toEqual({
+      kind: "message",
+      message: expect.stringMatching(/sign in again/i),
+    });
+  });
+
   it("gives one plain message for anything else, and never the provider's own words", () => {
     const failure = passwordUpdateFailure({ status: 500, code: "unexpected_failure" });
 

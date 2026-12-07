@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-const auth = vi.hoisted(() => ({ verifyOtp: vi.fn(), exchangeCodeForSession: vi.fn() }));
+const auth = vi.hoisted(() => ({
+  verifyOtp: vi.fn(),
+  exchangeCodeForSession: vi.fn(),
+  signOut: vi.fn(),
+}));
 vi.mock("../lib/supabase/server", () => ({ createClient: async () => ({ auth }) }));
 
 import { completeEmailLink } from "../lib/email-link";
@@ -16,7 +20,18 @@ function params(query: Record<string, string>): URLSearchParams {
 beforeEach(() => {
   vi.clearAllMocks();
   auth.verifyOtp.mockResolvedValue({ data: {}, error: null });
-  auth.exchangeCodeForSession.mockResolvedValue({ data: {}, error: null });
+  // What the provider's library returns for a code that was asked for as a recovery.
+  auth.exchangeCodeForSession.mockResolvedValue({
+    data: { session: {}, user: {}, redirectType: "recovery" },
+    error: null,
+  });
+  auth.signOut.mockResolvedValue({ error: null });
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("completeEmailLink", () => {
@@ -32,6 +47,18 @@ describe("completeEmailLink", () => {
 
     expect(outcome).toEqual({ kind: "ok", destination: "/reset-password" });
     expect(auth.exchangeCodeForSession).toHaveBeenCalledWith(HASH);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a code asked for as something else", { redirectType: null }],
+    ["a code of another kind of link", { redirectType: "signup" }],
+    ["an answer that does not say", {}],
+  ])("does not sign anyone in from %s, and ends the session it made", async (_label, data) => {
+    auth.exchangeCodeForSession.mockResolvedValue({ data, error: null });
+
+    expect(await completeEmailLink(params({ code: HASH }))).toEqual({ kind: "invalid" });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 
   it("is invalid when the provider refuses the token (expired, or used already)", async () => {
@@ -46,6 +73,21 @@ describe("completeEmailLink", () => {
     auth.exchangeCodeForSession.mockResolvedValue({ data: {}, error: new Error("no verifier") });
 
     expect(await completeEmailLink(params({ code: HASH }))).toEqual({ kind: "invalid" });
+  });
+
+  it("logs why a link was refused, as the provider's code and never its message", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    auth.verifyOtp.mockResolvedValue({
+      data: {},
+      error: Object.assign(new Error("Token has expired: someone@example.com"), {
+        code: "otp_expired",
+      }),
+    });
+
+    await completeEmailLink(params({ token_hash: HASH, type: "recovery" }));
+
+    expect(warned).toHaveBeenCalledWith(expect.any(String), "otp_expired");
+    expect(JSON.stringify(warned.mock.calls)).not.toContain("someone@example.com");
   });
 
   it("is invalid, and asks the provider nothing, when the link carries nothing", async () => {

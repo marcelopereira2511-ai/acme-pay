@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 const link = vi.hoisted(() => ({ completeEmailLink: vi.fn() }));
 vi.mock("../lib/email-link", () => link);
 
-import { GET } from "../app/auth/callback/route";
+import { GET, HEAD } from "../app/auth/callback/route";
 
 // The address the server was started on, which in a container is 0.0.0.0: a
 // redirect built from it would send the person there.
@@ -54,6 +54,14 @@ describe("GET /auth/callback", () => {
     );
 
     expect(response.headers.get("location")).toBe("/reset-password");
+  });
+
+  it("does not run the check for a HEAD, which a link checker may send before the person clicks", async () => {
+    const response = HEAD();
+
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET");
+    expect(link.completeEmailLink).not.toHaveBeenCalled();
   });
 
   it("is never prerendered or shared between people", async () => {

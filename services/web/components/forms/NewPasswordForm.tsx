@@ -1,17 +1,14 @@
 "use client";
 
 import { useActionState, useId } from "react";
+import type { PasswordState } from "../../lib/password-actions";
 import { PASSWORD_MIN_LENGTH } from "../../lib/password-policy";
 import { Button } from "../ui/Button";
 import form from "../ui/form.module.css";
 
-interface PasswordFormState {
-  readonly error?: string;
-}
-
 type Props = {
   /** The server action that sets the password; it redirects when it works. */
-  action: (previous: PasswordFormState, formData: FormData) => Promise<PasswordFormState>;
+  action: (previous: PasswordState, formData: FormData) => Promise<PasswordState>;
   submitLabel: string;
   pendingLabel: string;
 };
@@ -22,11 +19,12 @@ type Props = {
  */
 export function NewPasswordForm({ action, submitLabel, pendingLabel }: Props) {
   const id = useId();
-  const [state, formAction, pending] = useActionState<PasswordFormState, FormData>(action, {});
+  const [state, formAction, pending] = useActionState<PasswordState, FormData>(action, {});
   const hasError = state.error !== undefined;
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
-  const described = hasError ? errorId : hintId;
+  // The hint stays in the first field's description when an error is shown as well.
+  const described = hasError ? `${errorId} ${hintId}` : hintId;
 
   return (
     <form className={form.form} action={formAction} noValidate>
@@ -60,7 +58,7 @@ export function NewPasswordForm({ action, submitLabel, pendingLabel }: Props) {
           className={form.input}
           required
           aria-invalid={hasError}
-          aria-describedby={described}
+          aria-describedby={hasError ? errorId : undefined}
         />
       </div>
       {hasError && (

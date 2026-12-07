@@ -11,10 +11,14 @@ export interface ProviderError {
   readonly status?: number;
   readonly code?: string;
   readonly message?: string;
+  /** The class of the error: the provider's "no session" has a name and no code. */
+  readonly name?: string;
 }
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_TOO_MANY_REQUESTS = 429;
+// The provider's own words for "there is no session": a 400 that carries no code.
+const LOST_SESSION_NAME = "AuthSessionMissingError";
 const LOST_SESSION_CODES = new Set([
   "session_not_found",
   "session_expired",
@@ -51,7 +55,11 @@ export function passwordUpdateFailure(error: ProviderError): PasswordFailure {
     default:
       break;
   }
-  if (error.status === HTTP_UNAUTHORIZED || LOST_SESSION_CODES.has(error.code ?? "")) {
+  if (
+    error.status === HTTP_UNAUTHORIZED ||
+    LOST_SESSION_CODES.has(error.code ?? "") ||
+    error.name === LOST_SESSION_NAME
+  ) {
     return { kind: "session_lost" };
   }
   if (error.status === HTTP_TOO_MANY_REQUESTS) {
