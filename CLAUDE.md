@@ -39,35 +39,82 @@ for cloud work, so the deploy should follow soon after the code is ready.
   the real evals are the owner's to run after the deploy, and until then the README says
   "not measured yet".
 
-## Pending tasks (updated 2026-12-06; this is the list to start from, and to change when one moves)
+## Owner's decisions of 2026-12-07 (do not ask again)
+
+- **The cloud is not kept alive.** It stops working when the Google credit runs out and the owner will not pay to keep the app
+  live. The showcase is a **recorded video** (as the owner did for an earlier agent project built with n8n, Monday and Google
+  Drive), published on the portfolio, on LinkedIn and as a CV entry. So nothing is built for a long-lived deployment, and the README
+  must say plainly that the cloud was applied and measured in test mode and then shut down, with a place for the video link. That
+  README change was proposed and the owner did not answer: it is the default, do it (a small documentation PR). It also covers
+  account erasure in the cloud: it stays off (`AUTH_ADMIN_KEY` is not set there) and the README says so.
+- **No payment method anywhere.** Zero cost is strict: free accounts only. Upstash's free plan is one database and 500K commands a
+  month, and the owner will not add a card to get more.
+- **No accountant or lawyer.** The owner will not contact one. The README keeps its honest sentence that the retention periods are
+  design choices not confirmed by a professional, and that is enough. Optional, only if the owner asks: a fresh agent with no context
+  reads the README as a stranger.
+- **Second Redis for the load test.** The free plan allows one database, so the owner used the free database of **another Upstash
+  account of theirs**. Upstash's terms say one free account per person; the owner knows and chose it: do not reopen it. The secret
+  `redis-url-load` exists in Secret Manager (created by the owner in the console, checked on 2026-12-07: a `rediss://` URL that
+  authenticates, answers PING and is a different host from the real database).
+- **Test payments** are Stripe's test mode only (no real money; the code refuses live keys and live events). The owner does the real
+  sign-in and types the test card (`4242 4242 4242 4242`, any future date, any CVC); Claude never enters card or password data.
+
+## Pending tasks (updated 2026-12-07, end of day; this is the list to start from, and to change when one moves)
 
 Everything else in this file is history and reference. State: the whole project is built, the repository is
 public and protected, the cloud is applied and deployed, the agents' evals ran. `main` is at pull request
 52. What Claude can do without the owner is done (PRs 48 to 52, 2026-12-06 and 07); what follows needs the owner's hand or
 explicit approval of a cloud change. Only this is open, in the order to do it:
 
-1. **Cloud load test (read scenario, 1, 2 and 4 API instances).** The plan, with what it cannot measure and why,
-   is `load-tests/cloud/README.md`. Done and merged (PR 46): the shared module `load-tests/people.mjs`, the preparer, the three
-   Dockerfiles (token issuer, seed, k6), all checked locally. Next, step 2 of that README: **the owner creates a
-   second Upstash database** (`acme-pay-load`; never reuse the real one, the real receiver depends on it and the free tier
-   has a command quota). Then, each step with the owner's approval: a temporary database `acme_pay_load` on the same Cloud SQL
-   instance, raising `sql_tier` (restarts the instance; show the price first), pushing the images, the temporary API and issuer,
-   the k6 job, and a full teardown with `sql_tier` put back. The seed SQL was run on 2026-12-06 against all ten migrations in a
-   scratch Postgres, as an owner that is neither a superuser nor `BYPASSRLS` (`sh load-tests/cloud/check-seed-local.sh`, which
-   also checks that the API's role reads it and that the script refuses any database but `acme_pay_load`); it has not run in
-   the cloud. `seed-run.sh` turns FORCE row-level security off for its own inserts, only on the tables that had it (`unlinked_proofs`
-   is deliberately not forced: forcing it would break erasure), because `migrator` is not a superuser. Numbers go in
-   `load-tests/README.md` and the README, with the limit that it is one run.
-2. **Check the cloud stack end to end with one real payment.** Not verified: the dashboard's cloud address, the Supabase redirect
-   URLs for it, a merchant and a membership row in the cloud database (it is empty), and then a payment created through the API
-   (the API in the cloud always calls Stripe's sandbox: `STRIPE_API_BASE_URL` must stay unset there), paid with a test card, its
-   webhook reaching the receiver and the worker booking it. The signing secret is real now and a Stripe-sent event was stored
-   (2026-12-04), but no payment has run through the cloud. A `stripe trigger` session is in USD, which the system refuses (EUR only).
+**Where the last session stopped (2026-12-07).** The owner asked to continue in a new chat. Everything Claude can do without the
+owner or a cloud change is done and merged (PRs 48 to 52). The cloud load test (item 1) is prepared and its Redis secret is ready, but
+**the owner has not authorized it**: Claude showed the plan and the cost and asked, and the answer was to move to a new chat. An approval
+does not carry over, so ask again with the same numbers. A fresh session should first read the cloud back (list and describe only) and
+expect: `acme-pay-web` revision 00005 (secret rotated), `acme-pay-agents` revision 00006 and job `acme-pay-evals` on image `fddc7cc`,
+Cloud SQL `acme-pay-pg` on `db-f1-micro` with no `acme_pay_load` database, and secrets including `redis-url-load`. Nothing temporary for
+the load test exists yet. The order the owner should follow: record the video first (a tier change restarts Cloud SQL), then the load test,
+then end the cloud.
+
+1. **Cloud load test (read scenario, 1, 2 and 4 API instances): prepared, Redis secret ready, not authorized.** The plan, with what it
+   cannot measure and why, is `load-tests/cloud/README.md`; the files are merged (PRs 46 and 48) and the seed was checked locally against
+   all ten migrations as a non-superuser owner (`sh load-tests/cloud/check-seed-local.sh`). Show the owner this plan and the cost and
+   ask for explicit authorization before step b:
+   a. Create the database `acme_pay_load` on `acme-pay-pg` and two temporary secrets (the migrator's and the app's URL on it), built in
+   memory from the existing database secrets and never printed. The roles are instance-wide and already exist: the migrations ran
+   twice in one Postgres locally and worked.
+   b. Raise `sql_tier` to `db-custom-4-15360` (4 vCPU, 15 GB) and put `db-f1-micro` back at the end. Each change restarts the instance, so
+   the real services are down 2 to 3 minutes, twice. Google's list price (cloud.google.com/sql/pricing, 2026-12-07, Enterprise
+   edition): 0.0413 USD per vCPU-hour and 0.007 USD per GiB-hour, about 0.27 USD an hour for this tier, a little more in
+   europe-west4. With 2 to 3 hours at the high tier, the whole test should cost **under 2 USD of the credit**.
+   c. `LOAD_ISSUER=https://acme-pay-load-issuer-58049258118.europe-west4.run.app/auth/v1 node load-tests/cloud/prepare.mjs` (58049258118
+   is the project number: Cloud Run's addresses are deterministic), build and push the three images (`load-tests/cloud/Dockerfile.issuer`,
+   `.seed`, `.k6`, context `load-tests/`), deploy the temporary issuer (public: it serves one key) and a temporary copy of the API (the
+   image, service account and VPC of `acme-pay-api`, `DATABASE_URL` from the temporary secret, `REDIS_URL` from `redis-url-load`,
+   `AUTH_ISSUER` and `AUTH_JWKS_URL` for the temporary issuer, no `STRIPE_API_BASE_URL`), run the migrations and `seed-run.sh` as jobs
+   against `acme_pay_load`. The temporary API is public for a few hours and accepts only tokens of the test issuer, valid 4 hours.
+   d. The k6 job in `europe-west4`, the `read` scenario only (`RATE` is iterations a second, each is two requests). The profile is cut to
+   the Upstash quota (500K commands a month; one Lua script per request, counted as 1 to 3 commands): steps of 20 s, 1 instance at RATE
+   100, 200, 300; 2 instances at 200, 400, 600; 4 instances at 400, 800. About 140K requests, at most about 430K commands.
+   e. Afterwards read the temporary API's logs for Redis store errors: if there are any, discard the numbers. The owner can also compare
+   Upstash's command counter before and after.
+   f. Write the numbers in `load-tests/README.md`, the README and an addendum to ADR 0028 (second Redis from another account because the
+   free plan allows one database; shortened profile; Redis latency included; one short run, not a stable number).
+   g. Tear everything down: services, jobs, secrets, the images (the k6 image holds the users' tokens) and the database; put `sql_tier`
+   back; check that the real services still answer. If anything fails midway, stop, tear down what exists and tell the owner.
+2. **The cloud end to end with one real payment (for the video).** The owner signs in and types the test card; Claude prepares the rest.
+   Not verified yet: the dashboard's cloud address (deterministic: `https://acme-pay-web-58049258118.europe-west4.run.app`; it answers
+   200), the Supabase redirect URLs for it (the owner, in the Supabase panel), a merchant and a membership row in the cloud database (it is
+   empty and private-IP only: a one-off Cloud Run job, for example the migrate job with `SEED_DEMO_MERCHANT=true`, and the owner's
+   Supabase user id for the membership), then a payment through the API (needs the owner's real token; the cloud API always calls Stripe's
+   sandbox: `STRIPE_API_BASE_URL` must stay unset), the test card on Stripe's page, the webhook reaching the receiver and the worker booking
+   it. A `stripe trigger` session is in USD, which the system refuses (EUR only). It would be the first payment at Stripe's real sandbox.
 3. **Security hygiene.** `altcha-hmac-secret` was rotated on 2026-12-07 (new version 2, `web` revision 00005 serving all traffic, version 1
    disabled, not destroyed: `gcloud secrets versions enable 1 altcha-hmac-secret` undoes it). The owner's DevTools checks of a real sign-in (cookie flags, console and policy errors, proof-of-work
    time) were never reported. (The stray `backend_override.tf.local-bak` was deleted on 2026-12-06.)
-4. **Dates.** `cross-spawn`: from 2026-12-13 run `npm update cross-spawn` and delete its entry in `audit-exceptions.json`
-   (the exception expires 2026-12-20, then CI fails).
+4. **Dates.** `cross-spawn`: between 2026-12-13 and 2026-12-20, run `npm update cross-spawn` and delete its entry in
+   `audit-exceptions.json` (the exception expires 2026-12-20, then CI fails). Not before 2026-12-13: 7.1.2 is from 2026-11-29 03:57 UTC
+   and the two-week rule (ADR 0020) is what protects the project from the hours-old releases 7.1.0 to 7.1.2; the bug is only in a Windows
+   test tool. The owner was offered a scheduled task for 2026-12-13 and has not asked for it.
 5. **Agents' evals, what is not closed.** A run is not a stable number (32 of 37, then 37 of 37, same model and settings), and
    the earlier 37 of 37 was not evidence of resistance to injection (ADR 0027: the Text2SQL prompt named the merchant its decline case
    asks about, and the injection check could be passed by a parroted sentence; both fixed on 2026-12-06). **A run on 2026-12-07 with
@@ -90,15 +137,16 @@ explicit approval of a cloud change. Only this is open, in the order to do it:
    was read back and what was not). Still not read back: Secret Manager's and the other IAM bindings, Pub/Sub, BigQuery, GitHub's
    settings. The design gaps it records (C10 the deployer's reach over the migration job, C11 no egress control, C12 no certificate
    check on the database link, T3 no memory cap for generated queries) are decisions to take, not defects to patch.
-7. **The owner's, no code.** The ten-year accounting period (an accountant or a lawyer); no legal texts (decided). The repository
-   is public, so the README is the CV page: read it once as a stranger would.
+7. **The owner's, no code.** No accountant (decided 2026-12-07) and no legal texts (decided). The repository is public, so the
+   README is the CV page: the optional cold read by a fresh agent is offered and not asked for.
 8. **Found by the read-back of 2026-12-06, to decide.** (a) Account erasure is off in the cloud: `AUTH_ADMIN_KEY` is not set on the
-   deployed API, so erasure answers 503 there (the real erasure of 2026-12-04 ran on the laptop). Either the owner sets the secret
-   (`auth-admin-key`; it can delete any Supabase user) or the README says plainly that cloud erasure is not enabled. (b) The agents service and the evals job were
+   deployed API, so erasure answers 503 there (the real erasure of 2026-12-04 ran on the laptop). Decided by default (the cloud is
+   shut down after the credit): the README says plainly that cloud erasure is not enabled; no secret is set. (b) The agents service and the evals job were
    moved on 2026-12-07 to an image built on the laptop from `main` at `fddc7cc` (the service is on revision 00006); the API, the
    dashboard, the receiver, the worker and the dbt job still run the images of the `deploy` workflow's last run (`41465f51e71a`),
    which predate PRs 48 to 51 (the only backend change since is a log line); the next `deploy` run, with the owner's approval on
-   `production`, brings them level. (c) Cloud SQL's deletion protection is off.
+   `production`, brings them level. It is not needed now. To run it: GitHub, the repository, Actions, the `deploy` workflow, Run workflow on
+   `main`, then open the run, Review deployments and approve `production`. (c) Cloud SQL's deletion protection is off.
 
 ### How to operate it (machine facts, found the hard way)
 
@@ -114,6 +162,16 @@ explicit approval of a cloud change. Only this is open, in the order to do it:
   `gcloud run jobs update acme-pay-evals` with `--image`; the `deploy` workflow does all four images and needs the owner's approval
   on the `production` environment. Run the evals with `gcloud run jobs execute acme-pay-evals --wait` and read the cases in the log;
   a run with a model timeout is not stored.
+- Cloud from Python (2026-12-07): call `gcloud.cmd` with `subprocess` and a list of arguments (no shell) and `--format=json`; send secret
+  values on stdin (`--data-file=-`) and print only names, flags and states. For `gcloud logging read` with a quoted filter use the
+  bundled Python (`.../google-cloud-sdk/platform/bundledpython/python.exe .../google-cloud-sdk/lib/gcloud.py`). Never name a helper `gc.py` (it
+  shadows Python's `gc`). The helpers of that day lived in the session's scratch folder and were not kept: write them again, small.
+- Pushing an image from the laptop: Docker is not logged in to Artifact Registry. Pipe `gcloud auth print-access-token` into
+  `docker login -u oauth2accesstoken --password-stdin europe-west4-docker.pkg.dev`, push, then `docker logout` the host.
+  Build the agents image with `docker build -t europe-west4-docker.pkg.dev/project-72ad75dc-f22b-4415-93b/acme-pay/agents:<short commit> services/agents`.
+- Secrets the owner must enter: the easiest way is the console (Security, Secret Manager, Create secret, paste the value). A Redis URL
+  must be `rediss://`: Upstash's TCP tab shows `redis-cli --tls -u redis://...`, so the scheme has to be changed. Check a secret by reading
+  it in memory and sending AUTH and PING over TLS, never by printing it.
 - Git: `main` takes pull requests only. Verify a push landed (remote hash equals local) and that the PR head is the tested commit
   before merging. Biome runs in Docker (`sh scripts/biome-docker.sh check --write <files>`, then `check .`).
 - The auto-mode classifier blocks cloud changes the owner did not ask for in so many words (a terraform apply, pushing an image,
@@ -802,7 +860,7 @@ consents of an erased account stay unlinked for 3 years and are then deleted
   otherwise), a run that could not reach the model is never stored, a search says how many
   payments it looked through (`searched_newest`), stricter checks (test set `.2`).
 - **Gotchas.** The Python tools run in `acme-pay/agents-dev` (Docker). Never write regexes into
-  a Python file through a bash heredoc: `` came out as a backspace; use a script file. A JWT minted twice in a
+  a Python file through a bash heredoc: `\b` came out as a backspace; use a script file. A JWT minted twice in a
   test differs (its `iat`): compare a forwarded token by its `sub`.
 
 ## Phase 9 as built: Text2SQL (ADR 0025)
