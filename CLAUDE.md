@@ -286,9 +286,9 @@ Only the owner can do:
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-About 1,030 tests, last counted on 2026-12-03: 704 unit (308 backend, 396 web), 302 integration
-against real Postgres in Testcontainers, 27 more for the CI audit script (`npm run test:scripts`),
-plus the Python suites and the Playwright accessibility pass. The README's "What the tests prove"
+1,473 tests, counted on 2026-12-07 with the commands CI runs, all passing: 706 unit (310 backend, 396 web), 332
+integration against real Postgres in Testcontainers, 27 for the CI audit script (`npm run test:scripts`) and 408 in
+Python (390 agents, 18 warehouse), plus the Playwright accessibility pass. The README's "What the tests prove"
 table is the contract: keep it truthful, extend it each phase.
 
 ## How to run and verify
@@ -884,9 +884,8 @@ consents of an erased account stay unlinked for 3 years and are then deleted
 
 Written from the code and the ADRs, then read against the code by an independent
 security review, which found the first draft overstated some controls and missed some
-threats (both corrected). Boundaries TB1-TB9, 80 entries (W web, A API, D database, H
-webhooks, K tasks, P provider, Q queue, S Supabase, C build and cloud, L lifecycle, N not
-built), each with control, evidence and a status, and findings F1-F18.
+threats (both corrected). Boundaries TB1-TB9, 97 entries (W web, A API, D database, H
+webhooks, K tasks, P provider, Q queue, S Supabase, C build and cloud, L lifecycle, N not built, T Text2SQL), each with control, evidence and a status, and findings F1-F19.
 
 - **Keep it true.** A new route, role, table, secret, component or dependency updates
   it in the same PR; a `Mitigated` entry names its evidence and says if the test would
