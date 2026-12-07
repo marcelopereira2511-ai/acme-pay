@@ -78,6 +78,43 @@ function isCloud(env: EnvValues): boolean {
 }
 
 /**
+ * The address people reach the dashboard at, for the links it puts in e-mails
+ * (a password reset). Configured, never read from the request: a link built from
+ * the request's own Host header could point anywhere. Only an origin, because
+ * paths are added to it; plain http is for the laptop, and the cloud needs TLS.
+ */
+export function getSiteUrl(env: EnvValues = process.env): string {
+  const raw = env.SITE_URL;
+  if (raw === undefined || raw === "") {
+    throw new ConfigError("SITE_URL is not set");
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new ConfigError("SITE_URL is not an address");
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    throw new ConfigError("SITE_URL must be an http or https address");
+  }
+  const isOnlyAnOrigin =
+    url.username === "" &&
+    url.password === "" &&
+    url.pathname === "/" &&
+    url.search === "" &&
+    url.hash === "";
+  if (!isOnlyAnOrigin) {
+    throw new ConfigError(
+      "SITE_URL must be only an origin: no path, query, fragment or credentials",
+    );
+  }
+  if (isCloud(env) && url.protocol !== "https:") {
+    throw new ConfigError("in the cloud SITE_URL must use https");
+  }
+  return url.origin;
+}
+
+/**
  * Where spent proof-of-work challenges are remembered across instances. Unset on
  * the laptop (one instance, remembered in memory). Required in the cloud, over
  * TLS, because there the dashboard runs on several instances (threat model F17).
