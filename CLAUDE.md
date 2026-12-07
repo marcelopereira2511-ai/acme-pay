@@ -70,20 +70,21 @@ that item 1 described) and it was run and torn down the same day; what is left o
 The cloud was read back after the teardown and is as it was: the five services at `acme-pay-api` 00004-dbc,
 `acme-pay-web` 00005-lpz, `acme-pay-agents` 00006-rc6, `acme-pay-webhooks` 00005-rl4 and `acme-pay-worker` 00002-dtm,
 the three jobs, 16 secrets with the same access, Cloud SQL `acme-pay-pg` on `db-f1-micro` with only `postgres` and
-`acme_pay`, and nothing temporary. The order the owner should follow: record the video, then end the cloud (any later
-cloud test restarts Cloud SQL again).
+`acme_pay`, and nothing temporary. The order the owner should follow: record the video, then end the cloud (any later cloud test restarts Cloud SQL again; `terraform destroy` leaves the secret `redis-url-load`, which was made in the console, and the second Upstash database is the owner's to delete).
 
-1. **Cloud load test (reads, 1, 2 and 4 API instances): done 2026-12-07, torn down.** Results, method and limits:
-   `load-tests/README.md` (section "Results in the cloud"), `load-tests/cloud/README.md` (what was done, what differed,
-   what was found), `load-tests/cloud/results-2026-12-07.json` and the addendum to ADR 0028. In short: one instance served
-   200 requests a second with a p95 of 40 ms and about 350 at saturation, two about 400 clean and 500 at best, three (four
-   were asked for) about 720 to 770; every failure was Cloud Run's own 429; the API's CPU stayed under half and Cloud SQL's
-   under 16%. Open, and only worth a new cloud run if the owner wants it: what limits one instance (one short run of the
-   single-instance step with `DATABASE_POOL_MAX=20`; the likely cause is the pool of five connections against the round
-   trips to Cloud SQL) and why a revision with a minimum of four instances started three (`MinInstancesProvisioned` stayed
-   `Unknown`; the Direct VPC egress subnet is a /24 shared by every service and job). Not measured in the cloud: payment
-   creation and webhooks, a step longer than 20 s. The Upstash counter of the second account was not read (at most about
-   230,000 of its 500,000 monthly commands).
+1. **Cloud load test (reads, 1, 2 and 4 API instances, three started): done 2026-12-07, torn down.** Results, method
+   and limits: `load-tests/README.md` (section "Results in the cloud"), `load-tests/cloud/README.md` (what was done,
+   what differed, what was found), `load-tests/cloud/results-2026-12-07.json` and the addendum to ADR 0028. In short: one
+   instance served 200 requests a second with a p95 of 40 ms and about 350 at saturation, two about 400 clean and 500 at
+   best, three (four were asked for) about 720 to 770; every failure was Cloud Run's own 429. What limits one instance was
+   not found: Cloud Monitoring's per-minute CPU (API container 0.51 at most, Cloud SQL 0.16) cannot show a 20-second
+   saturation, so CPU is not ruled out; the pool of five connections against the round trips to Cloud SQL is one untested
+   reading (one short run of the single-instance step with `DATABASE_POOL_MAX=20` would test it, and is only worth a new
+   cloud run if the owner wants it). Not checked: why a revision with a minimum of four instances started three
+   (`MinInstancesProvisioned` stayed `Unknown`; whether the Direct VPC egress subnet, a /24 shared by every service and
+   job, had enough free addresses). Not measured in the cloud: payment creation and webhooks, a step longer than 20 s. The
+   Upstash counter of the second account was not read (about 230,000 of its 500,000 monthly commands if each request cost
+   three).
 2. **The cloud end to end with one real payment (for the video).** The owner signs in and types the test card; Claude prepares the rest.
    Not verified yet: the dashboard's cloud address (deterministic: `https://acme-pay-web-58049258118.europe-west4.run.app`; it answers
    200), the Supabase redirect URLs for it (the owner, in the Supabase panel), a merchant and a membership row in the cloud database (it is

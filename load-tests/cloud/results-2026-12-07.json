@@ -163,7 +163,9 @@
     "cloud_sql_cpu_max_of_4_vcpu": 0.16,
     "cloud_sql_connections_max": 17,
     "connections_note": "2 other connections plus 5 per active instance (7, 12, 17 at 1, 2, 3 instances)",
-    "four_instances_asked": "Cloud Run started 3: the revision's MinInstancesProvisioned condition stayed Unknown (MinInstancesWarming)"
+    "four_instances_asked": "Cloud Run started 3: the revision's MinInstancesProvisioned condition stayed Unknown (MinInstancesWarming)",
+    "cpu_note": "Cloud Monitoring's CPU figures are per minute and a step lasts 20 to 30 seconds of it, so they cannot show a saturation that short: CPU is not ruled out as the limit of one instance.",
+    "dropped_iterations_note": "k6 dropped iterations when no virtual user was free (up to 59% of those asked); 'failed_ratio' is a share of the requests sent."
   },
   "note": "One run per point. 'served' counts the 200 responses completed inside the 20 seconds of offered load, from Cloud Run's request log: k6's own requests-per-second figure is divided by the whole run, which in a saturated step includes up to 10 seconds of draining."
 }

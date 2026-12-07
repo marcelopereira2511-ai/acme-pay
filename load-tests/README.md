@@ -67,12 +67,12 @@ is in [cloud/README.md](cloud/README.md), the figures in
 | 1             | 400               | 354                | 0      | 847 ms   | 4,219 ms  | 4,981 ms  |
 | 1             | 600               | 218                | 2.1%   | 5,103 ms | 9,758 ms  | 10,215 ms |
 | 2             | 400               | 397                | 0      | 192 ms   | 817 ms    | 897 ms    |
-| 2             | 800               | 502                | 4.6%   | 1,177 ms | 10,249 ms | 10,453 ms |
+| 2             | 800               | 503                | 4.6%   | 1,177 ms | 10,249 ms | 10,453 ms |
 | 2             | 1,200             | 422                | 19.2%  | 1,829 ms | 10,365 ms | 10,535 ms |
 | 3 (asked 4)   | 800               | 719                | 0      | 263 ms   | 4,383 ms  | 4,504 ms  |
 | 3 (asked 4)   | 1,600             | 767                | 7.4%   | 2,117 ms | 10,241 ms | 10,429 ms |
 
-"Asked" is two requests for each iteration k6 starts a second. "Served" is the number of 200 answers
+"Asked" is two requests for each iteration a second that k6 was set to start; when no virtual user was free it dropped the iteration (the counts are in the JSON, up to 59% of those asked), so "Failed" is a share of the requests actually sent. "Served" is the number of 200 answers
 completed inside the 20 seconds of offered load, counted from Cloud Run's request log: k6's own
 requests-per-second is divided by the whole run, which in a saturated step includes up to ten seconds
 of draining. Every failed request was Cloud Run's 429 "aborted after waiting too long for an available
@@ -81,16 +81,9 @@ and no Redis store error.
 
 **What it says.** One instance served 200 requests a second with a p95 of 40 ms and about 350 at the
 edge of saturation, where the median was already 0.85 s; two served 400 with a p95 of 0.8 s; three
-served about 720 to 770, with queues of several seconds. The best step of each count served 354, 502
-and 767: about 1.4 and 2.2 times one instance, less than linear.
+served about 720 to 770, with queues of several seconds. The best step of each count served 354, 503 and 767: about 1.4 and 2.2 times one instance, less than linear.
 
-**What limits it is not isolated.** The container's CPU stayed under about half of its vCPU (Cloud
-Monitoring, 99th percentile a minute, 0.51 at most), its memory under 26% and Cloud SQL's CPU under
-16%: none of them was the limit. The database showed every active instance's five pooled connections
-open (7, 12 and 17 connections at 1, 2 and 3 instances: two others plus five an instance), which fits
-a limit of pool size against the time a request keeps a connection, now several round trips to Cloud
-SQL, each far longer than on the laptop. That is a reading, not a result: no run changed
-`DATABASE_POOL_MAX`, which would settle it in one short run.
+**What limits it was not found.** Cloud Monitoring reports CPU per minute, and a step is 20 to 30 seconds of it: the figures cannot show a saturation that short (a core saturated through a whole step would read about 0.4 to 0.5 if the minute is averaged). The API container's 0.51 at most (99th percentile of the minute) therefore does not rule CPU out; at 354 requests a second a saturated core would be spending 2.8 ms of CPU a request, near the 2.0 to 2.1 ms of the laptop's saturated instance. Memory was at most 26%, and Cloud SQL's CPU at most 16% of a minute, low even if the load filled only half of it. The database showed every active instance's five pooled connections open (7, 12 and 17 connections at 1, 2 and 3 instances: two others plus five an instance). One untested reading is the pool of five connections an instance against the round trips to Cloud SQL, each far longer than on the laptop; it would fit a ceiling per instance but not, by itself, the shortfall from adding instances. No run changed `DATABASE_POOL_MAX`; one short run would test that reading.
 
 **Four instances were asked for and three started**: the revision's `MinInstancesProvisioned`
 condition stayed `Unknown` and the logs do not say why.

@@ -2,15 +2,14 @@
 
 **Status: run once, on 2026-12-07, and torn down.** The numbers are in [../README.md](../README.md#results-in-the-cloud-2026-12-07),
 the figures behind them in [results-2026-12-07.json](results-2026-12-07.json), and the decision with its limits in
-[ADR 0028](../../docs/adr/0028-cloud-load-test-on-a-temporary-copy.md). Nothing from this run is left in the cloud.
+[ADR 0028](../../docs/adr/0028-cloud-load-test-on-a-temporary-copy.md). Nothing temporary is left in the cloud except the secret `redis-url-load` (the URL of the second Redis, which the owner made earlier in the console; it has no access policy), kept until the owner deletes it with that Upstash database.
 
 ## What it measures, and what it does not
 
 The local test ([../README.md](../README.md)) found that one API instance serves about 470 to 500
 reads a second, limited by its one Node process. The question it could not answer is how that
 scales with instances on Cloud Run, against a real Cloud SQL and over a real network. This run
-measures **reads** (the `read` scenario: list 20 payments, open the first) with 1, 2 and 4 API
-instances.
+measures **reads** (the `read` scenario: list 20 payments, open the first) with 1, 2 and 4 API instances (the four-instance revision started three).
 
 It does **not** measure:
 
@@ -113,6 +112,4 @@ It does **not** measure:
 
 Everything above is scripted by the files in this folder except the `gcloud` calls, which were made
 from a small helper that was not kept. To repeat: the steps in "What was done", the tier change last
-before the load and first after it, and a check of the real stack at the end. The one change worth
-making first is the experiment that was left open: the same single-instance step with
-`DATABASE_POOL_MAX=20` on the temporary API.
+before the load and first after it, and a check of the real stack at the end. One experiment worth making first, left open: the same single-instance step with `DATABASE_POOL_MAX=20` on the temporary API (it tests one reading; CPU is not ruled out either).
