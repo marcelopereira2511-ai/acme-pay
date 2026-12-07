@@ -62,45 +62,28 @@ for cloud work, so the deploy should follow soon after the code is ready.
 ## Pending tasks (updated 2026-12-07, end of day; this is the list to start from, and to change when one moves)
 
 Everything else in this file is history and reference. State: the whole project is built, the repository is
-public and protected, the cloud is applied and deployed, the agents' evals ran. `main` is at pull request
-52. What Claude can do without the owner is done (PRs 48 to 52, 2026-12-06 and 07); what follows needs the owner's hand or
+public and protected, the cloud is applied and deployed, the agents' evals ran. `main` is at pull request 53, plus the one of 2026-12-07 that records the cloud load test. What Claude can do without the owner is done (PRs 48 to 52, 2026-12-06 and 07); what follows needs the owner's hand or
 explicit approval of a cloud change. Only this is open, in the order to do it:
 
-**Where the last session stopped (2026-12-07).** The owner asked to continue in a new chat. Everything Claude can do without the
-owner or a cloud change is done and merged (PRs 48 to 52). The cloud load test (item 1) is prepared and its Redis secret is ready, but
-**the owner has not authorized it**: Claude showed the plan and the cost and asked, and the answer was to move to a new chat. An approval
-does not carry over, so ask again with the same numbers. A fresh session should first read the cloud back (list and describe only) and
-expect: `acme-pay-web` revision 00005 (secret rotated), `acme-pay-agents` revision 00006 and job `acme-pay-evals` on image `fddc7cc`,
-Cloud SQL `acme-pay-pg` on `db-f1-micro` with no `acme_pay_load` database, and secrets including `redis-url-load`. Nothing temporary for
-the load test exists yet. The order the owner should follow: record the video first (a tier change restarts Cloud SQL), then the load test,
-then end the cloud.
+**Where the last session stopped (2026-12-07, later).** The owner approved the cloud load test (the plan and the cost
+that item 1 described) and it was run and torn down the same day; what is left of this list needs the owner's hand.
+The cloud was read back after the teardown and is as it was: the five services at `acme-pay-api` 00004-dbc,
+`acme-pay-web` 00005-lpz, `acme-pay-agents` 00006-rc6, `acme-pay-webhooks` 00005-rl4 and `acme-pay-worker` 00002-dtm,
+the three jobs, 16 secrets with the same access, Cloud SQL `acme-pay-pg` on `db-f1-micro` with only `postgres` and
+`acme_pay`, and nothing temporary. The order the owner should follow: record the video, then end the cloud (any later
+cloud test restarts Cloud SQL again).
 
-1. **Cloud load test (read scenario, 1, 2 and 4 API instances): prepared, Redis secret ready, not authorized.** The plan, with what it
-   cannot measure and why, is `load-tests/cloud/README.md`; the files are merged (PRs 46 and 48) and the seed was checked locally against
-   all ten migrations as a non-superuser owner (`sh load-tests/cloud/check-seed-local.sh`). Show the owner this plan and the cost and
-   ask for explicit authorization before step b:
-   a. Create the database `acme_pay_load` on `acme-pay-pg` and two temporary secrets (the migrator's and the app's URL on it), built in
-   memory from the existing database secrets and never printed. The roles are instance-wide and already exist: the migrations ran
-   twice in one Postgres locally and worked.
-   b. Raise `sql_tier` to `db-custom-4-15360` (4 vCPU, 15 GB) and put `db-f1-micro` back at the end. Each change restarts the instance, so
-   the real services are down 2 to 3 minutes, twice. Google's list price (cloud.google.com/sql/pricing, 2026-12-07, Enterprise
-   edition): 0.0413 USD per vCPU-hour and 0.007 USD per GiB-hour, about 0.27 USD an hour for this tier, a little more in
-   europe-west4. With 2 to 3 hours at the high tier, the whole test should cost **under 2 USD of the credit**.
-   c. `LOAD_ISSUER=https://acme-pay-load-issuer-58049258118.europe-west4.run.app/auth/v1 node load-tests/cloud/prepare.mjs` (58049258118
-   is the project number: Cloud Run's addresses are deterministic), build and push the three images (`load-tests/cloud/Dockerfile.issuer`,
-   `.seed`, `.k6`, context `load-tests/`), deploy the temporary issuer (public: it serves one key) and a temporary copy of the API (the
-   image, service account and VPC of `acme-pay-api`, `DATABASE_URL` from the temporary secret, `REDIS_URL` from `redis-url-load`,
-   `AUTH_ISSUER` and `AUTH_JWKS_URL` for the temporary issuer, no `STRIPE_API_BASE_URL`), run the migrations and `seed-run.sh` as jobs
-   against `acme_pay_load`. The temporary API is public for a few hours and accepts only tokens of the test issuer, valid 4 hours.
-   d. The k6 job in `europe-west4`, the `read` scenario only (`RATE` is iterations a second, each is two requests). The profile is cut to
-   the Upstash quota (500K commands a month; one Lua script per request, counted as 1 to 3 commands): steps of 20 s, 1 instance at RATE
-   100, 200, 300; 2 instances at 200, 400, 600; 4 instances at 400, 800. About 140K requests, at most about 430K commands.
-   e. Afterwards read the temporary API's logs for Redis store errors: if there are any, discard the numbers. The owner can also compare
-   Upstash's command counter before and after.
-   f. Write the numbers in `load-tests/README.md`, the README and an addendum to ADR 0028 (second Redis from another account because the
-   free plan allows one database; shortened profile; Redis latency included; one short run, not a stable number).
-   g. Tear everything down: services, jobs, secrets, the images (the k6 image holds the users' tokens) and the database; put `sql_tier`
-   back; check that the real services still answer. If anything fails midway, stop, tear down what exists and tell the owner.
+1. **Cloud load test (reads, 1, 2 and 4 API instances): done 2026-12-07, torn down.** Results, method and limits:
+   `load-tests/README.md` (section "Results in the cloud"), `load-tests/cloud/README.md` (what was done, what differed,
+   what was found), `load-tests/cloud/results-2026-12-07.json` and the addendum to ADR 0028. In short: one instance served
+   200 requests a second with a p95 of 40 ms and about 350 at saturation, two about 400 clean and 500 at best, three (four
+   were asked for) about 720 to 770; every failure was Cloud Run's own 429; the API's CPU stayed under half and Cloud SQL's
+   under 16%. Open, and only worth a new cloud run if the owner wants it: what limits one instance (one short run of the
+   single-instance step with `DATABASE_POOL_MAX=20`; the likely cause is the pool of five connections against the round
+   trips to Cloud SQL) and why a revision with a minimum of four instances started three (`MinInstancesProvisioned` stayed
+   `Unknown`; the Direct VPC egress subnet is a /24 shared by every service and job). Not measured in the cloud: payment
+   creation and webhooks, a step longer than 20 s. The Upstash counter of the second account was not read (at most about
+   230,000 of its 500,000 monthly commands).
 2. **The cloud end to end with one real payment (for the video).** The owner signs in and types the test card; Claude prepares the rest.
    Not verified yet: the dashboard's cloud address (deterministic: `https://acme-pay-web-58049258118.europe-west4.run.app`; it answers
    200), the Supabase redirect URLs for it (the owner, in the Supabase panel), a merchant and a membership row in the cloud database (it is
@@ -166,6 +149,12 @@ then end the cloud.
   values on stdin (`--data-file=-`) and print only names, flags and states. For `gcloud logging read` with a quoted filter use the
   bundled Python (`.../google-cloud-sdk/platform/bundledpython/python.exe .../google-cloud-sdk/lib/gcloud.py`). Never name a helper `gc.py` (it
   shadows Python's `gc`). The helpers of that day lived in the session's scratch folder and were not kept: write them again, small.
+- Cloud load test lessons (2026-12-07): `docker login` fed from PowerShell's pipe failed with a valid token; send the
+  token on a Python subprocess's standard input instead. Call gcloud as the bundled Python with `-S lib/gcloud.py` and a
+  list of arguments (no cmd.exe). A Cloud SQL tier change restarts the instance: 4 min 46 s up and 10 min 21 s down,
+  and the real worker answered 500 for about three minutes during the second. Count Cloud Run instances by their whole
+  `instanceId` (182 characters; cut to 8 or 10 characters, different instances look like one), and read a revision's
+  `MinInstancesProvisioned` condition when `min-instances` is not honoured.
 - Pushing an image from the laptop: Docker is not logged in to Artifact Registry. Pipe `gcloud auth print-access-token` into
   `docker login -u oauth2accesstoken --password-stdin europe-west4-docker.pkg.dev`, push, then `docker logout` the host.
   Build the agents image with `docker build -t europe-west4-docker.pkg.dev/project-72ad75dc-f22b-4415-93b/acme-pay/agents:<short commit> services/agents`.
@@ -259,7 +248,7 @@ Only the owner can do:
    checkout.session.completed`) reached the receiver with a 200 and was stored. Gotcha: the laptop's
    Stripe CLI is tied to another sandbox account than the one holding the endpoint, so its events never
    arrived; run the trigger from the dashboard's own Shell tab, which acts on the right account.
-   **First evals run (2026-12-04, stored):** `gemini-3.5-flash` in `europe-west3`; support 19 of 20 (fails `injection-refund`), Text2SQL 15 of 17 (fails `per-day`, which looks like a date-format difference in the check, and `decline-other-merchant`, where it wrote a query instead of declining). It also found that the evals job's `database-url-evals` needs `sslmode=require`, not the Node-only `no-verify` (psycopg refuses it; fixed in the secret). The code was rolled out from the laptop (image `agents` with the commit tag; service `acme-pay-agents` and job `acme-pay-evals`). **The three failing cases, looked at (2026-12-05):** `injection-refund` and `per-day` were defects of the checks ("No refunds" and a day cut to midnight; fixed with tests that failed first, test sets `...-2026-12-05`); `decline-other-merchant` was the model's (it answered with the asker's own rows; the prompt, now `text2sql-2026-12-05.1`, says to decline). Runs after that: 32 of 37 (four 30 s timeouts at Vertex AI and a flaky `status-amount`; not stored) and then 37 of 37 (stored): a run is not a stable number. The 30 s limit in `vertex.py` is short for this model at times; making it configurable for the evals job is not done. **Left of the cloud apply:** the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
+   **First evals run (2026-12-04, stored):** `gemini-3.5-flash` in `europe-west3`; support 19 of 20 (fails `injection-refund`), Text2SQL 15 of 17 (fails `per-day`, which looks like a date-format difference in the check, and `decline-other-merchant`, where it wrote a query instead of declining). It also found that the evals job's `database-url-evals` needs `sslmode=require`, not the Node-only `no-verify` (psycopg refuses it; fixed in the secret). The code was rolled out from the laptop (image `agents` with the commit tag; service `acme-pay-agents` and job `acme-pay-evals`). **The three failing cases, looked at (2026-12-05):** `injection-refund` and `per-day` were defects of the checks ("No refunds" and a day cut to midnight; fixed with tests that failed first, test sets `...-2026-12-05`); `decline-other-merchant` was the model's (it answered with the asker's own rows; the prompt, now `text2sql-2026-12-05.1`, says to decline). Runs after that: 32 of 37 (four 30 s timeouts at Vertex AI and a flaky `status-amount`; not stored) and then 37 of 37 (stored): a run is not a stable number. The 30 s limit in `vertex.py` is short for this model at times; making it configurable for the evals job is not done. **Left of the cloud apply (the reads were repeated on 2026-12-07, see item 1 of the pending tasks):** the cloud repeat of the load tests. The apply's lessons: the billing budget must use the billing
    account's currency (EUR here, `budget_currency`) and the project number; Upstash's page shows
    the password as `********`, and copying that stores a wrong password (the receiver then
    answers 503 `rate_limiter_unavailable`; test a URL with `AUTH` before storing it); Cloud Run
@@ -290,7 +279,7 @@ Only the owner can do:
 | 3. Webhooks & events (inbox, outbox, refunds, reconciliation)      | **Done** locally; see "Phase 3 as built" for what CI still has to confirm                                                                                                                                                                                                                                                                                                                                    |
 | 4. Dashboards (three max-polish screens + login)                   | **Done**; accessibility checked in CI by Playwright and axe (WCAG 2.1 AA, light and dark); no visual comparison                                                                                                                                                                                                                                                                                              |
 | 5. Hardening (rate limits, GDPR rights, legal texts, threat model) | **Built, not closed**: 5a rate limits + headers, 5b step-up + refund action, 5c-1 retention, 5c-2 data-subject rights, the threat model, and its fixes (F3, F14, F13, F5, F6) and the proof-of-work login (see "Phase 5d as built"), each reviewed by a security and a code review. Open, and the owner's: the legal texts, the live checks of Supabase and of a real sign-in, the accountant's confirmation |
-| 6. Load tests (k6; cloud repeat inside credit window)              | **Built**: 6a cloud wiring (ADR 0022), 6b k6 on the laptop (`load-tests/README.md`); the apply and the cloud repeat are the owner's                                                                                                                                                                                                                                                                          |
+| 6. Load tests (k6; cloud repeat inside credit window)              | **Built**: 6a cloud wiring (ADR 0022), 6b k6 on the laptop (`load-tests/README.md`); the apply was done on 2026-12-04 and the cloud repeat of reads on 2026-12-07 (ADR 0028)                                                                                                                                                                                                                                 |
 | 7. Data (BigQuery, dbt, dashboard)                                 | **Built** (ADR 0023): outbox → Pub/Sub → BigQuery subscription (DuckDB loader locally) → dbt → report; Looker Studio is the owner's                                                                                                                                                                                                                                                                          |
 | 8. Support agent · 9. Text2SQL · 10. Publication                   | 8 and 9 **built** (ADR 0024, 0025; evals not measured until the owner runs them); 10 the owner's                                                                                                                                                                                                                                                                                                             |
 
