@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { apiUrl, usePreviewFixtures } from "../env";
+import { filtersToApiQuery, type PaymentFilters } from "../payment-filters";
 import { createClient } from "../supabase/server";
 import {
   sampleEvalRuns,
@@ -346,8 +347,12 @@ export async function getExport(): Promise<ExportResult> {
 
 const DEFAULT_PAGE_SIZE = 25;
 
-function pageQuery(cursor: string | undefined, limit = DEFAULT_PAGE_SIZE): string {
-  const params = new URLSearchParams({ limit: String(limit) });
+function pageQuery(
+  cursor: string | undefined,
+  extra: Readonly<Record<string, string>> = {},
+  limit = DEFAULT_PAGE_SIZE,
+): string {
+  const params = new URLSearchParams({ limit: String(limit), ...extra });
   if (cursor !== undefined) {
     params.set("cursor", cursor);
   }
@@ -392,9 +397,10 @@ async function fetchPage<Item>(
   schema: z.ZodType<RawPage<Item>>,
   merchantId: string,
   cursor: string | undefined,
+  extra: Readonly<Record<string, string>> = {},
 ): Promise<Page<Item>> {
   const read = async (c: string | undefined): Promise<Page<Item>> => {
-    const page = await apiGetPage(path, schema, { merchantId, query: pageQuery(c) });
+    const page = await apiGetPage(path, schema, { merchantId, query: pageQuery(c, extra) });
     return { data: page.data, nextCursor: page.next_cursor };
   };
   try {
@@ -412,11 +418,21 @@ const paymentPageSchema = z.object({
   next_cursor: z.string().nullable(),
 });
 
-export async function listPayments(merchantId: string, cursor?: string): Promise<Page<Payment>> {
+export interface ListPaymentsOptions {
+  readonly cursor?: string;
+  readonly filters?: PaymentFilters;
+}
+
+/** One page of payments, newest first. The preview build shows its samples whatever the filters. */
+export async function listPayments(
+  merchantId: string,
+  options: ListPaymentsOptions = {},
+): Promise<Page<Payment>> {
   if (usePreviewFixtures) {
     return { data: samplePayments, nextCursor: null };
   }
-  return fetchPage("/payments", paymentPageSchema, merchantId, cursor);
+  const extra = options.filters === undefined ? {} : filtersToApiQuery(options.filters);
+  return fetchPage("/payments", paymentPageSchema, merchantId, options.cursor, extra);
 }
 
 export async function getPaymentDetail(

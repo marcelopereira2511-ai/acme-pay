@@ -47,6 +47,41 @@ describe("API client response envelopes", () => {
     expect(page.nextCursor).toBe("cursor-2");
   });
 
+  it("sends the filters and the cursor to the API, encoded, and nothing that was not asked for", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ data: [], next_cursor: null })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await listPayments(MERCHANT_ID, {
+      cursor: "abc",
+      filters: { q: "a&b", statuses: ["open", "paid"], from: "2026-11-02", to: "2026-11-03" },
+    });
+
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown as [string])[0]));
+    expect(url.pathname).toBe("/v1/payments");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      limit: "25",
+      cursor: "abc",
+      q: "a&b",
+      status: "open,paid",
+      created_from: "2026-11-02T00:00:00.000Z",
+      created_before: "2026-11-04T00:00:00.000Z",
+    });
+  });
+
+  it("sends no filter when there is none", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ data: [], next_cursor: null })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await listPayments(MERCHANT_ID);
+
+    const url = new URL(String((fetchMock.mock.calls[0] as unknown as [string])[0]));
+    expect(Object.fromEntries(url.searchParams)).toEqual({ limit: "25" });
+  });
+
   it("reports no next page when next_cursor is null", async () => {
     respondWith({ data: [], next_cursor: null });
 
