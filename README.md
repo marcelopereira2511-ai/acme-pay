@@ -181,7 +181,7 @@ docker compose up --build --wait
 | Service            | URL                           | Role                                                |
 | ------------------ | ----------------------------- | --------------------------------------------------- |
 | web                | http://127.0.0.1:3000         | Dashboards (Next.js)                                |
-| api                | http://127.0.0.1:8080/healthz | Payments, refunds, ledger, API keys, team           |
+| api                | http://127.0.0.1:8080/healthz | Payments, refunds, ledger, team                     |
 | webhooks           | http://127.0.0.1:8081/healthz | Receives provider notifications                     |
 | worker             | http://127.0.0.1:8082/healthz | Outbox, inbox, reconciliation (called by scheduler) |
 | agents             | http://127.0.0.1:8090/healthz | Support agent, Text2SQL agent, evaluations (Python) |
