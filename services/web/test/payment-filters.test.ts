@@ -70,6 +70,17 @@ describe("parsePaymentFilters", () => {
     }
   });
 
+  it("drops a last day the API could not be asked about the day after", () => {
+    expect(parsePaymentFilters({ to: "9999-12-31" }).to).toBeUndefined();
+    expect(parsePaymentFilters({ to: "2200-01-01" }).to).toBeUndefined();
+    expect(parsePaymentFilters({ from: "0000-01-01" }).from).toBeUndefined();
+    expect(parsePaymentFilters({ to: "2199-12-31" }).to).toBe("2199-12-31");
+  });
+
+  it("drops a search with a control character", () => {
+    expect(parsePaymentFilters({ q: "a\u0000b" }).q).toBeUndefined();
+  });
+
   it("says a filter is active when any is set", () => {
     expect(hasFilters(parsePaymentFilters({ q: "x" }))).toBe(true);
     expect(hasFilters(parsePaymentFilters({ status: "paid" }))).toBe(true);

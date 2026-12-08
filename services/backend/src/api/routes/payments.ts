@@ -53,16 +53,41 @@ const statusFilterSchema = z
   .pipe(z.array(z.enum(PAYMENT_STATUSES)).min(1))
   .refine((statuses) => new Set(statuses).size === statuses.length, "a status is listed twice");
 
+// The years a payment can have been made in: Postgres cannot store year 0000, and nobody
+// filters by a year this system will not see. The shape (a real calendar day and hour) is
+// the schema's own; Date.parse is no check of it, it rolls "Feb 30" over.
+const FIRST_YEAR = 1970;
+const LAST_YEAR = 2199;
+const YEAR_DIGITS = 4;
+
 // A moment with its time zone, so the same request means the same thing anywhere.
-const momentSchema = z.iso
-  .datetime({ offset: true })
-  .refine((value) => !Number.isNaN(Date.parse(value)), "not a real moment");
+const momentSchema = z.iso.datetime({ offset: true }).refine((value) => {
+  const year = Number(value.slice(0, YEAR_DIGITS));
+  return year >= FIRST_YEAR && year <= LAST_YEAR;
+}, "a year this system cannot have payments in");
+
+// A control character (a NUL above all: Postgres refuses it in text) is no part of a search.
+const LAST_CONTROL_CODE = 0x1f;
+const DELETE_CODE = 0x7f;
+
+function hasControlCharacter(text: string): boolean {
+  return [...text].some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code <= LAST_CONTROL_CODE || code === DELETE_CODE;
+  });
+}
 
 const listQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
   cursor: z.string().min(1).max(MAX_KEY_LENGTH).optional(),
   status: statusFilterSchema.optional(),
-  q: z.string().trim().min(1).max(MAX_SEARCH_LENGTH).optional(),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_SEARCH_LENGTH)
+    .refine((text) => !hasControlCharacter(text), "a control character")
+    .optional(),
   // Inclusive, and exclusive: a range [from, before), so adjacent ranges never share a payment.
   created_from: momentSchema.optional(),
   created_before: momentSchema.optional(),

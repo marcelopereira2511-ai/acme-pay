@@ -53,7 +53,7 @@ const SEEDS: readonly Seed[] = [
   {
     label: "E",
     status: "created",
-    description: "Sample order",
+    description: "Sample order back\\slash",
     createdAt: "2026-11-05T10:00:00Z",
     providerId: null,
   },
@@ -79,7 +79,14 @@ async function seed(merchant: TestMerchant, row: Seed): Promise<string> {
   return id;
 }
 
-async function list(query: string): Promise<{ status: number; labels: string[]; body: unknown }> {
+interface Listed {
+  readonly status: number;
+  readonly labels: string[];
+  readonly body: unknown;
+}
+
+/** The answer as it came, whatever its status: for the tests that expect a refusal. */
+async function listRaw(query: string): Promise<Listed> {
   const response = await env.app.inject({
     method: "GET",
     url: `/v1/payments${query}`,
@@ -91,6 +98,15 @@ async function list(query: string): Promise<{ status: number; labels: string[]; 
       ? body.data.map((payment: { id: string }) => labelOf.get(payment.id) ?? "?")
       : [];
   return { status: response.statusCode, labels, body };
+}
+
+/** The labels of a list that must succeed: a 400 or a 500 fails the test that asked. */
+async function list(query: string): Promise<Listed> {
+  const result = await listRaw(query);
+  if (result.status !== 200) {
+    throw new Error(`expected 200 for ${query}, got ${result.status}`);
+  }
+  return result;
 }
 
 beforeAll(async () => {
@@ -133,7 +149,7 @@ describe("filtering the payment list by status", () => {
     ["one unknown among known", "?status=open,bogus"],
     ["a status given twice", "?status=open,open"],
   ])("refuses %s", async (_label, query) => {
-    const result = await list(query);
+    const result = await listRaw(query);
 
     expect(result.status).toBe(400);
   });
@@ -164,7 +180,11 @@ describe("searching the payment list", () => {
   });
 
   test("treats a backslash as a backslash", async () => {
-    expect((await list("?q=%5C")).labels).toEqual([]);
+    // Unescaped, "back\" would read as the escape of the "%" after it and find nothing,
+    // and "\s" would find every description with an "s" in it.
+    expect((await list("?q=back%5C")).labels).toEqual(["E"]);
+    expect((await list("?q=%5Cs")).labels).toEqual(["E"]);
+    expect((await list("?q=%5C")).labels).toEqual(["E"]);
   });
 
   test("takes an attempt at injecting SQL for the text it is", async () => {
@@ -178,7 +198,7 @@ describe("searching the payment list", () => {
     ["a blank search", "?q=%20%20"],
     ["a search that is far too long", `?q=${"a".repeat(101)}`],
   ])("refuses %s", async (_label, query) => {
-    expect((await list(query)).status).toBe(400);
+    expect((await listRaw(query)).status).toBe(400);
   });
 });
 
@@ -210,7 +230,7 @@ describe("filtering the payment list by date", () => {
     ["something that is not a date", "?created_from=yesterday"],
     ["an impossible date", "?created_before=2026-13-45T00:00:00Z"],
   ])("refuses %s", async (_label, query) => {
-    expect((await list(query)).status).toBe(400);
+    expect((await listRaw(query)).status).toBe(400);
   });
 });
 
@@ -244,7 +264,27 @@ describe("filters together", () => {
   });
 
   test("a field that is not a filter is an error, not ignored", async () => {
-    const result = await list(`?merchant_id=${other.id}`);
+    const result = await listRaw(`?merchant_id=${other.id}`);
+
+    expect(result.status).toBe(400);
+  });
+
+  test("a search with a NUL character is a 400, not a database error", async () => {
+    const result = await listRaw("?q=a%00b");
+
+    expect(result.status).toBe(400);
+  });
+
+  test.each([
+    ["year 0000, which the database cannot store", "?created_from=0000-06-01T00:00:00Z"],
+    ["a year too far ahead", "?created_before=2200-01-01T00:00:00Z"],
+    ["a control character", "?q=a%01b"],
+  ])("refuses %s", async (_label, query) => {
+    expect((await listRaw(query)).status).toBe(400);
+  });
+
+  test("a moment that cannot exist is a 400", async () => {
+    const result = await listRaw("?created_from=2026-02-30T00:00:00Z");
 
     expect(result.status).toBe(400);
   });
