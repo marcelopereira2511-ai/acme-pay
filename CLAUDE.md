@@ -73,7 +73,7 @@ remain; the latter holds one obsolete CLAUDE.md commit that is not in `main`).
   checks are green and the reviews have run and their findings are handled. Auto-merge stays off in the repository: Claude merges
   by hand with `gh pr merge`, after checking with `gh pr view <n> --json headRefOid,statusCheckRollup` that the PR head is the
   commit whose seven checks succeeded (`get_status` is cached and was stale once). One pull request per block of related work,
-  branched from `main`, never stacked. Bind each PR to the monitor and turn on Auto-fix so CI failures wake the session.
+  branched from `main`, never stacked. Bind each PR to the monitor; Auto-fix could not be turned on (the permission classifier refused it), so look at the checks by hand.
 - **B6 is the full scope:** a balance screen computed from the ledger, Stripe disputes (`charge.dispute.*`) stored and listed, and
   simulated payouts that post ledger entries, created by an owner or admin behind a recent second factor.
 - **D3 is outbound webhooks:** a merchant registers a URL and receives our events (payment paid, refund) signed, with a test send,
@@ -127,6 +127,31 @@ pull request that needs another's code waits for its merge.
 3. **Block 2, payments:** B1, B2, B5, B4, B3.
 4. **Block 3, operation:** D1, D3, D2.
 5. **Block 4:** C1, then B6 (it needs its own ADR, migrations and ledger rules).
+
+**Where the final stretch stands (updated 2026-12-08, written for the next session; read it before anything else).**
+
+Merged into `main` so far: PR 58 (this plan and D4, by the owner), 59 (the rule that Claude merges), **60 (A1: forgot-password, new-password page, change password; ADR 0029, threat model W13 to W15)** and **61 (A4: change a role and remove a member from the Team page; ADR 0030, migration 0011, threat model A4, A5, W9, D5)**. So **A1 and A4 are done**, with their reviews, mutation checks and accessibility checks. Not yet: what is below. Counts at the merge of PR 61: web 39 files and 615 tests, backend 20 unit files with 314 tests and 15 integration files with 356 tests.
+
+In flight, in the order to finish them:
+
+1. **B2, filter and search payments.** Branch `feat/b2-payment-filters` is pushed (one commit, `3930ae0`, made on `9a0991f`, so it is behind `main`: merge `origin/main` into it, do not rebase it, a force-push is refused here). The backend (status list, `q`, `created_from`, `created_before`; strict schema; bound parameters; `%`, `_` and `\` escaped), the dashboard (a GET form, `lib/payment-filters.ts`, "Load older" keeps the filters), ADR 0031, threat model A16 and a README row are written and tested (24 backend integration tests, the web tests, eight mutation checks). **Not done: its two independent reviews.** Both agents were cut by the usage limit before they reported. Run a security review (the SQL, the escaping, the `$n::text[]` binding, row-level security, whether a search term reaches a log) and a TypeScript code review on the branch, read them against the sources, fix, then update the README's "100 entries" to 101 (A16), open the pull request, merge when green. The preview shows its samples whatever is chosen (said in ADR 0031).
+2. **D1, audit log viewer.** Only a local branch, `feat/d1-audit-log` (not pushed; it is behind `main`, and since it was never pushed it may be rebased). One commit, `d68eefa`, holds the tests written first and failing: `services/backend/test/integration/audit.test.ts` and the `audit:read` cases in `services/backend/test/roles.test.ts`. The design they pin: permission `audit:read` for owner and admin; `GET /v1/audit` with `limit`, `cursor` (keyset on `occurred_at` and `id`, like the payments list) and `action` (the shape `word.word`); a strict query; an explicit `WHERE merchant_id` (the export policies are user-scoped, see the gotcha under "Phase 5c-2"); each row is `{ id (a string), actor_user_id, action, target, detail, trace_id, occurred_at }`; the actions that exist are `team.role_changed`, `team.member_removed`, `refund.requested` and `account.erased`. To do: the route, the permission, then the dashboard (`/audit` for owner and admin, a table, an action filter, preview samples, and `Nav` taking the role so that Team and Audit show only to owner and admin), ADR 0032, a threat model row, a README row, the reviews, the pull request.
+
+After those, in the order of the blocks: **A5** (create a merchant; migration 0012, the next number), **A3** (invitations), **A2** (authenticator recovery), then block 2 (**B1, B5, B4, B3**), block 3 (**D3, D2**) and block 4 (**C1, B6**). The next ADR number is 0032 (0031 is B2's).
+
+**The owner's live checks, none done** (A1): add the dashboard's address (the `SITE_URL` value) to Supabase's redirect URLs; ask for a reset from the sign-in page with the test account and read what Supabase answers for a recovery session of an account that has an authenticator (ADR 0029 takes that from documentation); optionally change the recovery e-mail template to a link to `SITE_URL/auth/callback` with `token_hash` and `type=recovery`. (A4): with a real sign-in, change a role and remove a throwaway member.
+
+**How the pipeline ran, to repeat it.** Tests first and seen to fail; the code; mutation checks (break the control on purpose, the right test fails: copy the file, change it, run, put it back); `tsc --noEmit`, the whole suites, Biome (`sh scripts/biome-docker.sh check --write <files>`); commit and push; two reviewers in the background, told to read **only from git objects** (`git show <sha>:<path>`) so that the working tree can change meanwhile; **check each finding against the sources and the installed packages before fixing it** (every review so far found real overclaims, and one found a real leak); fix with a test; the pull request; then `gh pr view <n> --json headRefOid,statusCheckRollup` once the checks have had time (no polling loop), and `gh pr merge <n> --merge --delete-branch --match-head-commit <sha>` after switching away from the branch.
+
+**Things found the hard way in this stretch.**
+
+- The permission classifier refuses a force-push and any compound command that contains one, and it refused turning Auto-fix on. Merge `origin/main` into a pushed branch instead of rebasing it; check CI by hand.
+- A usage limit can cut the review agents; while the session lives they can be resumed with `SendMessage`, in a new session run them again.
+- Second checkout: `../acme-pay-wt` is a git worktree whose `node_modules` are junctions to this checkout's (made with PowerShell `New-Item -ItemType Junction`; a `mklink` from Git Bash failed). Turbopack cannot run there ("Could not find the Next.js package"); **`npx next dev --webpack --port 3100` works**. Playwright needs the preview environment (`WEB_PREVIEW_FIXTURES=true API_URL=http://127.0.0.1:8080 ALTCHA_HMAC_SECRET=<32+ characters> NEXT_TELEMETRY_DISABLED=1`) and the pages warmed with `curl` first: a cold compile reloads the page and the first axe tests time out. Kill the dev server by its port when done. `git worktree remove --force ../acme-pay-wt` when it is no longer needed.
+- Backend integration tests: `cd services/backend && npx vitest run --config vitest.integration.config.ts <files>` (Docker running); a deterministic race test can hold a row lock from `env.admin` and wait for `pg_stat_activity.wait_event_type = 'Lock'` (see `team-removal.test.ts`).
+- `@supabase/ssr` writes the PKCE verifier cookies before `resetPasswordForEmail` and deletes them when the provider refuses: the response then differs for a real address and an unknown one, so the action uses `createClient({ dropCookieDeletions: true })` and a test drives the real library (A1). `getClaims()` gives the verified claims; `amr` carries `totp` with a timestamp, and the API's step-up needs `aal2` and five minutes.
+- `<search>` is a landmark Biome prefers to `role="search"`, and Testing Library does not know it as a role. Next answers a `HEAD` by running the `GET` unless a `HEAD` is exported. A Python heredoc turns backslashes in a regex into something else: edit such lines with the Edit tool. Biome realigns the Markdown tables, so match a README row by its first words, not by its padding.
+- Policies on one command are added together, and the API role selects each merchant while it erases: a delete policy must not rest on "this merchant" alone (ADR 0030).
 
 **What every pull request carries (the working agreement, unchanged):** tests first (red, then green), with integration tests on a
 real Postgres where the database is involved; an ADR with the rejected alternative; migrations numbered after `0010` with row-level
@@ -371,7 +396,7 @@ Only the owner can do:
 
 Phases 0–3 with an honest README are the plan's publishable cut-off point.
 
-1,473 tests, counted on 2026-12-07 with the commands CI runs, all passing: 706 unit (310 backend, 396 web), 332
+1,473 tests, counted on 2026-12-07 with the commands CI runs, all passing (they were 1,720 after PR 61: see "Where the final stretch stands"): 706 unit (310 backend, 396 web), 332
 integration against real Postgres in Testcontainers, 27 for the CI audit script (`npm run test:scripts`) and 408 in
 Python (390 agents, 18 warehouse), plus the Playwright accessibility pass. The README's "What the tests prove"
 table is the contract: keep it truthful, extend it each phase.
@@ -417,7 +442,8 @@ Python/FastAPI skeleton. Tenant isolation is Postgres
 RLS driven by transaction-local `set_config` (ADR 0005). Three service roles,
 none can bypass RLS, and only two can DELETE: the worker, on six tables and only
 rows past their retention period (ADR 0010, 0016, 0017), and the API, only its own
-person's membership, terms acceptances and consents (ADR 0017): `acme_app` (API); `acme_webhook`
+person's membership, terms acceptances and consents (ADR 0017) and, in the merchant selected for
+the request, another member's membership when the caller is its owner or admin (ADR 0030): `acme_app` (API); `acme_webhook`
 (the internet-facing receiver, inbox INSERT + duplicate counter only, nothing
 else); `acme_system` (worker: owns the two queues, reads payments/refunds
 across merchants, writes only inside the merchant selected for the
@@ -969,7 +995,7 @@ consents of an erased account stay unlinked for 3 years and are then deleted
 
 Written from the code and the ADRs, then read against the code by an independent
 security review, which found the first draft overstated some controls and missed some
-threats (both corrected). Boundaries TB1-TB9, 97 entries (W web, A API, D database, H
+threats (both corrected). Boundaries TB1-TB9, 100 entries (W web, A API, D database, H
 webhooks, K tasks, P provider, Q queue, S Supabase, C build and cloud, L lifecycle, N not built, T Text2SQL), each with control, evidence and a status, and findings F1-F19.
 
 - **Keep it true.** A new route, role, table, secret, component or dependency updates

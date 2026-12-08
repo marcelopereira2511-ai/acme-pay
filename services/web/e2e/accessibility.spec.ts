@@ -6,6 +6,9 @@ import { expect, type Page, test } from "@playwright/test";
 // test with axe's own description of what and where.
 const SCREENS = [
   { name: "sign-in", path: "/login" },
+  { name: "forgot password", path: "/forgot-password" },
+  { name: "choose a new password", path: "/reset-password" },
+  { name: "change password", path: "/account/password" },
   { name: "payments", path: "/payments" },
   { name: "payment detail", path: "/payments/pay-paid-refunded" },
   { name: "webhook inbox", path: "/inbox" },
@@ -75,6 +78,24 @@ test("the refund dialog opens and closes from the keyboard, and gives focus back
   // Until the page has hydrated, a key press reaches a button with no handler yet.
   await page.waitForLoadState("networkidle");
   const open = page.getByRole("button", { name: "Refund", exact: true });
+  await open.focus();
+  await page.keyboard.press("Enter");
+
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(open).toBeFocused();
+});
+
+test("the remove-member dialog opens and closes from the keyboard, and gives focus back", async ({
+  page,
+}) => {
+  await page.goto("/team");
+  // Until the page has hydrated, a key press reaches a button with no handler yet.
+  await page.waitForLoadState("networkidle");
+  const open = page.getByRole("button", { name: /^Remove member/ }).first();
   await open.focus();
   await page.keyboard.press("Enter");
 

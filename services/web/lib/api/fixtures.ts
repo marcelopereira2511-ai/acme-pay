@@ -22,7 +22,8 @@ export const sampleMerchant: Merchant = {
   id: "00000000-0000-4000-8000-000000000001",
   name: "Demo Merchant",
   status: "active",
-  is_demo: true,
+  // Not the demo merchant, whose team is read-only: the preview shows the controls.
+  is_demo: false,
   role: "owner",
 };
 

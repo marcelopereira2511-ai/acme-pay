@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { canChangeRole, hasPermission, ROLES, type Role } from "../src/auth/roles.ts";
+import {
+  canChangeRole,
+  canRemoveMember,
+  hasPermission,
+  ROLES,
+  type Role,
+} from "../src/auth/roles.ts";
 
 describe("permissions", () => {
   test.each(ROLES)("%s may read the merchant", (role) => {
@@ -45,5 +51,32 @@ describe("role changes", () => {
   test("nobody may change their own role, so the last owner cannot remove themselves", () => {
     expect(change("owner", "owner", "admin", true)).toBe(false);
     expect(change("admin", "admin", "developer", true)).toBe(false);
+  });
+});
+
+describe("removing a member", () => {
+  const remove = (actorRole: Role, targetRole: Role, isSelf = false) =>
+    canRemoveMember({ actorRole, targetRole, isSelf });
+
+  test("an admin may remove a developer, an analyst, a support member and another admin", () => {
+    for (const target of ["developer", "analyst", "support", "admin"] as const) {
+      expect(remove("admin", target)).toBe(true);
+    }
+  });
+
+  test("an admin may not remove an owner", () => {
+    expect(remove("admin", "owner")).toBe(false);
+  });
+
+  test("an owner may remove anyone else, another owner included", () => {
+    for (const target of ROLES) {
+      expect(remove("owner", target)).toBe(true);
+    }
+  });
+
+  test("nobody removes themselves this way, so the last owner cannot be taken out by their own request", () => {
+    for (const role of ROLES) {
+      expect(remove(role, role, true)).toBe(false);
+    }
   });
 });
