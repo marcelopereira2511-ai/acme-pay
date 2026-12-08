@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getSiteUrl, usePreviewFixtures } from "./env";
 import { formField } from "./form-data";
 import { passwordUpdateFailure } from "./password-errors";
-import { CHANGE_FLOW, type PasswordFlow, RESET_FLOW } from "./password-flows";
+import { CHANGE_FLOW, INVITE_FLOW, type PasswordFlow, RESET_FLOW } from "./password-flows";
 import { passwordProblem } from "./password-policy";
 import { passwordSession } from "./password-session";
 import { proofProblem } from "./proof-gate";
@@ -172,6 +172,17 @@ export async function setNewPassword(
   formData: FormData,
 ): Promise<PasswordState> {
   return applyNewPassword(formData, RESET_FLOW);
+}
+
+/**
+ * Sets the first password of a person who arrived through the link in an invitation e-mail,
+ * and sends them on to their invitations. The same rules as for the recovery link.
+ */
+export async function setPasswordFromInvitation(
+  _previous: PasswordState,
+  formData: FormData,
+): Promise<PasswordState> {
+  return applyNewPassword(formData, INVITE_FLOW);
 }
 
 /** Changes the password of the signed-in person, from the account page. */

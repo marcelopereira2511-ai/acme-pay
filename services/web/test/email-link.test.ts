@@ -42,6 +42,31 @@ describe("completeEmailLink", () => {
     expect(auth.verifyOtp).toHaveBeenCalledWith({ type: "recovery", token_hash: HASH });
   });
 
+  it("turns the token in an invitation link into a session, and goes to the page that sets a password", async () => {
+    const outcome = await completeEmailLink(params({ token_hash: HASH, type: "invite" }));
+
+    expect(outcome).toEqual({ kind: "ok", destination: "/welcome" });
+    expect(auth.verifyOtp).toHaveBeenCalledWith({ type: "invite", token_hash: HASH });
+  });
+
+  it.each(["signup", "magiclink", "email", "email_change", "recovery ", "INVITE", ""])(
+    "does not sign anyone in from a token of type %j",
+    async (type) => {
+      expect(await completeEmailLink(params({ token_hash: HASH, type }))).toEqual({
+        kind: "invalid",
+      });
+      expect(auth.verifyOtp).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not take the destination from the link, whatever type it says", async () => {
+    const outcome = await completeEmailLink(
+      params({ token_hash: HASH, type: "invite", next: "https://evil.example", redirect_to: "/x" }),
+    );
+
+    expect(outcome).toEqual({ kind: "ok", destination: "/welcome" });
+  });
+
   it("exchanges the code of a link that came back through the provider", async () => {
     const outcome = await completeEmailLink(params({ code: HASH }));
 
@@ -99,7 +124,7 @@ describe("completeEmailLink", () => {
     expect(auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 
-  it.each(["signup", "magiclink", "email_change", "invite", "sms", ""])(
+  it.each(["signup", "magiclink", "email_change", "sms", ""])(
     "does not sign anyone in from a %j link",
     async (type) => {
       expect(await completeEmailLink(params({ token_hash: HASH, type }))).toEqual({
@@ -144,5 +169,25 @@ describe("completeEmailLink", () => {
     expect(await completeEmailLink(params({ token_hash: HASH, type: "recovery" }))).toEqual({
       kind: "invalid",
     });
+  });
+});
+
+describe("an invitation link that the provider refuses", () => {
+  it("is invalid when the token is expired or used already", async () => {
+    auth.verifyOtp.mockResolvedValue({ data: {}, error: new Error("expired") });
+
+    expect(await completeEmailLink(params({ token_hash: HASH, type: "invite" }))).toEqual({
+      kind: "invalid",
+    });
+  });
+
+  it("a code is never taken for an invitation: it came back through this browser's own request", async () => {
+    auth.exchangeCodeForSession.mockResolvedValue({
+      data: { session: {}, user: {}, redirectType: "invite" },
+      error: null,
+    });
+
+    expect(await completeEmailLink(params({ code: HASH }))).toEqual({ kind: "invalid" });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
   });
 });

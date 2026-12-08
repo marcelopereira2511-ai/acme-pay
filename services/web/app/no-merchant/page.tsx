@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Button } from "../../components/ui/Button";
 import { signOut } from "../../lib/actions";
+import { listMyInvitations } from "../../lib/api/client";
 import { requireSession } from "../../lib/api/session";
 import styles from "../(auth)/login/login.module.css";
 import { CreateMerchantForm } from "./create-merchant-form";
@@ -18,6 +19,9 @@ export default async function NoMerchantPage() {
     redirect("/terms");
   }
 
+  // Someone invited to a merchant has no merchant of their own yet: this is where they land.
+  const invitations = await listMyInvitations().catch(() => []);
+
   return (
     <main className={styles.screen}>
       <div className={styles.panel}>
@@ -30,6 +34,14 @@ export default async function NoMerchantPage() {
           This account does not belong to any merchant yet. Create one to start, or ask an owner to
           add you to theirs and sign in again.
         </p>
+        {invitations.length > 0 && (
+          <p className={styles.notice} role="status">
+            You have {invitations.length} pending{" "}
+            {invitations.length === 1 ? "invitation" : "invitations"}.{" "}
+            <Link href="/invitations">See {invitations.length === 1 ? "it" : "them"}</Link>, and do
+            not create a merchant of your own if you meant to join one.
+          </p>
+        )}
         <CreateMerchantForm />
         <form action={signOut}>
           <Button type="submit" variant="secondary" size="md" className={styles.submit}>

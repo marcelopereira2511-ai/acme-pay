@@ -149,3 +149,23 @@ export const auditEntrySchema = z.object({
   occurred_at: z.string(),
 });
 export type AuditEntry = z.infer<typeof auditEntrySchema>;
+
+// An invitation the merchant's staff see (pending ones only), and one the invited person sees.
+// Neither carries an address: the API keeps none.
+export const pendingInvitationSchema = z.object({
+  id: z.string(),
+  role: z.enum(ROLES),
+  invited_by: z.string(),
+  created_at: z.string(),
+  expires_at: z.string(),
+});
+export type PendingInvitation = z.infer<typeof pendingInvitationSchema>;
+
+export const myInvitationSchema = z.object({
+  id: z.string(),
+  merchant_name: z.string(),
+  role: z.enum(ROLES),
+  created_at: z.string(),
+  expires_at: z.string(),
+});
+export type MyInvitation = z.infer<typeof myInvitationSchema>;

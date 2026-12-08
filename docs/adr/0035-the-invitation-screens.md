@@ -1,0 +1,28 @@
+# 0035. The invitation screens
+
+- Status: accepted
+- Date: 2026-12-08
+
+## Context
+
+ADR 0034 made invitations an API: an owner or an admin invites an address, the identity provider makes the account and sends its own e-mail, the invited person accepts. Nothing in the dashboard could use it. A person with no merchant landed on a page that offered to make one of their own, a link in the provider's invitation e-mail was refused (the dashboard took only password-recovery links), and an owner had no way to invite from the team page.
+
+## Decision
+
+**The Team page gets an invite form and the list of pending invitations**, shown to an owner or an admin of a merchant that is not the demo (the same people `canManageTeam` offers the other team controls to; the API decides again). The form takes an address and a role, offers only the roles the person may give (`assignableRoles`: only an owner offers owner, and the preselected one is the last, the least privileged), and keeps what was typed after a refusal (React 19 empties a form after every action: the fields live in state and the request is built from them, as in the role form). The address is emptied only when the invitation is sent. Each pending invitation shows its role, who made it (the short id), when, when it runs out, and a Revoke button that names the invitation it acts on. A second factor is asked as for every team change: a missing or stale one is not an error but a redirect to the code screen and back. The page says what the API answered in its own words and never in the API's (`invitation-errors.ts`: the status and the code are read, the message is not), including that invitations are not enabled where there is no admin key, that an address already has an account, and that the merchant's day of invitations is spent.
+
+**The link in the invitation e-mail is accepted, as a token hash only.** `completeEmailLink` takes `type=recovery` and now `type=invite`, each only as a token hash (`verifyOtp`) and each only when the type says so exactly: `signup`, `magiclink`, `email`, `email_change`, another spelling or none are refused and the provider is not asked. A **code** is still taken only for a recovery: a code comes back through the browser that asked for it, and an invitation is asked for by the project's administrator, never by this browser, so a code that says it is an invitation is refused and its session ended. The destination is ours (`/welcome`), never read from the link. For the link to arrive as a token hash the project's e-mail template for invitations must point at the dashboard (`SITE_URL/auth/callback?token_hash={{ .TokenHash }}&type=invite`), as the recovery template may; with Supabase's default template the tokens arrive in the address's fragment, which a server cannot read, and the page cannot work: this is the owner's change in the Supabase panel, **not made and not verified**.
+
+**`/welcome` sets the first password.** It is the recovery page with its own words and its own flow (`INVITE_FLOW`): the proof is the mailbox, there is no authenticator to ask a code of, no session sends the person to ask for a link to choose a password (their account exists), and success goes on to `/invitations`. Where the e-mail's link signed them in, the rest of the dashboard's rules apply from there: they must accept the terms, and after joining a merchant they are made to set an authenticator up (F5) before anything else.
+
+**`/invitations` lists, accepts and declines**, in the route group that asks only for a session (the person has no merchant yet, which is why they were invited). It sends a person who has not accepted the terms to the terms first, as the API will not add anyone before them. Accepting goes on to the dashboard; so does a second click or another tab that finds the person a member already (the API answers 409 and the action goes where the first click would have gone); an invitation that is no longer open refreshes the list and says so. **`/no-merchant` points an invited person there**, above the form that makes a merchant of their own, and says not to make one if they meant to join: ADR 0034's review found that a person who does both ends with two memberships and must choose between them with the merchant header.
+
+**The preview build shows samples** for the team page's list and for `/invitations` and `/welcome`, with the actions answering that they are not available; the accessibility job checks both new screens, light and dark.
+
+## Alternative rejected
+
+Reading the invitation's tokens from the address's fragment with a script on the callback page. It would make the provider's default template work, and it puts the credential into a script and an address bar the server cannot see or refuse, and the callback would have to be a page that runs script before anything is checked. Changing one template in the provider's panel keeps the callback a server route that checks and redirects.
+
+## Consequences
+
+Nothing in this change can be tried against the real provider: the e-mail template, what the provider's invite link carries and how long it lives are the owner's live check (the sign-in with an invited address, the password, the invitation, the accept). The cloud has no admin key, so there the invite form answers "not enabled". A person invited who never follows the link has an account at the provider with no password and no way in but a recovery e-mail (their address is the proof), which the `/welcome` page's "no session" answer points to. The team page does not show a resolved invitation (accepted, declined, revoked or expired): the audit log does.

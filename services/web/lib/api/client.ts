@@ -9,8 +9,10 @@ import {
   sampleEvalRuns,
   sampleInbox,
   sampleMerchant,
+  sampleMyInvitations,
   samplePaymentDetail,
   samplePayments,
+  samplePendingInvitations,
   sampleTeam,
 } from "./fixtures";
 import {
@@ -20,11 +22,15 @@ import {
   evalRunSchema,
   type InboxEvent,
   inboxEventSchema,
+  type MyInvitation,
+  myInvitationSchema,
   type Page,
   type Payment,
   type PaymentDetail,
+  type PendingInvitation,
   paymentDetailSchema,
   paymentSchema,
+  pendingInvitationSchema,
   type RefundReason,
   ROLES,
   type Role,
@@ -316,32 +322,43 @@ export async function postErasure(): Promise<AccountResult> {
   return { ok: false, status: response.status, code: errorCodeOf(body) };
 }
 
-const TEAM_TIMEOUT_MS = 15_000;
+const MUTATION_TIMEOUT_MS = 15_000;
 
 /** What the API said to a change of the team. Only the status and the code are kept. */
 export type TeamResult = AccountResult;
 
-async function teamRequest(
-  merchantId: string,
-  userId: string,
-  request: { readonly method: "PATCH" | "DELETE"; readonly body?: unknown },
-): Promise<TeamResult> {
+export type MerchantResult = AccountResult;
+
+interface Mutation {
+  readonly method: "POST" | "PATCH" | "DELETE";
+  /** The path under /v1, already encoded. */
+  readonly path: string;
+  readonly body?: unknown;
+  /** The merchant the request is for; none for what is about the person alone. */
+  readonly merchantId?: string;
+}
+
+/**
+ * A change made through the API as the signed-in person. Only the status and the error's code
+ * come back: what the API wrote is never shown, and a 401 is the sign-in's to handle.
+ */
+async function mutate(request: Mutation): Promise<AccountResult> {
   if (usePreviewFixtures) {
     return { ok: false, status: 0, code: "preview_unavailable" };
   }
   const token = await accessToken();
   let response: Response;
   try {
-    response = await fetch(`${apiUrl}/v1/team/${encodeURIComponent(userId)}`, {
+    response = await fetch(`${apiUrl}/v1${request.path}`, {
       method: request.method,
       headers: {
         authorization: `Bearer ${token}`,
-        "x-merchant-id": merchantId,
+        ...(request.merchantId === undefined ? {} : { "x-merchant-id": request.merchantId }),
         ...(request.body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: request.body === undefined ? undefined : JSON.stringify(request.body),
       cache: "no-store",
-      signal: AbortSignal.timeout(TEAM_TIMEOUT_MS),
+      signal: AbortSignal.timeout(MUTATION_TIMEOUT_MS),
     });
   } catch {
     return { ok: false, status: 0, code: "network" };
@@ -356,48 +373,43 @@ async function teamRequest(
   return { ok: false, status: response.status, code: errorCodeOf(body) };
 }
 
-export type MerchantResult =
-  | { readonly ok: true }
-  | { readonly ok: false; readonly status: number; readonly code: string };
-
-const MERCHANT_TIMEOUT_MS = 15_000;
-
 /** Makes a merchant for the signed-in person. The API decides everything but the name. */
-export async function postMerchant(name: string): Promise<MerchantResult> {
-  if (usePreviewFixtures) {
-    return { ok: false, status: 0, code: "preview_unavailable" };
-  }
-  const token = await accessToken();
-  let response: Response;
-  try {
-    response = await fetch(`${apiUrl}/v1/merchants`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify({ name }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(MERCHANT_TIMEOUT_MS),
-    });
-  } catch {
-    return { ok: false, status: 0, code: "network" };
-  }
-  if (response.status === HTTP_UNAUTHORIZED) {
-    throw await unauthorizedFrom(response);
-  }
-  if (response.ok) {
-    return { ok: true };
-  }
-  const body: unknown = await response.json().catch(() => null);
-  return { ok: false, status: response.status, code: errorCodeOf(body) };
+export function postMerchant(name: string): Promise<MerchantResult> {
+  return mutate({ method: "POST", path: "/merchants", body: { name } });
+}
+
+/** Invites an address to the merchant. The API decides whether the caller may, and what the role may be. */
+export function postInvitation(
+  merchantId: string,
+  email: string,
+  role: Role,
+): Promise<AccountResult> {
+  return mutate({ method: "POST", path: "/invitations", body: { email, role }, merchantId });
+}
+
+/** Takes an invitation of the merchant back. */
+export function deleteInvitation(merchantId: string, id: string): Promise<AccountResult> {
+  return mutate({ method: "DELETE", path: `/invitations/${encodeURIComponent(id)}`, merchantId });
+}
+
+/** Accepts or declines an invitation made for the signed-in person. */
+export function answerInvitation(id: string, verb: "accept" | "decline"): Promise<AccountResult> {
+  return mutate({ method: "POST", path: `/me/invitations/${encodeURIComponent(id)}/${verb}` });
 }
 
 /** Gives a member of the team another role. The API decides whether the caller may. */
 export function patchTeamRole(merchantId: string, userId: string, role: Role): Promise<TeamResult> {
-  return teamRequest(merchantId, userId, { method: "PATCH", body: { role } });
+  return mutate({
+    method: "PATCH",
+    path: `/team/${encodeURIComponent(userId)}`,
+    body: { role },
+    merchantId,
+  });
 }
 
 /** Removes a member from the team. The API decides whether the caller may. */
 export function deleteTeamMember(merchantId: string, userId: string): Promise<TeamResult> {
-  return teamRequest(merchantId, userId, { method: "DELETE" });
+  return mutate({ method: "DELETE", path: `/team/${encodeURIComponent(userId)}`, merchantId });
 }
 
 /**
@@ -593,6 +605,22 @@ export async function listAudit(
   const extra: Record<string, string> =
     options.action === undefined ? {} : { action: options.action };
   return fetchPage("/audit", auditPageSchema, merchantId, options.cursor, extra);
+}
+
+/** The merchant's pending invitations, newest first. */
+export async function listInvitations(merchantId: string): Promise<PendingInvitation[]> {
+  if (usePreviewFixtures) {
+    return samplePendingInvitations;
+  }
+  return apiGet("/invitations", z.array(pendingInvitationSchema), { merchantId });
+}
+
+/** The pending invitations made for the signed-in person, across merchants. */
+export async function listMyInvitations(): Promise<MyInvitation[]> {
+  if (usePreviewFixtures) {
+    return sampleMyInvitations;
+  }
+  return apiGet("/me/invitations", z.array(myInvitationSchema));
 }
 
 export async function getEvalRuns(merchantId: string): Promise<EvalRun[]> {

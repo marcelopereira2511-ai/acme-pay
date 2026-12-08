@@ -1,8 +1,13 @@
 import { Card } from "../../../components/ui/Card";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { PageHeader } from "../../../components/ui/PageHeader";
-import { listTeam } from "../../../lib/api/client";
+import { listInvitations, listTeam } from "../../../lib/api/client";
 import { requireActive } from "../../../lib/api/session";
+import { ROLES } from "../../../lib/api/types";
+import { assignableRoles, canManageTeam } from "../../../lib/team-rules";
+import { InviteForm } from "./invite-form";
+import { PendingInvitations } from "./pending-invitations";
+import styles from "./team.module.css";
 import { TeamStatus } from "./team-status";
 import { TeamTable } from "./team-table";
 
@@ -11,6 +16,9 @@ export const metadata = { title: "Team — Acme Pay" };
 export default async function TeamPage() {
   const { merchant, me } = await requireActive();
   const page = await listTeam(merchant.merchant_id);
+  const canManage = canManageTeam(merchant.role, merchant.is_demo);
+  // Only those who may invite are shown what is pending: the API would refuse the others.
+  const invitations = canManage ? await listInvitations(merchant.merchant_id) : [];
 
   return (
     <>
@@ -32,6 +40,21 @@ export default async function TeamPage() {
             />
           )}
         </Card>
+        {canManage && (
+          <>
+            <h2 className={styles.sectionTitle}>Invite someone</h2>
+            <Card>
+              <InviteForm
+                merchantId={merchant.merchant_id}
+                roles={assignableRoles(merchant.role, ROLES)}
+              />
+            </Card>
+            <h2 className={styles.sectionTitle}>Pending invitations</h2>
+            <Card flush>
+              <PendingInvitations merchantId={merchant.merchant_id} invitations={invitations} />
+            </Card>
+          </>
+        )}
       </TeamStatus>
     </>
   );

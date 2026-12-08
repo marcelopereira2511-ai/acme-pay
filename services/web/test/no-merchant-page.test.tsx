@@ -15,6 +15,8 @@ vi.mock("next/navigation", () => navigation);
 
 const session = vi.hoisted(() => ({ requireSession: vi.fn() }));
 vi.mock("../lib/api/session", () => session);
+const client = vi.hoisted(() => ({ listMyInvitations: vi.fn() }));
+vi.mock("../lib/api/client", () => client);
 
 import NoMerchantPage from "../app/no-merchant/page";
 
@@ -35,7 +37,10 @@ async function destination(): Promise<string | undefined> {
   return undefined;
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  client.listMyInvitations.mockResolvedValue([]);
+});
 afterEach(cleanup);
 
 describe("the no-merchant page", () => {
@@ -47,6 +52,35 @@ describe("the no-merchant page", () => {
     expect(screen.getByRole("heading", { name: "Create your merchant" })).toBeTruthy();
     expect(screen.getByLabelText("Merchant name")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+
+  it("says nothing of invitations when there are none", async () => {
+    session.requireSession.mockResolvedValue(me({}));
+
+    render(await NoMerchantPage());
+
+    expect(screen.queryByText(/pending invitation/)).toBeNull();
+  });
+
+  it("points an invited person to their invitations, before the form that makes a merchant of their own", async () => {
+    session.requireSession.mockResolvedValue(me({}));
+    client.listMyInvitations.mockResolvedValue([{ id: "a" }, { id: "b" }]);
+
+    render(await NoMerchantPage());
+
+    expect(screen.getByRole("status").textContent).toContain("2 pending invitations");
+    expect(screen.getByRole("link", { name: "See them" }).getAttribute("href")).toBe(
+      "/invitations",
+    );
+  });
+
+  it("still shows the form when the invitations cannot be read", async () => {
+    session.requireSession.mockResolvedValue(me({}));
+    client.listMyInvitations.mockRejectedValue(new Error("api down"));
+
+    render(await NoMerchantPage());
+
+    expect(screen.getByLabelText("Merchant name")).toBeTruthy();
   });
 
   it("asks for the terms first, as the API will not make a merchant before them", async () => {

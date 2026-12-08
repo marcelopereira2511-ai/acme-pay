@@ -32,7 +32,12 @@ vi.mock("../lib/env", () => ({
   getSiteUrl: env.getSiteUrl,
 }));
 
-import { changePassword, requestPasswordReset, setNewPassword } from "../lib/password-actions";
+import {
+  changePassword,
+  requestPasswordReset,
+  setNewPassword,
+  setPasswordFromInvitation,
+} from "../lib/password-actions";
 
 function form(fields: Record<string, string>): FormData {
   const data = new FormData();
@@ -233,6 +238,14 @@ describe.each([
     page: "/reset-password",
     noSession: "/forgot-password?link=invalid",
     done: (_ended: boolean) => "/payments",
+    asksWithoutAuthenticator: false,
+  },
+  {
+    name: "the page an invitation leads to",
+    action: setPasswordFromInvitation,
+    page: "/welcome",
+    noSession: "/forgot-password?link=invalid",
+    done: (_ended: boolean) => "/invitations",
     asksWithoutAuthenticator: false,
   },
   {
