@@ -37,6 +37,7 @@ describe("the audit filter form", () => {
       "Member removed",
       "Refund requested",
       "Account erased",
+      "Merchant created",
     ]);
   });
 

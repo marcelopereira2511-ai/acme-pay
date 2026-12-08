@@ -30,6 +30,8 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     "PATCH /v1/team/:userId": 10,
     "DELETE /v1/team/:userId": 10,
     "POST /v1/terms/accept": 10,
+    // A person makes one merchant: a few tries to get the name right is plenty.
+    "POST /v1/merchants": 5,
     // Each question is a call to a model, which costs money.
     "POST /v1/support/questions": 10,
     // A model call and a query: as dear as a support question.

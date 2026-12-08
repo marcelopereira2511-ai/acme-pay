@@ -38,14 +38,14 @@ export default async function AuditPage({ searchParams }: { searchParams: Search
     <>
       <PageHeader
         title="Audit log"
-        description="Who changed the team, requested a refund or erased an account for this merchant. Entries are written with the change and never edited; people are shown by a pseudonymous id."
+        description="Who created this merchant, changed the team, requested a refund or erased an account. Entries are written with the change and never edited; people are shown by a pseudonymous id."
       />
       <AuditFilterForm action={action} />
       <Card flush>
         {page.data.length === 0 ? (
           <EmptyState
             title={action === undefined ? "No entries yet" : "No entries for this action"}
-            description="Role changes, removals, refund requests and erasures will appear here."
+            description="Role changes, removals, refund requests, erasures and the creation of the merchant will appear here."
           />
         ) : (
           <AuditTable entries={page.data} />
