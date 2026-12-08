@@ -14,6 +14,7 @@ const SCREENS = [
   { name: "webhook inbox", path: "/inbox" },
   { name: "agent evals", path: "/evals" },
   { name: "team", path: "/team" },
+  { name: "audit log", path: "/audit" },
   { name: "account", path: "/account" },
   { name: "not found", path: "/payments/no-such-payment" },
 ];

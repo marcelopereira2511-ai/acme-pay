@@ -7,6 +7,11 @@ export function shortId(userId: string): string {
   return userId.slice(0, SHORT_ID_LENGTH);
 }
 
+/** Whether the person is offered the team page: the roles that hold `team:read` in the API. */
+export function canReadTeam(role: Role): boolean {
+  return role === "owner" || role === "admin";
+}
+
 /**
  * Whether the person looking at the team page is offered any way to change it: only the
  * owners and admins of a merchant that is not the demo, whose team is read-only. The API

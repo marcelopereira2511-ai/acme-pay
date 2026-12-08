@@ -3,27 +3,34 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { CardIcon, ChartIcon, InboxIcon, UsersIcon } from "../ui/icons";
+import type { Role } from "../../lib/api/types";
+import { canSeeAudit } from "../../lib/audit";
+import { canReadTeam } from "../../lib/team-rules";
+import { CardIcon, ChartIcon, InboxIcon, ShieldIcon, UsersIcon } from "../ui/icons";
 import styles from "./Nav.module.css";
 
 interface NavItem {
   readonly href: string;
   readonly label: string;
   readonly icon: ReactNode;
+  /** Offered only to the roles the API lets read it; every role when absent. */
+  readonly visibleTo?: (role: Role) => boolean;
 }
 
 const ITEMS: readonly NavItem[] = [
   { href: "/payments", label: "Payments", icon: <CardIcon /> },
   { href: "/inbox", label: "Webhooks", icon: <InboxIcon /> },
   { href: "/evals", label: "Agent evals", icon: <ChartIcon /> },
-  { href: "/team", label: "Team", icon: <UsersIcon /> },
+  { href: "/team", label: "Team", icon: <UsersIcon />, visibleTo: canReadTeam },
+  { href: "/audit", label: "Audit log", icon: <ShieldIcon />, visibleTo: canSeeAudit },
 ];
 
-export function Nav() {
+export function Nav({ role }: { role: Role }) {
   const pathname = usePathname();
+  const items = ITEMS.filter((item) => item.visibleTo?.(role) ?? true);
   return (
     <nav className={styles.nav} aria-label="Main">
-      {ITEMS.map((item) => {
+      {items.map((item) => {
         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
         return (
           <Link

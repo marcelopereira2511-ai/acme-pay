@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import {
+  AUDIT_ACTIONS,
+  actionLabel,
+  canSeeAudit,
+  describeDetail,
+  parseAuditAction,
+} from "../lib/audit";
+
+describe("who sees the audit log", () => {
+  it.each([
+    ["owner", true],
+    ["admin", true],
+    ["developer", false],
+    ["analyst", false],
+    ["support", false],
+  ] as const)("%s: %s", (role, expected) => {
+    expect(canSeeAudit(role)).toBe(expected);
+  });
+});
+
+describe("naming an action", () => {
+  it("says in words what the four known actions are", () => {
+    expect(actionLabel("team.role_changed")).toBe("Role changed");
+    expect(actionLabel("team.member_removed")).toBe("Member removed");
+    expect(actionLabel("refund.requested")).toBe("Refund requested");
+    expect(actionLabel("account.erased")).toBe("Account erased");
+  });
+
+  it("shows an action it does not know as it was written, never hides it", () => {
+    expect(actionLabel("thing.happened")).toBe("thing.happened");
+  });
+
+  it("lists the known actions for the filter, each with its label", () => {
+    expect(AUDIT_ACTIONS.map((entry) => entry.value)).toEqual([
+      "team.role_changed",
+      "team.member_removed",
+      "refund.requested",
+      "account.erased",
+    ]);
+  });
+});
+
+describe("describing what an entry says", () => {
+  it("a role change says from which role to which", () => {
+    expect(describeDetail("team.role_changed", { from: "developer", to: "support" })).toBe(
+      "developer → support",
+    );
+  });
+
+  it("a removal says which role the member had", () => {
+    expect(describeDetail("team.member_removed", { role: "analyst" })).toBe("was analyst");
+  });
+
+  it("a refund says how much and why (the system takes euros only)", () => {
+    expect(
+      describeDetail("refund.requested", {
+        payment_id: "p",
+        amount_minor: 500,
+        reason: "duplicate",
+      }),
+    ).toBe("€5.00, duplicate");
+  });
+
+  it("an erasure has nothing more to say", () => {
+    expect(describeDetail("account.erased", {})).toBe("");
+  });
+
+  it("a known action with a detail of another shape falls back to its plain values", () => {
+    expect(describeDetail("team.role_changed", { surprise: "yes" })).toBe("surprise: yes");
+  });
+
+  it("an unknown action lists plain values by key, and nothing nested", () => {
+    expect(describeDetail("thing.happened", { b: 2, a: "x", nested: { deep: 1 }, list: [1] })).toBe(
+      "a: x, b: 2",
+    );
+  });
+
+  it("says nothing of a detail that is not a record of values", () => {
+    expect(describeDetail("thing.happened", [1, 2])).toBe("");
+    expect(describeDetail("thing.happened", null)).toBe("");
+    expect(describeDetail("thing.happened", "text")).toBe("");
+  });
+
+  it("cuts a long detail short", () => {
+    const text = describeDetail("thing.happened", { a: "x".repeat(500) });
+
+    expect(text.length).toBeLessThanOrEqual(121);
+    expect(text.endsWith("…")).toBe(true);
+  });
+});
+
+describe("reading the action from the address", () => {
+  it("keeps an action in the shape of one", () => {
+    expect(parseAuditAction({ action: "team.role_changed" })).toBe("team.role_changed");
+    expect(parseAuditAction({ action: "payment.refund_2.requested" })).toBe(
+      "payment.refund_2.requested",
+    );
+  });
+
+  it.each([
+    ["nothing", undefined],
+    ["empty", ""],
+    ["not in the shape", "Bad Action"],
+    ["too long", `${"a".repeat(120)}.x`],
+    ["repeated", ["team.role_changed", "refund.requested"]],
+  ])("drops %s", (_label, value) => {
+    expect(parseAuditAction({ action: value })).toBeUndefined();
+  });
+});

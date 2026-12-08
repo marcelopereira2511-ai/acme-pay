@@ -269,6 +269,18 @@ describe("filters together", () => {
     expect(result.status).toBe(400);
   });
 
+  test.each([
+    [
+      "a day that does not exist",
+      ["2026-02-30T00:00:00.000000", "00000000-0000-4000-8000-000000000001"],
+    ],
+    ["year 0000", ["0000-01-01T00:00:00.000000", "00000000-0000-4000-8000-000000000001"]],
+  ])("a cursor with %s is a 400, not a database error", async (_label, parts) => {
+    const cursor = Buffer.from(JSON.stringify(parts)).toString("base64url");
+
+    expect((await listRaw(`?cursor=${cursor}`)).status).toBe(400);
+  });
+
   test("a search with a NUL character is a 400, not a database error", async () => {
     const result = await listRaw("?q=a%00b");
 

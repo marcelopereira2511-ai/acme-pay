@@ -1,6 +1,7 @@
 import "server-only";
 
 import type {
+  AuditEntry,
   EvalRun,
   InboxEvent,
   Merchant,
@@ -310,6 +311,45 @@ export const sampleTeam: TeamMember[] = [
     user_id: "f0d9a6b4-4444-4a00-8000-000000000004",
     role: "analyst",
     created_at: minutesAgo(1440),
+  },
+];
+
+export const sampleAudit: AuditEntry[] = [
+  {
+    id: "412",
+    actor_user_id: "preview-user",
+    action: "team.role_changed",
+    target: "c4e8b215-3333-4a00-8000-000000000003",
+    detail: { from: "analyst", to: "developer" },
+    trace_id: "req_7f3a9c21d0b4",
+    occurred_at: minutesAgo(35),
+  },
+  {
+    id: "411",
+    actor_user_id: "3a7c1e90-2222-4a00-8000-000000000002",
+    action: "refund.requested",
+    target: "9b2d4f10-5555-4a00-8000-000000000005",
+    detail: { payment_id: "pay-paid-refunded", amount_minor: 1250, reason: "duplicate" },
+    trace_id: "req_41c8e5a7f9d2",
+    occurred_at: minutesAgo(190),
+  },
+  {
+    id: "410",
+    actor_user_id: "preview-user",
+    action: "team.member_removed",
+    target: "f0d9a6b4-4444-4a00-8000-000000000004",
+    detail: { role: "analyst" },
+    trace_id: "req_a0d17b6e3c58",
+    occurred_at: minutesAgo(1500),
+  },
+  {
+    id: "409",
+    actor_user_id: "d1c2b3a4-6666-4a00-8000-000000000006",
+    action: "account.erased",
+    target: null,
+    detail: {},
+    trace_id: null,
+    occurred_at: minutesAgo(4300),
   },
 ];
 

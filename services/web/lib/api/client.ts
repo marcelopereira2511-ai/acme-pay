@@ -5,6 +5,7 @@ import { apiUrl, usePreviewFixtures } from "../env";
 import { filtersToApiQuery, type PaymentFilters } from "../payment-filters";
 import { createClient } from "../supabase/server";
 import {
+  sampleAudit,
   sampleEvalRuns,
   sampleInbox,
   sampleMerchant,
@@ -13,6 +14,8 @@ import {
   sampleTeam,
 } from "./fixtures";
 import {
+  type AuditEntry,
+  auditEntrySchema,
   type EvalRun,
   evalRunSchema,
   type InboxEvent,
@@ -533,6 +536,29 @@ export async function listTeam(merchantId: string, cursor?: string): Promise<Pag
     return { data: sampleTeam, nextCursor: null };
   }
   return fetchPage("/team", teamPageSchema, merchantId, cursor);
+}
+
+const auditPageSchema = z.object({
+  data: z.array(auditEntrySchema),
+  next_cursor: z.string().nullable(),
+});
+
+export interface ListAuditOptions {
+  readonly cursor?: string;
+  readonly action?: string;
+}
+
+/** One page of the audit log, newest first. The preview build shows its samples whatever the filter. */
+export async function listAudit(
+  merchantId: string,
+  options: ListAuditOptions = {},
+): Promise<Page<AuditEntry>> {
+  if (usePreviewFixtures) {
+    return { data: sampleAudit, nextCursor: null };
+  }
+  const extra: Record<string, string> =
+    options.action === undefined ? {} : { action: options.action };
+  return fetchPage("/audit", auditPageSchema, merchantId, options.cursor, extra);
 }
 
 export async function getEvalRuns(merchantId: string): Promise<EvalRun[]> {

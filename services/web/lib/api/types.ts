@@ -136,3 +136,16 @@ export const teamMemberSchema = z.object({
   created_at: z.string(),
 });
 export type TeamMember = z.infer<typeof teamMemberSchema>;
+
+// One entry of the merchant's audit log. The actor and the target are pseudonymous ids; the
+// detail is whatever the action wrote (a record of plain values), shown by lib/audit.ts.
+export const auditEntrySchema = z.object({
+  id: z.string(),
+  actor_user_id: z.string(),
+  action: z.string(),
+  target: z.string().nullable(),
+  detail: z.unknown(),
+  trace_id: z.string().nullable(),
+  occurred_at: z.string(),
+});
+export type AuditEntry = z.infer<typeof auditEntrySchema>;
