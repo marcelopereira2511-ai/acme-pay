@@ -60,8 +60,8 @@ function lastOwnerError(sole: readonly SoleOwnership[]): HttpError {
 
 /**
  * Erases what this service holds that links to one person (ADR 0017), inside the
- * caller's transaction and scoped to them: their memberships, their terms
- * acceptances and consents (which the database copies, unlinked, as it deletes
+ * caller's transaction and scoped to them: their memberships, the invitations
+ * made for them, their terms acceptances and consents (which the database copies, unlinked, as it deletes
  * them), and a marker so a token that is still valid cannot write them back in.
  * Each merchant they belonged to is told, in its audit log, that a member left.
  *
@@ -105,6 +105,8 @@ export async function eraseAccountData(
     userId,
   ]);
   const consents = await client.query("DELETE FROM consents WHERE user_id = $1", [userId]);
+  // Invitations made for this person (ADR 0034): they name only the provider's id for the account.
+  await client.query("DELETE FROM invitations WHERE invited_user_id = $1", [userId]);
   await client.query(
     "INSERT INTO erased_accounts (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
     [userId],

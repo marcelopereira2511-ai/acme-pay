@@ -263,6 +263,33 @@ describe("inviting a person through the identity provider", () => {
     expect(String((error as Error).message)).not.toContain("someone@example.test");
   });
 
+  test("a 422 for another reason is not taken for an address that has an account", async () => {
+    const { admin } = adminWith(
+      () =>
+        new Response(JSON.stringify({ error_code: "email_address_invalid", msg: "bad" }), {
+          status: 422,
+        }),
+    );
+
+    const error = await admin.inviteUser("someone@example.test", REDIRECT).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect(error).not.toBeInstanceOf(AlreadyRegisteredError);
+  });
+
+  test("an answer far longer than a user is refused", async () => {
+    const { admin } = adminWith(
+      () =>
+        new Response(JSON.stringify({ id: randomUUID(), pad: "x".repeat(70_000) }), {
+          status: 200,
+        }),
+    );
+
+    await expect(admin.inviteUser("someone@example.test", REDIRECT)).rejects.toBeInstanceOf(
+      IdentityAdminError,
+    );
+  });
+
   test("an unreachable provider is a failure too", async () => {
     const { admin } = adminWith(() => {
       throw new TypeError("fetch failed");

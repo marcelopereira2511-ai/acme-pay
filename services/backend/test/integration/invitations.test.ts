@@ -8,11 +8,11 @@ import {
   type TestUser,
 } from "./fixtures.ts";
 
-const NOW = new Date();
 const SECOND_MS = 1000;
 const DAY_MS = 86_400_000;
 const INSUFFICIENT_PRIVILEGE = "42501";
 const WITH_CHECK_VIOLATION = "42501";
+const INVITATIONS_PER_DAY = 20;
 
 let env: TestEnvironment;
 let bare: TestEnvironment;
@@ -52,7 +52,7 @@ async function createShop(
 }
 
 function steppedUp(user: TestUser): Promise<{ authorization: string }> {
-  return user.headers({ aal: "aal2", totpAt: new Date(NOW.getTime() - 60 * SECOND_MS) });
+  return user.headers({ aal: "aal2", totpAt: new Date(Date.now() - 60 * SECOND_MS) });
 }
 
 let addressCounter = 0;
@@ -229,7 +229,7 @@ describe("inviting a person", () => {
       {
         headers: await shop.owner.headers({
           aal: "aal2",
-          totpAt: new Date(NOW.getTime() - 3600 * SECOND_MS),
+          totpAt: new Date(Date.now() - 3600 * SECOND_MS),
         }),
       },
     );
@@ -553,6 +553,21 @@ describe("the person invited", () => {
     expect(result.body.error.code).toBe("invitation_closed");
   });
 
+  test("an invitation that ran out cannot be declined either", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    const id = await inviteAccount(shop, person);
+    await env.admin.query(
+      "UPDATE invitations SET expires_at = now() - interval '1 second' WHERE id = $1",
+      [id],
+    );
+
+    const result = await answer(person, id, "decline");
+
+    expect(result.status).toBe(410);
+    expect((await rowOf(id)).declined_at).toBeNull();
+  });
+
   test("an invitation is answered once", async () => {
     const shop = await createShop();
     const person = await env.createUser();
@@ -611,6 +626,143 @@ describe("the person invited", () => {
       [shop.merchant.id, person.id],
     );
     expect(memberships.rowCount).toBe(1);
+  });
+});
+
+describe("an invitation outlives neither its inviter's right nor its merchant's standing", () => {
+  test("is refused once the person who invited has been removed", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    const id = await inviteAccount(shop, person, "admin", shop.admin);
+    await env.admin.query("DELETE FROM memberships WHERE merchant_id = $1 AND user_id = $2", [
+      shop.merchant.id,
+      shop.admin.id,
+    ]);
+
+    const result = await answer(person, id, "accept");
+
+    expect(result.status).toBe(410);
+    expect(result.body.error.code).toBe("invitation_closed");
+    const memberships = await env.admin.query("SELECT 1 FROM memberships WHERE user_id = $1", [
+      person.id,
+    ]);
+    expect(memberships.rowCount).toBe(0);
+  });
+
+  test("is refused once an admin who invited an owner is no longer enough", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    // Written as an admin could never write it: an owner invited, then demoted, is the case.
+    const id = await inviteAccount(shop, person, "owner", shop.owner);
+    await env.admin.query(
+      "UPDATE memberships SET role = 'developer' WHERE merchant_id = $1 AND user_id = $2",
+      [shop.merchant.id, shop.owner.id],
+    );
+
+    expect((await answer(person, id, "accept")).status).toBe(410);
+  });
+
+  test("an admin who is still an admin may have an invitation for a lesser role accepted", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    const id = await inviteAccount(shop, person, "support", shop.admin);
+
+    expect((await answer(person, id, "accept")).status).toBe(200);
+  });
+
+  test("is refused when the merchant has been suspended", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    const id = await inviteAccount(shop, person);
+    await env.admin.query("UPDATE merchants SET status = 'suspended' WHERE id = $1", [
+      shop.merchant.id,
+    ]);
+
+    const result = await answer(person, id, "accept");
+
+    expect(result.status).toBe(410);
+    expect((await mine(person)).body.data).toEqual([]);
+  });
+});
+
+describe("limits on inviting", () => {
+  test("a merchant may send only so many invitations a day, and the provider is asked nothing past it", async () => {
+    const shop = await createShop();
+    for (let count = 0; count < INVITATIONS_PER_DAY; count += 1) {
+      await env.admin.query(
+        `INSERT INTO audit_log (merchant_id, actor_user_id, action, target) VALUES ($1, $2, 'team.invitation_created', $3)`,
+        [shop.merchant.id, shop.owner.id, randomUUID()],
+      );
+    }
+    const before = env.identityAdmin.invited.length;
+
+    const result = await invite(shop.owner, { email: freshAddress(), role: "support" });
+
+    expect(result.status).toBe(429);
+    expect(result.body.error.code).toBe("invitation_limit");
+    expect(env.identityAdmin.invited.length).toBe(before);
+  });
+
+  test("invitations of a day ago do not count against today's", async () => {
+    const shop = await createShop();
+    for (let count = 0; count < INVITATIONS_PER_DAY; count += 1) {
+      await env.admin.query(
+        `INSERT INTO audit_log (merchant_id, actor_user_id, action, target, occurred_at)
+         VALUES ($1, $2, 'team.invitation_created', $3, now() - interval '2 days')`,
+        [shop.merchant.id, shop.owner.id, randomUUID()],
+      );
+    }
+
+    expect((await invite(shop.owner, { email: freshAddress(), role: "support" })).status).toBe(201);
+  });
+
+  test("an admin may not revoke an invitation for an owner", async () => {
+    const shop = await createShop();
+    const id = await inviteAccount(shop, await env.createUser(), "owner", shop.owner);
+
+    expect(await revoke(shop.admin, id)).toBe(403);
+    expect((await rowOf(id)).revoked_at).toBeNull();
+    expect(await revoke(shop.owner, id)).toBe(204);
+  });
+
+  test("an accept and a decline at the same moment: one wins, the other is told it is closed", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    const id = await inviteAccount(shop, person);
+
+    const [accepted, declined] = await Promise.all([
+      answer(person, id, "accept"),
+      answer(person, id, "decline"),
+    ]);
+
+    const members =
+      (
+        await env.admin.query("SELECT 1 FROM memberships WHERE merchant_id = $1 AND user_id = $2", [
+          shop.merchant.id,
+          person.id,
+        ])
+      ).rowCount ?? 0;
+    // Never a membership for a declined invitation, nor a "declined" for one that was accepted.
+    if (members === 1) {
+      expect([accepted.status, declined.status]).toEqual([200, 410]);
+    } else {
+      expect([accepted.status, declined.status]).toEqual([410, 204]);
+    }
+  });
+
+  test("two invitations of one person at the same moment make one", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    const email = freshAddress();
+    env.identityAdmin.assignUser(email.toLowerCase(), person.id);
+
+    const results = await Promise.all([
+      invite(shop.owner, { email, role: "analyst" }),
+      invite(shop.owner, { email, role: "analyst" }),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    expect((await listFor(shop.owner)).body.data).toHaveLength(1);
   });
 });
 
@@ -776,6 +928,7 @@ describe("what the database itself allows", () => {
 
     expect(own.rowCount).toBe(1);
     expect(none.rowCount).toBe(0);
+    expect(staff.rows.length).toBeGreaterThan(0);
     expect(staff.rows.every((row) => row.merchant_id === shop.merchant.id)).toBe(true);
   });
 
@@ -789,6 +942,48 @@ describe("what the database itself allows", () => {
 
     expect(seen.rows).toEqual([{ id: shop.merchant.id }]);
     expect(seen.rows.some((row) => row.id === other.merchant.id)).toBe(false);
+  });
+
+  test("an erased person's invitations are deleted with them, and nobody else's", async () => {
+    const shop = await createShop();
+    const person = await env.createUser();
+    const other = await env.createUser();
+    const mineId = await inviteAccount(shop, person);
+    const othersId = await inviteAccount(shop, other);
+
+    await asApp(person.id, (client) =>
+      client.query("DELETE FROM invitations WHERE invited_user_id = $1", [person.id]),
+    );
+
+    expect(await rowOf(mineId)).toBeUndefined();
+    expect(await rowOf(othersId)).toBeDefined();
+  });
+
+  test("the merchant's own staff cannot delete an invitation", async () => {
+    const shop = await createShop();
+    const id = await inviteAccount(shop, await env.createUser());
+
+    const deleted = await asApp(
+      shop.owner.id,
+      (client) => client.query("DELETE FROM invitations WHERE id = $1", [id]),
+      shop.merchant.id,
+    );
+
+    expect(deleted.rowCount).toBe(0);
+    expect(await rowOf(id)).toBeDefined();
+  });
+
+  test("a developer of the merchant cannot read its invitations at the database either", async () => {
+    const shop = await createShop();
+    await inviteAccount(shop, await env.createUser());
+
+    const seen = await asApp(
+      shop.developer.id,
+      (client) => client.query("SELECT id FROM invitations"),
+      shop.merchant.id,
+    );
+
+    expect(seen.rowCount).toBe(0);
   });
 
   test("the function that accepts refuses a request acting inside a merchant", async () => {

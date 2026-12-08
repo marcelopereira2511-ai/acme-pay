@@ -2,6 +2,8 @@ import { z } from "zod";
 
 const NOT_FOUND = 404;
 const UNPROCESSABLE = 422;
+// A user record is well under this; anything near it is not what was asked for.
+const MAX_ANSWER_LENGTH = 65_536;
 // A legacy Supabase key is a JWT. The new `sb_secret_` keys are not, and belong
 // in the apikey header alone: sent as a bearer token they are not a JWT to check.
 const JWT_SHAPE = /^eyJ/;
@@ -133,6 +135,9 @@ export function createIdentityAdmin(options: IdentityAdminOptions): IdentityAdmi
         );
         status = response.status;
         text = await response.text();
+        if (text.length > MAX_ANSWER_LENGTH) {
+          throw new Error("too long");
+        }
       } catch {
         throw new IdentityAdminError("the identity provider could not be reached");
       }
@@ -175,7 +180,8 @@ function invitedUserId(text: string): string | undefined {
   try {
     const body: unknown = JSON.parse(text);
     const id = typeof body === "object" && body !== null ? Reflect.get(body, "id") : undefined;
-    return userIdSchema.safeParse(id).success ? (id as string) : undefined;
+    const parsed = userIdSchema.safeParse(id);
+    return parsed.success ? parsed.data : undefined;
   } catch {
     return undefined;
   }

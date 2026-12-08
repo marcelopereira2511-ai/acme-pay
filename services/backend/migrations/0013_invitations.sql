@@ -28,15 +28,29 @@ CREATE TABLE invitations (
 -- still holds the place, so the route revokes it before it makes a new one.
 CREATE UNIQUE INDEX invitations_one_unresolved ON invitations (merchant_id, invited_user_id)
   WHERE accepted_at IS NULL AND declined_at IS NULL AND revoked_at IS NULL;
-CREATE INDEX invitations_user_idx ON invitations (invited_user_id);
+CREATE INDEX invitations_user_idx ON invitations (invited_user_id)
+  WHERE accepted_at IS NULL AND declined_at IS NULL AND revoked_at IS NULL;
 CREATE INDEX invitations_merchant_idx ON invitations (merchant_id, created_at DESC);
 
 ALTER TABLE invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE invitations FORCE ROW LEVEL SECURITY;
 
 -- Policies are added together: a list of a merchant's invitations says WHERE merchant_id itself.
+-- Staff see their merchant's invitations only if they are an owner or an admin of it (as `team:read`),
+-- and a person sees the ones made for them.
 CREATE POLICY invitations_select ON invitations FOR SELECT TO acme_app
-  USING (merchant_id = app_current_merchant_id() OR invited_user_id = app_current_user_id());
+  USING (
+    invited_user_id = app_current_user_id()
+    OR (
+      merchant_id = app_current_merchant_id()
+      AND EXISTS (
+        SELECT 1 FROM memberships AS actor
+        WHERE actor.merchant_id = invitations.merchant_id
+          AND actor.user_id = app_current_user_id()
+          AND actor.role IN ('owner', 'admin')
+      )
+    )
+  );
 
 -- Who may invite is written here as well as in the route, as for removing a member (0011): only
 -- inside the selected merchant, only as oneself, only an owner or an admin of it, and only an
@@ -53,8 +67,8 @@ CREATE POLICY invitations_insert ON invitations FOR INSERT TO acme_app
     )
   );
 
--- Revoking: an owner or an admin of the selected merchant, a pending invitation of it, and
--- nothing but the revocation. Declining: the invited person, their own pending invitation, and
+-- Revoking: an owner or an admin of the selected merchant (and only an owner for an invitation to
+-- make an owner), a pending invitation of it, and nothing but the revocation. Declining: the invited person, their own pending invitation, and
 -- nothing but the refusal. Accepting is not an update the API's role can make: it adds a
 -- membership, so it goes through the function below.
 CREATE POLICY invitations_revoke ON invitations FOR UPDATE TO acme_app
@@ -65,7 +79,7 @@ CREATE POLICY invitations_revoke ON invitations FOR UPDATE TO acme_app
       SELECT 1 FROM memberships AS actor
       WHERE actor.merchant_id = invitations.merchant_id
         AND actor.user_id = app_current_user_id()
-        AND actor.role IN ('owner', 'admin')
+        AND (actor.role = 'owner' OR (actor.role = 'admin' AND invitations.role <> 'owner'))
     )
   )
   WITH CHECK (merchant_id = app_current_merchant_id() AND accepted_at IS NULL AND declined_at IS NULL);
@@ -74,6 +88,7 @@ CREATE POLICY invitations_decline ON invitations FOR UPDATE TO acme_app
   USING (
     invited_user_id = app_current_user_id()
     AND accepted_at IS NULL AND declined_at IS NULL AND revoked_at IS NULL
+    AND expires_at > now()
   )
   WITH CHECK (
     invited_user_id = app_current_user_id() AND accepted_at IS NULL AND revoked_at IS NULL
@@ -84,8 +99,15 @@ GRANT SELECT ON invitations TO acme_app;
 GRANT INSERT (merchant_id, invited_user_id, role, invited_by) ON invitations TO acme_app;
 GRANT UPDATE (revoked_at, declined_at) ON invitations TO acme_app;
 
--- An invited person sees the name of the merchant that invited them, while the invitation is
--- pending, and no other merchant they do not belong to.
+-- An erased person's own invitations go with them (ADR 0017, erase.ts): only those made for them.
+-- Nobody else's can be deleted, and no invitation can be deleted by the merchant that made it.
+CREATE POLICY invitations_delete_own ON invitations FOR DELETE TO acme_app
+  USING (invited_user_id = app_current_user_id());
+GRANT DELETE ON invitations TO acme_app;
+
+-- An invited person sees the merchant that invited them (the row, so whatever columns the role may
+-- select; the route returns only the name), while the invitation is pending and the merchant is
+-- active, and no other merchant they do not belong to.
 CREATE POLICY merchants_select_invited ON merchants FOR SELECT TO acme_app
   USING (
     EXISTS (
@@ -97,6 +119,7 @@ CREATE POLICY merchants_select_invited ON merchants FOR SELECT TO acme_app
         AND invitations.revoked_at IS NULL
         AND invitations.expires_at > now()
     )
+    AND merchants.status = 'active'
   );
 
 -- The function runs as the table's owner. Where the tables force row-level security, the owner is
@@ -105,13 +128,28 @@ CREATE POLICY merchants_select_invited ON merchants FOR SELECT TO acme_app
 -- owner only.
 CREATE POLICY invitations_definer_select ON invitations FOR SELECT TO CURRENT_USER
   USING (true);
+-- The function also reads a merchant's status and every membership, and writes a membership and an
+-- audit entry. Policies for the owner on those tables already exist (0006, 0012), bound to the role
+-- that ran them; they are repeated here, under names of their own, so that this migration does not
+-- depend on an older one having run as the same role: without one the function would fail closed
+-- (every answer a 410) or, for the membership check, open. Policies are added together, so a
+-- duplicate changes nothing.
+CREATE POLICY merchants_definer_select_accept ON merchants FOR SELECT TO CURRENT_USER
+  USING (true);
+CREATE POLICY memberships_definer_select_accept ON memberships FOR SELECT TO CURRENT_USER
+  USING (true);
+CREATE POLICY memberships_definer_insert_accept ON memberships FOR INSERT TO CURRENT_USER
+  WITH CHECK (true);
+CREATE POLICY audit_log_definer_insert_accept ON audit_log FOR INSERT TO CURRENT_USER
+  WITH CHECK (true);
 CREATE POLICY invitations_definer_update ON invitations FOR UPDATE TO CURRENT_USER
   USING (true) WITH CHECK (true);
 
 -- Accepting an invitation: the invited person becomes a member in the invited role. It takes who
 -- the person is from the request's own settings, never from an argument; it refuses a request
 -- acting inside a merchant, an invitation that is not theirs (AI404, the same answer as for one
--- that does not exist), one that is closed or has run out or whose merchant is suspended (AI410),
+-- that does not exist), one that is closed, has run out, whose merchant is suspended or whose inviter
+-- is no longer allowed to invite that role (AI410),
 -- and a person who is a member of that merchant already (AM409, the invitation then stays
 -- pending). The invitation row is locked first, so two answers at the same moment queue and the
 -- second finds it closed. The membership, the closing of the invitation and the audit entry are
@@ -145,6 +183,16 @@ BEGIN
      OR v_active IS NOT TRUE THEN
     RAISE EXCEPTION 'invitation closed' USING ERRCODE = 'AI410';
   END IF;
+  -- The person who invited must still be allowed to: an owner, or an admin for any role but owner.
+  -- Otherwise an invitation written before they were removed or demoted would outlive their right.
+  IF NOT EXISTS (
+    SELECT 1 FROM public.memberships AS inviter
+    WHERE inviter.merchant_id = v_invitation.merchant_id
+      AND inviter.user_id = v_invitation.invited_by
+      AND (inviter.role = 'owner' OR (inviter.role = 'admin' AND v_invitation.role <> 'owner'))
+  ) THEN
+    RAISE EXCEPTION 'invitation closed' USING ERRCODE = 'AI410';
+  END IF;
   IF EXISTS (
     SELECT 1 FROM public.memberships
     WHERE merchant_id = v_invitation.merchant_id AND user_id = v_user
@@ -170,6 +218,10 @@ GRANT EXECUTE ON FUNCTION accept_invitation(uuid, text) TO acme_app;
 -- Down Migration
 
 DROP FUNCTION accept_invitation(uuid, text);
+DROP POLICY audit_log_definer_insert_accept ON audit_log;
+DROP POLICY memberships_definer_insert_accept ON memberships;
+DROP POLICY memberships_definer_select_accept ON memberships;
+DROP POLICY merchants_definer_select_accept ON merchants;
 DROP POLICY invitations_definer_update ON invitations;
 DROP POLICY invitations_definer_select ON invitations;
 DROP POLICY merchants_select_invited ON merchants;
