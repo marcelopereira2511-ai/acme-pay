@@ -24,6 +24,18 @@ describe("permissions", () => {
   });
 });
 
+describe("reading the audit log", () => {
+  test.each([
+    ["owner", true],
+    ["admin", true],
+    ["developer", false],
+    ["analyst", false],
+    ["support", false],
+  ] as const)("%s reading the audit log is %s", (role, expected) => {
+    expect(hasPermission(role, "audit:read")).toBe(expected);
+  });
+});
+
 describe("role changes", () => {
   const change = (actorRole: Role, currentRole: Role, newRole: Role, isSelf = false) =>
     canChangeRole({ actorRole, currentRole, newRole, isSelf });
