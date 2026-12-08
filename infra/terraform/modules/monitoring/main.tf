@@ -54,6 +54,11 @@ locals {
       threshold = 0
       about     = "A member's role was changed. The merchant's audit log says who and by whom."
     }
+    member_removed = {
+      message   = "member removed"
+      threshold = 0
+      about     = "A member was removed from a merchant. The merchant's audit log says who and by whom."
+    }
     failed_but_paid = {
       message   = "payment failed here but the provider says it was paid"
       threshold = 0

@@ -10,6 +10,8 @@ export const ALERT_MESSAGES = {
   accountErased: "account erased",
   /** A member's role was changed. */
   roleChanged: "member role changed",
+  /** A member was removed from a merchant: the one team change that cannot be undone. */
+  memberRemoved: "member removed",
   /** Money the provider received for a payment that failed here (H8). */
   failedButPaid: "payment failed here but the provider says it was paid",
   /** A query a model wrote was refused by the allow-list (ADR 0025). */

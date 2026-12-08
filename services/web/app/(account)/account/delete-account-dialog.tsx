@@ -3,10 +3,10 @@
 import { Dialog } from "radix-ui";
 import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
 import { Button } from "../../../components/ui/Button";
+import styles from "../../../components/ui/dialog.module.css";
 import form from "../../../components/ui/form.module.css";
 import { type DeleteAccountState, deleteAccount } from "../../../lib/account-actions";
 import { CONFIRM_WORD, confirmsDeletion } from "../../../lib/account-confirm";
-import styles from "./delete-account-dialog.module.css";
 
 export function DeleteAccountDialog() {
   const [open, setOpen] = useState(false);

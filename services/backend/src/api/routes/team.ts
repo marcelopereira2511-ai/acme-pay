@@ -1,6 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { canChangeRole, hasPermission, ROLES, type Role } from "../../auth/roles.ts";
+import {
+  canChangeRole,
+  canRemoveMember,
+  hasPermission,
+  ROLES,
+  type Role,
+} from "../../auth/roles.ts";
 import { assertRecentSecondFactor } from "../../auth/step-up.ts";
 import { ALERT_MESSAGES } from "../../shared/alert-messages.ts";
 import { forbidden, notFound } from "../../shared/errors.ts";
@@ -8,6 +14,7 @@ import { parseInput } from "../../shared/validation.ts";
 import { type MerchantContext, withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
 
+const HTTP_NO_CONTENT = 204;
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
 
@@ -34,12 +41,14 @@ interface LockedPair {
 }
 
 /**
- * Locks the caller's and the target's memberships and reads both after the
- * lock is held. Without this, two owners demoting each other at the same time
- * would each still see themselves as owner and both would succeed, leaving
- * the merchant with no owner. Locking in a fixed order (by user id) means the
- * two requests queue instead of deadlocking, and the second one sees the role
- * it has just lost.
+ * Locks the caller's, the target's and every owner's membership, in one statement and
+ * in the order of the user id, and reads them after the lock is held. Without this, two
+ * owners demoting each other at the same time would each still see themselves as owner
+ * and both would succeed, leaving the merchant with no owner. The owners are locked here
+ * too because the database's last-owner trigger and an erasure lock all of them in that
+ * order: taking only two and the others later could ask for a lock in the wrong order
+ * and deadlock with them (three owners, one removing another's target while that one is
+ * removed). One ordered statement means the requests queue instead.
  */
 async function lockActorAndTarget(
   context: MerchantContext,
@@ -48,7 +57,7 @@ async function lockActorAndTarget(
   const actorUserId = context.identity.userId;
   const result = await context.client.query<MemberRow>(
     `SELECT user_id, role, created_at FROM memberships
-     WHERE merchant_id = $1 AND user_id = ANY($2::uuid[])
+     WHERE merchant_id = $1 AND (user_id = ANY($2::uuid[]) OR role = 'owner')
      ORDER BY user_id
      FOR UPDATE`,
     [context.merchantId, [actorUserId, targetUserId]],
@@ -93,6 +102,30 @@ async function changeRole(
     throw notFound();
   }
   return member;
+}
+
+async function removeMember(context: MerchantContext, target: MemberRow): Promise<void> {
+  const deleted = await context.client.query(
+    "DELETE FROM memberships WHERE merchant_id = $1 AND user_id = $2",
+    [context.merchantId, target.user_id],
+  );
+  if (deleted.rowCount !== 1) {
+    // The database's own policy refused it (or there was nothing to remove): nothing was
+    // removed, so nothing is audited and nothing is said to have been done.
+    throw forbidden();
+  }
+  // Written in the same transaction: there is no removal without its audit record.
+  await context.client.query(
+    `INSERT INTO audit_log (merchant_id, actor_user_id, action, target, detail, trace_id)
+     VALUES ($1, $2, 'team.member_removed', $3, $4, $5)`,
+    [
+      context.merchantId,
+      context.identity.userId,
+      target.user_id,
+      JSON.stringify({ role: target.role }),
+      context.traceId,
+    ],
+  );
 }
 
 export function registerTeamRoutes(app: FastifyInstance, deps: ApiDependencies): void {
@@ -146,5 +179,40 @@ export function registerTeamRoutes(app: FastifyInstance, deps: ApiDependencies):
     // The new role only: who was changed is in the merchant's audit log, not here.
     request.log.info({ new_role: body.role }, ALERT_MESSAGES.roleChanged);
     return changed;
+  });
+
+  app.delete("/team/:userId", async (request, reply) => {
+    const params = parseInput(memberParamsSchema, request.params);
+    const removedRole = await withMerchantContext(
+      deps.pool,
+      request,
+      "team:manage",
+      async (context) => {
+        if (context.isDemo) {
+          throw forbidden("demo_read_only", "The demo merchant is read-only for this action");
+        }
+        assertRecentSecondFactor(context.identity, deps.now(), deps.stepUpMaxAgeSeconds);
+
+        // The same lock as a role change: two owners removing each other at the same
+        // moment queue, and the second finds that it has already been removed.
+        const { actor, target } = await lockActorAndTarget(context, params.userId);
+        const isAllowed =
+          hasPermission(actor.role, "team:manage") &&
+          canRemoveMember({
+            actorRole: actor.role,
+            isSelf: target.user_id === actor.user_id,
+            targetRole: target.role,
+          });
+        if (!isAllowed) {
+          throw forbidden();
+        }
+        await removeMember(context, target);
+        return target.role;
+      },
+    );
+    // After the commit, so the alert never fires for a removal that was rolled back. The
+    // role only: who was removed is in the merchant's audit log, not here.
+    request.log.info({ removed_role: removedRole }, ALERT_MESSAGES.memberRemoved);
+    return reply.code(HTTP_NO_CONTENT).send();
   });
 }

@@ -48,3 +48,22 @@ export function canChangeRole(change: RoleChange): boolean {
   const involvesOwner = change.currentRole === "owner" || change.newRole === "owner";
   return involvesOwner ? change.actorRole === "owner" : true;
 }
+
+export interface MemberRemoval {
+  readonly actorRole: Role;
+  readonly isSelf: boolean;
+  readonly targetRole: Role;
+}
+
+/**
+ * Who may remove whom, beyond holding `team:manage`: nobody removes themselves
+ * (so a request of one's own can never take the last owner out), and only an
+ * owner removes an owner. The database holds the last line, a trigger that
+ * refuses to delete a merchant's last owner whatever the code above decides.
+ */
+export function canRemoveMember(removal: MemberRemoval): boolean {
+  if (removal.isSelf) {
+    return false;
+  }
+  return removal.targetRole === "owner" ? removal.actorRole === "owner" : true;
+}
