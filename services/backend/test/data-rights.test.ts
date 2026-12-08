@@ -28,6 +28,9 @@ const neverCalled: IdentityAdmin = {
   deleteUser: vi.fn(async () => {
     throw new Error("the identity provider must not be called");
   }),
+  inviteUser: vi.fn(async () => {
+    throw new Error("the identity provider must not be called");
+  }),
 };
 
 describe("POST /v1/me/erasure, before the database", () => {

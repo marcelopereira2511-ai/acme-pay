@@ -52,6 +52,14 @@ export function canChangeRole(change: RoleChange): boolean {
   return involvesOwner ? change.actorRole === "owner" : true;
 }
 
+/**
+ * Who may invite as which role, beyond holding `team:manage`: only an owner makes an owner,
+ * as with a change of role. The database says the same in the invitation's insert policy.
+ */
+export function canInviteRole(actorRole: Role, role: Role): boolean {
+  return hasPermission(actorRole, "team:manage") && (role !== "owner" || actorRole === "owner");
+}
+
 export interface MemberRemoval {
   readonly actorRole: Role;
   readonly isSelf: boolean;

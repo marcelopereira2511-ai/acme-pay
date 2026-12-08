@@ -18,6 +18,9 @@ export const AUDIT_ACTIONS: readonly { readonly value: string; readonly label: s
   { value: "refund.requested", label: "Refund requested" },
   { value: "account.erased", label: "Account erased" },
   { value: "merchant.created", label: "Merchant created" },
+  { value: "team.invitation_created", label: "Invitation sent" },
+  { value: "team.invitation_revoked", label: "Invitation revoked" },
+  { value: "team.member_added", label: "Member joined" },
 ];
 
 /** An action in words; one this page does not know is shown as it was written, never hidden. */
@@ -54,6 +57,10 @@ function knownDetail(action: string, detail: Detail): string | undefined {
     const from = text(detail.from);
     const to = text(detail.to);
     return from !== undefined && to !== undefined ? `${from} → ${to}` : undefined;
+  }
+  if (action === "team.invitation_created" || action === "team.member_added") {
+    const role = text(detail.role);
+    return role !== undefined ? `as ${role}` : undefined;
   }
   if (action === "team.member_removed") {
     const role = text(detail.role);

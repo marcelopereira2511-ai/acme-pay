@@ -5,7 +5,11 @@ import { inject } from "vitest";
 import type { SupportAgent } from "../../src/api/agents-client.ts";
 import { CURRENT_TERMS_VERSION } from "../../src/api/legal.ts";
 import { buildApiServer } from "../../src/api/server.ts";
-import type { IdentityAdmin } from "../../src/auth/identity-admin.ts";
+import {
+  AlreadyRegisteredError,
+  type IdentityAdmin,
+  IdentityAdminError,
+} from "../../src/auth/identity-admin.ts";
 import type { Role } from "../../src/auth/roles.ts";
 import { createPool } from "../../src/db/pool.ts";
 import type { PaymentProvider, ProviderRefundStatus } from "../../src/payments/provider.ts";
@@ -83,15 +87,53 @@ export interface FakeIdentityAdmin extends IdentityAdmin {
   readonly deleted: string[];
   /** Makes the next N deletions fail, as if the identity provider were down. */
   failNext: (count: number) => void;
+  /** The invitations it sent, in order. */
+  readonly invited: {
+    readonly email: string;
+    readonly redirectTo: string;
+    readonly userId: string;
+  }[];
+  /** Makes the next N invitations fail, as if the identity provider were down. */
+  failNextInvite: (count: number) => void;
+  /** Says which user id an address has, as the provider would after it made the account. */
+  assignUser: (email: string, userId: string) => void;
+  /** Says an address already has an account, so inviting it is refused. */
+  markRegistered: (email: string) => void;
 }
 
 function createFakeIdentityAdmin(): FakeIdentityAdmin {
   const deleted: string[] = [];
+  const invited: { email: string; redirectTo: string; userId: string }[] = [];
+  const userIds = new Map<string, string>();
+  const registered = new Set<string>();
   let failuresLeft = 0;
+  let inviteFailuresLeft = 0;
   return {
     deleted,
+    invited,
     failNext: (count) => {
       failuresLeft = count;
+    },
+    failNextInvite: (count) => {
+      inviteFailuresLeft = count;
+    },
+    assignUser: (email, userId) => {
+      userIds.set(email, userId);
+    },
+    markRegistered: (email) => {
+      registered.add(email);
+    },
+    inviteUser: async (email, redirectTo) => {
+      if (inviteFailuresLeft > 0) {
+        inviteFailuresLeft -= 1;
+        throw new IdentityAdminError("identity provider unavailable");
+      }
+      if (registered.has(email)) {
+        throw new AlreadyRegisteredError();
+      }
+      const userId = userIds.get(email) ?? randomUUID();
+      invited.push({ email, redirectTo, userId });
+      return { userId };
     },
     deleteUser: async (userId) => {
       if (failuresLeft > 0) {
@@ -140,6 +182,8 @@ export interface EventsEnvironment extends TestEnvironment {
 }
 
 export interface EnvironmentOptions {
+  /** Builds the API as if no identity provider key were set, so what needs one is off. */
+  withoutIdentityAdmin?: boolean;
   /** Size of the API's pool. One forces every request onto the same connection. */
   poolSize?: number;
   now?: () => Date;
@@ -302,7 +346,7 @@ async function build(
   const identityAdmin = createFakeIdentityAdmin();
   const app = buildApiServer(testConfig, {
     provider,
-    identityAdmin,
+    ...(options.withoutIdentityAdmin === true ? {} : { identityAdmin }),
     publicWebUrl: "https://dashboard.example.com",
     pool: appPool,
     verifyToken: testVerifier,

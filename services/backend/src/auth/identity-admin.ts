@@ -1,13 +1,14 @@
 import { z } from "zod";
 
 const NOT_FOUND = 404;
+const UNPROCESSABLE = 422;
 // A legacy Supabase key is a JWT. The new `sb_secret_` keys are not, and belong
 // in the apikey header alone: sent as a bearer token they are not a JWT to check.
 const JWT_SHAPE = /^eyJ/;
 
 /** The identity provider could not delete the user. Carries the status, never what it said. */
 export class IdentityAdminError extends Error {
-  override readonly name = "IdentityAdminError";
+  override readonly name: string = "IdentityAdminError";
   readonly status: number | undefined;
 
   constructor(message: string, status?: number) {
@@ -16,9 +17,24 @@ export class IdentityAdminError extends Error {
   }
 }
 
-/** What the API may ask the identity provider to do on a person's behalf: delete them. */
+/** The address already has an account at the identity provider, so it cannot be invited. */
+export class AlreadyRegisteredError extends IdentityAdminError {
+  override readonly name = "AlreadyRegisteredError";
+
+  constructor() {
+    super("the address already has an account", UNPROCESSABLE);
+  }
+}
+
+/** What the API may ask the identity provider to do: delete a person, or invite one. */
 export interface IdentityAdmin {
   deleteUser: (userId: string) => Promise<void>;
+  /**
+   * Makes an account for the address and has the provider send its own invitation, which lands
+   * on `redirectTo`. Gives back the new account's id and never the address: the address is
+   * not kept anywhere here.
+   */
+  inviteUser: (email: string, redirectTo: string) => Promise<{ userId: string }>;
 }
 
 export interface IdentityAdminOptions {
@@ -101,5 +117,66 @@ export function createIdentityAdmin(options: IdentityAdminOptions): IdentityAdmi
         status,
       );
     },
+    inviteUser: async (email, redirectTo) => {
+      let status: number;
+      let text = "";
+      try {
+        const response = await send(
+          `${base}/invite?${new URLSearchParams({ redirect_to: redirectTo })}`,
+          {
+            method: "POST",
+            headers: { ...credentials, "content-type": "application/json" },
+            body: JSON.stringify({ email }),
+            redirect: "error",
+            signal: AbortSignal.timeout(options.timeoutMs),
+          },
+        );
+        status = response.status;
+        text = await response.text();
+      } catch {
+        throw new IdentityAdminError("the identity provider could not be reached");
+      }
+      if (status === UNPROCESSABLE && saysAlreadyRegistered(text)) {
+        throw new AlreadyRegisteredError();
+      }
+      if (status < 200 || status >= 300) {
+        throw new IdentityAdminError(
+          `the identity provider refused the invitation (${status})`,
+          status,
+        );
+      }
+      const userId = invitedUserId(text);
+      if (userId === undefined) {
+        throw new IdentityAdminError("the identity provider's answer was not a user", status);
+      }
+      return { userId };
+    },
   };
+}
+
+/** The provider says so with `email_exists`, or in words (older versions): never by status alone. */
+function saysAlreadyRegistered(text: string): boolean {
+  try {
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== "object" || body === null) {
+      return false;
+    }
+    const { error_code: code, msg } = body as { error_code?: unknown; msg?: unknown };
+    return (
+      code === "email_exists" ||
+      (typeof msg === "string" && /already (been )?registered/i.test(msg))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function invitedUserId(text: string): string | undefined {
+  try {
+    const body: unknown = JSON.parse(text);
+    const id = typeof body === "object" && body !== null ? Reflect.get(body, "id") : undefined;
+    return userIdSchema.safeParse(id).success ? (id as string) : undefined;
+  } catch {
+    return undefined;
+  }
 }

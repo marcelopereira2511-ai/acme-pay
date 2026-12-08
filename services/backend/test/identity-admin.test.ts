@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { describe, expect, test, vi } from "vitest";
-import { createIdentityAdmin, IdentityAdminError } from "../src/auth/identity-admin.ts";
+import {
+  AlreadyRegisteredError,
+  createIdentityAdmin,
+  IdentityAdminError,
+} from "../src/auth/identity-admin.ts";
 
 const ISSUER = "https://abc.supabase.co/auth/v1";
 const SECRET = "sb_secret_unit_test_key_0123456789";
@@ -182,4 +186,90 @@ describe("the identity provider's admin client", () => {
       expect(calls).toHaveLength(0);
     },
   );
+});
+
+describe("inviting a person through the identity provider", () => {
+  const REDIRECT = "https://dashboard.example.com/auth/callback";
+  const invited = (id: string) => () => new Response(JSON.stringify({ id }), { status: 200 });
+
+  test("asks the issuer's invite address, with the address in the body and where to land in the query", async () => {
+    const userId = randomUUID();
+    const { admin, calls } = adminWith(invited(userId));
+
+    const result = await admin.inviteUser("someone@example.test", REDIRECT);
+
+    expect(result).toEqual({ userId });
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0]?.url ?? "");
+    expect(`${url.origin}${url.pathname}`).toBe(`${ISSUER}/invite`);
+    expect(url.searchParams.get("redirect_to")).toBe(REDIRECT);
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ email: "someone@example.test" });
+  });
+
+  test("sends the key as the other admin calls do, and refuses a redirect so it cannot be sent on", async () => {
+    const { admin, calls } = adminWith(invited(randomUUID()));
+
+    await admin.inviteUser("someone@example.test", REDIRECT);
+
+    const headers = new Headers(calls[0]?.init.headers);
+    expect(headers.get("apikey")).toBe(SECRET);
+    expect(headers.get("authorization")).toBeNull();
+    expect(calls[0]?.init.redirect).toBe("error");
+  });
+
+  test("an address that already has an account is its own error", async () => {
+    const { admin } = adminWith(
+      () => new Response(JSON.stringify({ error_code: "email_exists", msg: "x" }), { status: 422 }),
+    );
+
+    await expect(admin.inviteUser("someone@example.test", REDIRECT)).rejects.toBeInstanceOf(
+      AlreadyRegisteredError,
+    );
+  });
+
+  test("so is one the provider words as already registered, with no code", async () => {
+    const { admin } = adminWith(
+      () =>
+        new Response(
+          JSON.stringify({ msg: "A user with this email address has already been registered" }),
+          {
+            status: 422,
+          },
+        ),
+    );
+
+    await expect(admin.inviteUser("someone@example.test", REDIRECT)).rejects.toBeInstanceOf(
+      AlreadyRegisteredError,
+    );
+  });
+
+  test.each([
+    ["a server error", () => new Response("{}", { status: 500 })],
+    ["a rate limit", () => new Response("{}", { status: 429 })],
+    ["an answer that is not JSON", () => new Response("<html>", { status: 200 })],
+    [
+      "an answer with no user id",
+      () => new Response(JSON.stringify({ id: "nope" }), { status: 200 }),
+    ],
+  ])("%s is a failure that names neither the key nor the address", async (_label, respond) => {
+    const { admin } = adminWith(respond);
+
+    const error = await admin.inviteUser("someone@example.test", REDIRECT).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect(error).not.toBeInstanceOf(AlreadyRegisteredError);
+    expect(String((error as Error).message)).not.toContain(SECRET);
+    expect(String((error as Error).message)).not.toContain("someone@example.test");
+  });
+
+  test("an unreachable provider is a failure too", async () => {
+    const { admin } = adminWith(() => {
+      throw new TypeError("fetch failed");
+    });
+
+    await expect(admin.inviteUser("someone@example.test", REDIRECT)).rejects.toBeInstanceOf(
+      IdentityAdminError,
+    );
+  });
 });
