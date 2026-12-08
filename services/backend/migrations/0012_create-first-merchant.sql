@@ -10,7 +10,8 @@
 --   * the person is the one the request is for (app.user_id), and there must be one;
 --   * no merchant is selected for the request: this is a person acting on their own account,
 --     not someone acting inside a merchant;
---   * the person belongs to no merchant. It is checked under a lock of that person's own, so
+--   * the person belongs to no merchant (the code AM409 is this function's own, so that
+--     no unique constraint, now or later, can be mistaken for it). It is checked under a lock of that person's own, so
 --     two requests at the same moment make one merchant, not two: the second waits, then
 --     finds the membership the first wrote and is refused.
 --
@@ -25,6 +26,13 @@ CREATE POLICY merchants_definer_insert ON merchants FOR INSERT TO CURRENT_USER
   WITH CHECK (true);
 CREATE POLICY memberships_definer_insert ON memberships FOR INSERT TO CURRENT_USER
   WITH CHECK (true);
+-- The check that a person has no membership reads every membership as the owner. 0006 gave the
+-- owner a policy for that, bound to the role that ran it; this is the same policy again, so
+-- that this function does not depend on an older migration having run as the same role: were
+-- it missing, the check would see nothing and fail open, and a second merchant would be made.
+-- Policies are added together, so a duplicate changes nothing.
+CREATE POLICY memberships_definer_select_first ON memberships FOR SELECT TO CURRENT_USER
+  USING (true);
 CREATE POLICY audit_log_definer_insert ON audit_log FOR INSERT TO CURRENT_USER
   WITH CHECK (true);
 
@@ -43,9 +51,14 @@ BEGIN
   IF public.app_current_merchant_id() IS NOT NULL THEN
     RAISE EXCEPTION 'a merchant is selected for this request' USING ERRCODE = '55000';
   END IF;
+  -- The check below must see what the request that held the lock before this one committed,
+  -- which only READ COMMITTED does: a snapshot taken earlier would miss it.
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'this function needs a read committed transaction' USING ERRCODE = '55000';
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('first-merchant:' || v_user::text, 0));
   IF EXISTS (SELECT 1 FROM public.memberships WHERE user_id = v_user) THEN
-    RAISE EXCEPTION 'already_a_member' USING ERRCODE = '23505';
+    RAISE EXCEPTION 'already_a_member' USING ERRCODE = 'AM409';
   END IF;
   INSERT INTO public.merchants (id, name) VALUES (v_merchant, btrim(p_name));
   INSERT INTO public.memberships (merchant_id, user_id, role) VALUES (v_merchant, v_user, 'owner');
@@ -62,5 +75,6 @@ GRANT EXECUTE ON FUNCTION create_first_merchant(text, text) TO acme_app;
 
 DROP FUNCTION create_first_merchant(text, text);
 DROP POLICY audit_log_definer_insert ON audit_log;
+DROP POLICY memberships_definer_select_first ON memberships;
 DROP POLICY memberships_definer_insert ON memberships;
 DROP POLICY merchants_definer_insert ON merchants;

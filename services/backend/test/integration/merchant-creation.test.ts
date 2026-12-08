@@ -7,7 +7,9 @@ let env: TestEnvironment;
 
 const MAX_POLLS = 200;
 const RACE_TEST_TIMEOUT_MS = 30_000;
-const UNIQUE_VIOLATION = "23505";
+// The database's own code for "this person belongs to a merchant already": not a standard
+// unique violation, so no other constraint can be mistaken for it.
+const ALREADY_A_MEMBER = "AM409";
 const INSUFFICIENT_PRIVILEGE = "42501";
 const INVALID_AUTHORIZATION = "28000";
 const NOT_IN_PREREQUISITE_STATE = "55000";
@@ -38,7 +40,9 @@ async function waitForWaiters(count: number): Promise<void> {
     // Inside a transaction the statistics views keep the first answer they gave.
     await env.admin.query("SELECT pg_stat_clear_snapshot()");
     const waiting = await env.admin.query(
-      "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()",
+      `SELECT 1 FROM pg_stat_activity
+       WHERE wait_event_type = 'Lock' AND wait_event = 'advisory'
+         AND datname = current_database() AND query LIKE '%create_first_merchant%'`,
     );
     if ((waiting.rowCount ?? 0) >= count) {
       return;
@@ -246,6 +250,10 @@ describe("what the body may hold", () => {
     ["a blank name", { name: "   " }],
     ["a name of 201 characters", { name: "a".repeat(201) }],
     ["a name with a control character", { name: "Acme\u0000Coffee" }],
+    ["a name with a C1 control character", { name: "Acme\u0085Coffee" }],
+    ["a name that only has an invisible character", { name: "​" }],
+    ["a name with a right-to-left override", { name: "Acme‮eeffoC" }],
+    ["a name with a line separator", { name: "Acme Coffee" }],
     ["a role", { name: "Acme", role: "owner" }],
     ["a status", { name: "Acme", status: "suspended" }],
     ["a merchant id", { name: "Acme", id: randomUUID() }],
@@ -312,6 +320,23 @@ describe("the database lets only this door through", () => {
     ).toBe(NOT_IN_PREREQUISITE_STATE);
   });
 
+  test("the function refuses a transaction that is not read committed, where its check could miss a merchant", async () => {
+    const person = await env.createUser();
+    const client = await env.appPool.connect();
+    try {
+      await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+      await client.query("SELECT set_config('app.user_id', $1, true)", [person.id]);
+      const code = await codeOf(() =>
+        client.query("SELECT create_first_merchant('Snapshot', 'req_x')"),
+      );
+
+      expect(code).toBe(NOT_IN_PREREQUISITE_STATE);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
+  });
+
   test("the function refuses a person who belongs to a merchant already", async () => {
     const person = await env.createUser();
     const merchant = await env.createMerchant();
@@ -323,7 +348,7 @@ describe("the database lets only this door through", () => {
           client.query("SELECT create_first_merchant('Again', 'req_x')"),
         ),
       ),
-    ).toBe(UNIQUE_VIOLATION);
+    ).toBe(ALREADY_A_MEMBER);
   });
 
   test("only the API's role may call it", async () => {

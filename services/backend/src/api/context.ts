@@ -155,7 +155,7 @@ function selectMembership(
   return only;
 }
 
-async function assertTermsAccepted(client: pg.PoolClient, userId: string): Promise<void> {
+export async function assertTermsAccepted(client: pg.PoolClient, userId: string): Promise<void> {
   const result = await client.query(
     "SELECT 1 FROM terms_acceptances WHERE user_id = $1 AND document = $2 AND version = $3",
     [userId, TERMS_DOCUMENT, CURRENT_TERMS_VERSION],

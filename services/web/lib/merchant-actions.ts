@@ -8,6 +8,8 @@ import { parseMerchantName } from "./merchant-name";
 
 export interface MerchantActionState {
   readonly error?: string;
+  /** What was typed, so the form can show it again: React empties a form after every action. */
+  readonly name?: string;
 }
 
 /**
@@ -20,9 +22,10 @@ export async function createMerchant(
   _previous: MerchantActionState,
   formData: FormData,
 ): Promise<MerchantActionState> {
-  const name = parseMerchantName(formField(formData, "name"));
+  const typed = formField(formData, "name");
+  const name = parseMerchantName(typed);
   if (!name.ok) {
-    return { error: name.message };
+    return { error: name.message, name: typed };
   }
   let result: Awaited<ReturnType<typeof postMerchant>>;
   try {
@@ -45,5 +48,5 @@ export async function createMerchant(
   if (failure.kind === "terms") {
     redirect("/terms");
   }
-  return { error: failure.message };
+  return { error: failure.message, name: name.name };
 }

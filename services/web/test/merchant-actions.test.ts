@@ -62,6 +62,7 @@ describe("createMerchant", () => {
     const state = await createMerchant({}, form({ name: "   " }));
 
     expect(state.error).toBeTruthy();
+    expect(state.name).toBe("   ");
     expect(api.postMerchant).not.toHaveBeenCalled();
   });
 
@@ -89,5 +90,6 @@ describe("createMerchant", () => {
     const state = await createMerchant({}, form({ name: "Acme" }));
 
     expect(state.error).toContain("Wait a minute");
+    expect(state.name).toBe("Acme");
   });
 });

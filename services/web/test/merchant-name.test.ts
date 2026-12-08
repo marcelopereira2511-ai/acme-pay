@@ -17,6 +17,10 @@ describe("the name of a new merchant", () => {
     ["201 characters", "a".repeat(201)],
     ["holding a NUL", "Acme\u0000Coffee"],
     ["holding a line break", "Acme\nCoffee"],
+    ["holding a C1 control", "Acme\u0085Coffee"],
+    ["only an invisible character", "​"],
+    ["holding a right-to-left override", "Acme‮eeffoC"],
+    ["holding a line separator", "Acme Coffee"],
   ])("is refused when %s, with a message to show", (_label, raw) => {
     const result = parseMerchantName(raw);
 
