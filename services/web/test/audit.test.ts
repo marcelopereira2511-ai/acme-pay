@@ -76,6 +76,12 @@ describe("describing what an entry says", () => {
     );
   });
 
+  it("says nothing of a detail that is not a record of values", () => {
+    expect(describeDetail("thing.happened", [1, 2])).toBe("");
+    expect(describeDetail("thing.happened", null)).toBe("");
+    expect(describeDetail("thing.happened", "text")).toBe("");
+  });
+
   it("cuts a long detail short", () => {
     const text = describeDetail("thing.happened", { a: "x".repeat(500) });
 
@@ -87,6 +93,9 @@ describe("describing what an entry says", () => {
 describe("reading the action from the address", () => {
   it("keeps an action in the shape of one", () => {
     expect(parseAuditAction({ action: "team.role_changed" })).toBe("team.role_changed");
+    expect(parseAuditAction({ action: "payment.refund_2.requested" })).toBe(
+      "payment.refund_2.requested",
+    );
   });
 
   it.each([

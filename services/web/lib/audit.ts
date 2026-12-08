@@ -28,6 +28,10 @@ const MAX_DETAIL_LENGTH = 120;
 
 type Detail = Readonly<Record<string, unknown>>;
 
+function isRecord(value: unknown): value is Detail {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
 }
@@ -71,7 +75,9 @@ function knownDetail(action: string, detail: Detail): string | undefined {
  * other shape is shown as its plain values (never nested ones) so nothing is hidden, and cut
  * short so one entry cannot take the page over. React escapes the text.
  */
-export function describeDetail(action: string, detail: Detail): string {
+export function describeDetail(action: string, raw: unknown): string {
+  // The column holds any JSON; only a record of values has anything to say.
+  const detail: Detail = isRecord(raw) ? raw : {};
   const described = knownDetail(action, detail) ?? plainValues(detail);
   return described.length > MAX_DETAIL_LENGTH
     ? `${described.slice(0, MAX_DETAIL_LENGTH)}…`
@@ -79,7 +85,8 @@ export function describeDetail(action: string, detail: Detail): string {
 }
 
 const MAX_ACTION_LENGTH = 100;
-const ACTION_SHAPE = /^[a-z][a-z_]*\.[a-z][a-z_]*$/;
+// The same pattern as the API's (backend/src/api/routes/audit.ts): keep them equal.
+const ACTION_SHAPE = /^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$/;
 
 /** The action filter from the address, which is untrusted: one value in the shape of an action, or none. */
 export function parseAuditAction(params: SearchParams): string | undefined {

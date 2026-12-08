@@ -144,7 +144,7 @@ export const auditEntrySchema = z.object({
   actor_user_id: z.string(),
   action: z.string(),
   target: z.string().nullable(),
-  detail: z.record(z.string(), z.unknown()),
+  detail: z.unknown(),
   trace_id: z.string().nullable(),
   occurred_at: z.string(),
 });

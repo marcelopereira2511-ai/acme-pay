@@ -74,6 +74,11 @@ async function seed(merchant: TestMerchant, actor: TestUser, row: Seed): Promise
   );
 }
 
+/** A cursor as a client could make one by hand: base64url of [time, id]. */
+function cursorOf(time: string, id: string): string {
+  return Buffer.from(JSON.stringify([time, id])).toString("base64url");
+}
+
 interface Entry {
   id: string;
   actor_user_id: string;
@@ -208,10 +213,57 @@ describe("walking the audit log", () => {
 
   test.each([
     ["a cursor that was tampered with", "?cursor=bm90LWEtY3Vyc29y"],
+    [
+      "a cursor with a day that does not exist",
+      `?cursor=${cursorOf("2026-02-30T00:00:00.000000", "1")}`,
+    ],
+    ["a cursor with year 0000", `?cursor=${cursorOf("0000-01-01T00:00:00.000000", "1")}`],
+    [
+      "a cursor with an id past bigint",
+      `?cursor=${cursorOf("2026-11-01T00:00:00.000000", "9999999999999999999")}`,
+    ],
     ["a page size above the limit", "?limit=1000"],
     ["a page size of nothing", "?limit=0"],
   ])("refuses %s", async (_label, query) => {
     expect((await read(owner, query)).status).toBe(400);
+  });
+});
+
+describe("walking entries that share a moment", () => {
+  // Written in one transaction, entries share the moment (now() is the start of it); and two
+  // can differ by a microsecond. Oldest first, so the log answers t5 first.
+  const MOMENTS = [
+    ["t1", "2026-11-10T10:00:00.000000Z"],
+    ["t2", "2026-11-10T10:00:00.000000Z"],
+    ["t3", "2026-11-10T10:00:00.000000Z"],
+    ["t4", "2026-11-10T10:00:00.000001Z"],
+    ["t5", "2026-11-10T10:00:00.000002Z"],
+  ] as const;
+
+  test.each([1, 2, 3])("with pages of %i each entry shows once, newest first", async (limit) => {
+    const tied = await env.createMerchant();
+    await env.addMember(tied, owner, "owner");
+    for (const [trace, at] of MOMENTS) {
+      await seed(tied, owner, {
+        action: "team.role_changed",
+        target: null,
+        detail: {},
+        at,
+        trace,
+      });
+    }
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const query: string =
+        cursor === null ? `?limit=${limit}` : `?limit=${limit}&cursor=${cursor}`;
+      const page = await read(owner, query, tied);
+      seen.push(...page.entries.map((entry) => entry.trace_id ?? "none"));
+      cursor = page.nextCursor;
+    } while (cursor !== null);
+
+    // The microsecond is what orders t4 and t5; the id is what orders t1, t2 and t3.
+    expect(seen).toEqual(["t5", "t4", "t3", "t2", "t1"]);
   });
 });
 
@@ -220,6 +272,13 @@ describe("filtering the audit log", () => {
     const result = await read(owner, "?action=team.role_changed");
 
     expect(result.entries.map((entry) => entry.trace_id)).toEqual(["req_five", "req_one"]);
+  });
+
+  test("a longer dotted action, with digits, is a shape too, and finds nothing", async () => {
+    const result = await read(owner, "?action=payment.refund_2.requested");
+
+    expect(result.status).toBe(200);
+    expect(result.entries).toEqual([]);
   });
 
   test("an action nobody wrote is an empty list, not an error", async () => {

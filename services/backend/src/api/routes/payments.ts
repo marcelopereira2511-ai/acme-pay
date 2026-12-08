@@ -28,11 +28,11 @@ import { parseInput } from "../../shared/validation.ts";
 import { withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
 import { idempotencyKey } from "../idempotency.ts";
+import { createKeysetCursor, isRealMoment } from "../keyset-cursor.ts";
 
 const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 100;
 const MAX_KEY_LENGTH = 255;
-const HTTP_BAD_REQUEST = 400;
 const HTTP_SERVICE_UNAVAILABLE = 503;
 
 // Strict: `merchant_id`, `status` or any other extra field is an error.
@@ -53,18 +53,11 @@ const statusFilterSchema = z
   .pipe(z.array(z.enum(PAYMENT_STATUSES)).min(1))
   .refine((statuses) => new Set(statuses).size === statuses.length, "a status is listed twice");
 
-// The years a payment can have been made in: Postgres cannot store year 0000, and nobody
-// filters by a year this system will not see. The shape (a real calendar day and hour) is
-// the schema's own; Date.parse is no check of it, it rolls "Feb 30" over.
-const FIRST_YEAR = 1970;
-const LAST_YEAR = 2199;
-const YEAR_DIGITS = 4;
-
-// A moment with its time zone, so the same request means the same thing anywhere.
-const momentSchema = z.iso.datetime({ offset: true }).refine((value) => {
-  const year = Number(value.slice(0, YEAR_DIGITS));
-  return year >= FIRST_YEAR && year <= LAST_YEAR;
-}, "a year this system cannot have payments in");
+// A moment with its time zone, so the same request means the same thing anywhere, and one
+// the database can store (see isRealMoment: Date.parse is no check of it).
+const momentSchema = z.iso
+  .datetime({ offset: true })
+  .refine(isRealMoment, "a moment this system cannot have payments in");
 
 // A control character (a NUL above all: Postgres refuses it in text) is no part of a search.
 const LAST_CONTROL_CODE = 0x1f;
@@ -98,32 +91,7 @@ function escapeLike(text: string): string {
   return text.replace(/[\\%_]/g, "\\$&");
 }
 
-// The position of the last row of a page: its creation time to the
-// microsecond, as Postgres printed it, and its id. Opaque to clients.
-const CURSOR_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/;
-const cursorSchema = z.tuple([
-  z
-    .string()
-    .regex(CURSOR_TIME)
-    .refine((value) => !Number.isNaN(Date.parse(`${value}Z`))),
-  z.uuid(),
-]);
-
-function decodeCursor(cursor: string | undefined): [string, string] | undefined {
-  if (cursor === undefined) {
-    return undefined;
-  }
-  try {
-    const decoded: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    return cursorSchema.parse(decoded);
-  } catch {
-    throw new HttpError(HTTP_BAD_REQUEST, "validation_error", "Invalid request: cursor");
-  }
-}
-
-function encodeCursor(row: { cursor_time: string; id: string }): string {
-  return Buffer.from(JSON.stringify([row.cursor_time, row.id])).toString("base64url");
-}
+const cursors = createKeysetCursor(z.uuid());
 
 export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencies): void {
   app.post("/payments", async (request, reply) => {
@@ -201,7 +169,7 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
 
   app.get("/payments", async (request) => {
     const query = parseInput(listQuerySchema, request.query);
-    const after = decodeCursor(query.cursor);
+    const after = cursors.decode(query.cursor);
     return withMerchantContext(deps.pool, request, "payments:read", async (context) => {
       // Keyset pagination on (created_at, id): stable while new payments arrive,
       // and no OFFSET that gets slower with every page.
@@ -235,7 +203,7 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
       const hasMore = result.rows.length > query.limit;
       return {
         data: page.map(toPaymentResponse),
-        next_cursor: hasMore && last !== undefined ? encodeCursor(last) : null,
+        next_cursor: hasMore && last !== undefined ? cursors.encode(last) : null,
       };
     });
   });

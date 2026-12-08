@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Role } from "../../lib/api/types";
 import { canSeeAudit } from "../../lib/audit";
+import { canReadTeam } from "../../lib/team-rules";
 import { CardIcon, ChartIcon, InboxIcon, ShieldIcon, UsersIcon } from "../ui/icons";
 import styles from "./Nav.module.css";
 
@@ -12,21 +13,21 @@ interface NavItem {
   readonly href: string;
   readonly label: string;
   readonly icon: ReactNode;
-  /** Offered only to the roles the API lets read it. */
-  readonly adminOnly?: boolean;
+  /** Offered only to the roles the API lets read it; every role when absent. */
+  readonly visibleTo?: (role: Role) => boolean;
 }
 
 const ITEMS: readonly NavItem[] = [
   { href: "/payments", label: "Payments", icon: <CardIcon /> },
   { href: "/inbox", label: "Webhooks", icon: <InboxIcon /> },
   { href: "/evals", label: "Agent evals", icon: <ChartIcon /> },
-  { href: "/team", label: "Team", icon: <UsersIcon />, adminOnly: true },
-  { href: "/audit", label: "Audit log", icon: <ShieldIcon />, adminOnly: true },
+  { href: "/team", label: "Team", icon: <UsersIcon />, visibleTo: canReadTeam },
+  { href: "/audit", label: "Audit log", icon: <ShieldIcon />, visibleTo: canSeeAudit },
 ];
 
 export function Nav({ role }: { role: Role }) {
   const pathname = usePathname();
-  const items = ITEMS.filter((item) => item.adminOnly !== true || canSeeAudit(role));
+  const items = ITEMS.filter((item) => item.visibleTo?.(role) ?? true);
   return (
     <nav className={styles.nav} aria-label="Main">
       {items.map((item) => {
