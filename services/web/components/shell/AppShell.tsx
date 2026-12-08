@@ -23,7 +23,7 @@ export function AppShell({ active, merchants, children }: Props) {
             Test mode
           </span>
         </div>
-        <Nav />
+        <Nav role={active.role} />
         <div className={styles.account}>
           <AccountMenu active={active} merchants={merchants} />
         </div>

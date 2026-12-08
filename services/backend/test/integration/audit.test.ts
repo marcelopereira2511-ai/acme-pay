@@ -244,10 +244,11 @@ describe("what really gets written shows up", () => {
     const target = await env.createUser();
     await env.addMember(shop, target, "developer");
     const NOW = new Date();
-    const headers = await owner.headers({
-      aal: "aal2",
-      totpAt: new Date(NOW.getTime() - 60_000),
-    });
+    // The owner belongs to two merchants, so the request says which one it is for.
+    const headers = {
+      ...(await owner.headers({ aal: "aal2", totpAt: new Date(NOW.getTime() - 60_000) })),
+      "x-merchant-id": shop.id,
+    };
 
     const change = await env.app.inject({
       method: "PATCH",
