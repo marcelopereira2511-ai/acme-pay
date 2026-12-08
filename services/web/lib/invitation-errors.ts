@@ -24,7 +24,6 @@ function message(text: string): InvitationFailure {
 
 const CONFLICTS: Readonly<Record<string, string>> = {
   already_registered: "That address already has an account, so it cannot be invited from here.",
-  already_a_member: "That person is a member of this merchant already.",
   already_invited: "That person is invited already. Revoke the invitation to send another.",
 };
 

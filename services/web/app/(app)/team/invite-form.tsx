@@ -21,7 +21,7 @@ const MAX_EMAIL_LENGTH = 254;
 
 type Props = {
   merchantId: string;
-  /** The roles the person looking may invite as; the API decides again. */
+  /** The roles the person looking may invite as, the least privileged last; the API decides again. */
   roles: readonly Role[];
 };
 
@@ -29,7 +29,8 @@ type Props = {
  * Invites an address in a role. The fields live in state and the request is built from them,
  * as in the role form: React 19 resets a form given an `action` after every run, a failed one
  * too, and a person whose invitation was refused should not have to type it again. The address
- * is cleared only once the invitation is sent.
+ * is cleared only once the invitation is sent. A second submit while one is under way is
+ * ignored: each would ask the provider to send an e-mail and count against the day's limit.
  */
 export function InviteForm({ merchantId, roles }: Props) {
   const id = useId();
@@ -37,11 +38,16 @@ export function InviteForm({ merchantId, roles }: Props) {
   const emailRef = useRef<HTMLInputElement>(null);
   const handled = useRef<InvitationActionState | null>(null);
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<string>(roles.at(-1) ?? "");
+  const [chosen, setChosen] = useState<string>("");
+  // The role shown is the one chosen if it is still on offer, else the least privileged.
+  const role = roles.find((option) => option === chosen) ?? roles.at(-1) ?? "";
   const [state, action, pending] = useActionState<InvitationActionState, FormData>(
     (previous, data) => sendInvitation(merchantId, previous, data),
     {},
   );
+  // The message is about the last request: it goes away once the person edits the address.
+  const [editedAfter, setEditedAfter] = useState<InvitationActionState | null>(null);
+  const error = editedAfter === state ? undefined : state.error;
 
   useEffect(() => {
     if (state.done === true && handled.current !== state) {
@@ -54,6 +60,9 @@ export function InviteForm({ merchantId, roles }: Props) {
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (pending) {
+      return;
+    }
     const data = new FormData();
     data.set("email", email);
     data.set("role", role);
@@ -63,7 +72,9 @@ export function InviteForm({ merchantId, roles }: Props) {
   };
 
   const errorId = `${id}-error`;
-  const hasError = state.error !== undefined;
+  const hintId = `${id}-hint`;
+  const hasError = error !== undefined;
+  const addressRefused = hasError && state.field === "email";
   return (
     <form className={styles.invite} onSubmit={submit} noValidate>
       <div className={styles.inviteField}>
@@ -79,11 +90,14 @@ export function InviteForm({ merchantId, roles }: Props) {
           required
           maxLength={MAX_EMAIL_LENGTH}
           value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          aria-invalid={hasError}
-          aria-describedby={hasError ? errorId : `${id}-hint`}
+          onChange={(event) => {
+            setEmail(event.target.value);
+            setEditedAfter(state);
+          }}
+          aria-invalid={addressRefused}
+          aria-describedby={hasError ? `${errorId} ${hintId}` : hintId}
         />
-        <p id={`${id}-hint`} className={form.hint}>
+        <p id={hintId} className={form.hint}>
           The identity provider sends the invitation. The address is not kept here.
         </p>
       </div>
@@ -95,7 +109,7 @@ export function InviteForm({ merchantId, roles }: Props) {
           id={`${id}-role`}
           className={form.select}
           value={role}
-          onChange={(event) => setRole(event.target.value)}
+          onChange={(event) => setChosen(event.target.value)}
         >
           {roles.map((option) => (
             <option key={option} value={option}>
@@ -115,7 +129,7 @@ export function InviteForm({ merchantId, roles }: Props) {
       </div>
       {hasError && (
         <p id={errorId} className={styles.inviteError} role="alert">
-          {state.error}
+          {error}
         </p>
       )}
     </form>

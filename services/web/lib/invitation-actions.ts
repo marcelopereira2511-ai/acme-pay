@@ -12,16 +12,15 @@ import {
 import { requireActive } from "./api/session";
 import { ROLES } from "./api/types";
 import { formField } from "./form-data";
-import { invitationFailure } from "./invitation-errors";
+import { type InvitationFailure, invitationFailure } from "./invitation-errors";
 import { stepUpUrl } from "./redirect";
 
 export interface InvitationActionState {
   readonly error?: string;
   /** The change was made and the page is being refreshed. */
   readonly done?: boolean;
-  /** What was typed, so the form can show it again after a refusal: React empties a form after every run. */
-  readonly email?: string;
-  readonly role?: string;
+  /** The refusal is about the address (not valid, has an account, invited already): mark that field. */
+  readonly field?: "email";
 }
 
 const TEAM_PATH = "/team";
@@ -33,6 +32,21 @@ const ALREADY_MEMBER = "That person is a member of this merchant already.";
 const STALE_MERCHANT =
   "This page shows a different merchant from the one you are acting for now. Reload the page.";
 
+// What the answer to a refusal says about the state of things: the page is out of date (a role
+// changed, taken back already, answered already), and showing what is there now is the remedy.
+// A transient failure (a limit, the provider down, the network) changes nothing to show.
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
+const HTTP_GONE = 410;
+const HTTP_BAD_REQUEST = 400;
+const STALE_STATUSES: readonly number[] = [
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_CONFLICT,
+  HTTP_GONE,
+];
+
 const inviteSchema = z.object({
   email: z.string().trim().toLowerCase().max(MAX_EMAIL_LENGTH).pipe(z.email()),
   role: z.enum(ROLES),
@@ -40,6 +54,13 @@ const inviteSchema = z.object({
 const idSchema = z.uuid();
 
 type Answer = Awaited<ReturnType<typeof deleteInvitation>>;
+
+function messageOf(failure: InvitationFailure): string {
+  if (failure.kind === "message") {
+    return failure.message;
+  }
+  return failure.kind === "already_a_member" ? ALREADY_MEMBER : BAD_FORM;
+}
 
 /**
  * Asks the API for a change of the merchant's invitations as the signed-in person. The merchant
@@ -52,7 +73,7 @@ type Answer = Awaited<ReturnType<typeof deleteInvitation>>;
 async function changeInvitations(
   shownMerchantId: string,
   call: (merchantId: string) => Promise<Answer>,
-  kept: Pick<InvitationActionState, "email" | "role"> = {},
+  options: { readonly aboutTheAddress: boolean },
 ): Promise<InvitationActionState> {
   const { merchant } = await requireActive();
   if (merchant.merchant_id !== shownMerchantId) {
@@ -80,15 +101,13 @@ async function changeInvitations(
   if (failure.kind === "terms") {
     redirect("/terms");
   }
-  // What the page offered is out of date (taken back already, a role changed): show what is there.
-  revalidatePath(TEAM_PATH);
-  const error =
-    failure.kind === "message"
-      ? failure.message
-      : failure.kind === "already_a_member"
-        ? ALREADY_MEMBER
-        : BAD_FORM;
-  return { error, ...kept };
+  if (STALE_STATUSES.includes(result.status)) {
+    revalidatePath(TEAM_PATH);
+  }
+  const aboutAddress =
+    options.aboutTheAddress &&
+    (result.status === HTTP_CONFLICT || result.status === HTTP_BAD_REQUEST);
+  return { error: messageOf(failure), ...(aboutAddress ? { field: "email" as const } : {}) };
 }
 
 /** Invites an address to the signed-in person's merchant, in a role. */
@@ -97,20 +116,19 @@ export async function sendInvitation(
   _previous: InvitationActionState,
   formData: FormData,
 ): Promise<InvitationActionState> {
-  const typedEmail = formField(formData, "email");
-  const typedRole = formField(formData, "role");
-  const kept = { email: typedEmail, role: typedRole };
-  const fields = inviteSchema.safeParse({ email: typedEmail, role: typedRole });
-  if (!fields.success || !z.uuid().safeParse(shownMerchantId).success) {
-    return { error: BAD_FIELDS, ...kept };
+  const fields = inviteSchema.safeParse({
+    email: formField(formData, "email"),
+    role: formField(formData, "role"),
+  });
+  if (!fields.success || !idSchema.safeParse(shownMerchantId).success) {
+    return { error: BAD_FIELDS, field: "email" };
   }
   const { email, role } = fields.data;
   return changeInvitations(
     shownMerchantId,
     (merchantId) => postInvitation(merchantId, email, role),
     {
-      email,
-      role,
+      aboutTheAddress: true,
     },
   );
 }
@@ -125,7 +143,9 @@ export async function revokeInvitation(
   if (!id.success || !idSchema.safeParse(shownMerchantId).success) {
     return { error: BAD_FORM };
   }
-  return changeInvitations(shownMerchantId, (merchantId) => deleteInvitation(merchantId, id.data));
+  return changeInvitations(shownMerchantId, (merchantId) => deleteInvitation(merchantId, id.data), {
+    aboutTheAddress: false,
+  });
 }
 
 /** What an answer to the person's own invitation leads to. */
@@ -162,8 +182,13 @@ async function answer(
   if (failure.kind === "terms") {
     redirect("/terms");
   }
-  revalidatePath(INVITATIONS_PATH);
-  return { error: failure.kind === "message" ? failure.message : BAD_FORM };
+  if (failure.kind === "step_up") {
+    redirect(stepUpUrl(INVITATIONS_PATH));
+  }
+  if (STALE_STATUSES.includes(result.status)) {
+    revalidatePath(INVITATIONS_PATH);
+  }
+  return { error: messageOf(failure) };
 }
 
 /** Accepts an invitation made for the signed-in person, and goes on to the dashboard. */

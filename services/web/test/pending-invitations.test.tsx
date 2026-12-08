@@ -61,6 +61,16 @@ describe("the pending invitations", () => {
     expect(screen.queryByRole("table")).toBeNull();
   });
 
+  it("names each button by what it acts on, and keeps the visible words in the name", () => {
+    view(INVITATIONS);
+
+    const names = screen
+      .getAllByRole("button", { name: /^Revoke/ })
+      .map((button) => button.textContent);
+    expect(names[0]).toContain("Revoke invitation as Analyst, open until");
+    expect(names[1]).toContain("Revoke invitation as Support, open until");
+  });
+
   it("revokes the one whose button was pressed, for the merchant it is shown for", async () => {
     view(INVITATIONS);
 
@@ -77,7 +87,44 @@ describe("the pending invitations", () => {
     ]);
   });
 
-  it("says what went wrong next to the invitation, and says it when it worked", async () => {
+  it("does not revoke twice while the first is under way", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    actions.revokeInvitation.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    view(INVITATIONS);
+    const button = screen.getAllByRole("button", { name: /^Revoke invitation/ })[0] as HTMLElement;
+
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    await act(async () => {
+      release({ done: true });
+    });
+    expect(actions.revokeInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it("says it when it worked, and moves the focus to the list, which stays", async () => {
+    view(INVITATIONS);
+
+    await act(async () => {
+      fireEvent.click(
+        screen.getAllByRole("button", { name: /^Revoke invitation/ })[0] as HTMLElement,
+      );
+    });
+
+    expect(screen.getByRole("status").textContent).toContain("Invitation revoked");
+    expect(document.activeElement).toBe(screen.getByRole("table").parentElement);
+  });
+
+  it("says what went wrong next to the invitation", async () => {
     actions.revokeInvitation.mockResolvedValueOnce({
       error: "This invitation was not found. It may have been taken back already.",
     });
@@ -90,5 +137,12 @@ describe("the pending invitations", () => {
     });
 
     expect((await screen.findByRole("alert")).textContent).toContain("not found");
+  });
+
+  it("says so, and shows nothing else, when the list could not be read", () => {
+    view(undefined as unknown as readonly PendingInvitation[]);
+
+    expect(screen.getByText(/could not be loaded/)).toBeTruthy();
+    expect(screen.queryByRole("table")).toBeNull();
   });
 });

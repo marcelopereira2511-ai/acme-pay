@@ -15,10 +15,13 @@ export const metadata = { title: "Team — Acme Pay" };
 
 export default async function TeamPage() {
   const { merchant, me } = await requireActive();
-  const page = await listTeam(merchant.merchant_id);
   const canManage = canManageTeam(merchant.role, merchant.is_demo);
-  // Only those who may invite are shown what is pending: the API would refuse the others.
-  const invitations = canManage ? await listInvitations(merchant.merchant_id) : [];
+  // Only those who may invite are shown what is pending: the API would refuse the others. A
+  // failure to read them must not take the team's table with it.
+  const [page, invitations] = await Promise.all([
+    listTeam(merchant.merchant_id),
+    canManage ? listInvitations(merchant.merchant_id).catch(() => undefined) : Promise.resolve([]),
+  ]);
 
   return (
     <>

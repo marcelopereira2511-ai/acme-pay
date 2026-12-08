@@ -15,7 +15,10 @@ vi.mock("next/navigation", () => navigation);
 
 const session = vi.hoisted(() => ({ requireSession: vi.fn() }));
 vi.mock("../lib/api/session", () => session);
-const client = vi.hoisted(() => ({ listMyInvitations: vi.fn() }));
+const client = vi.hoisted(() => ({
+  listMyInvitations: vi.fn(),
+  UnauthorizedError: class UnauthorizedError extends Error {},
+}));
 vi.mock("../lib/api/client", () => client);
 
 import NoMerchantPage from "../app/no-merchant/page";
@@ -68,19 +71,27 @@ describe("the no-merchant page", () => {
 
     render(await NoMerchantPage());
 
-    expect(screen.getByRole("status").textContent).toContain("2 pending invitations");
+    expect(screen.getByText(/2 pending invitations/)).toBeTruthy();
     expect(screen.getByRole("link", { name: "See them" }).getAttribute("href")).toBe(
       "/invitations",
     );
   });
 
-  it("still shows the form when the invitations cannot be read", async () => {
+  it("still shows the form when the invitations cannot be read, and says it could not look", async () => {
     session.requireSession.mockResolvedValue(me({}));
     client.listMyInvitations.mockRejectedValue(new Error("api down"));
 
     render(await NoMerchantPage());
 
     expect(screen.getByLabelText("Merchant name")).toBeTruthy();
+    expect(screen.getByText(/could not check for invitations/)).toBeTruthy();
+  });
+
+  it("does not hide a session that ran out behind an empty list", async () => {
+    session.requireSession.mockResolvedValue(me({}));
+    client.listMyInvitations.mockRejectedValue(new client.UnauthorizedError("no session"));
+
+    await expect(NoMerchantPage()).rejects.toBeInstanceOf(client.UnauthorizedError);
   });
 
   it("asks for the terms first, as the API will not make a merchant before them", async () => {

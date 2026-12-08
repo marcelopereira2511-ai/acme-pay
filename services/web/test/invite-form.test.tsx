@@ -55,6 +55,22 @@ describe("the invitation form", () => {
     expect(screen.getByRole("button", { name: "Send invitation" })).toBeTruthy();
   });
 
+  it("starts on the least privileged role it is given, and on a role that is still offered", () => {
+    const { rerender } = view(["admin", "developer", "support"]);
+    expect(role().value).toBe("support");
+
+    fireEvent.change(role(), { target: { value: "admin" } });
+    expect(role().value).toBe("admin");
+
+    // The role chosen is no longer offered (the person was demoted): the form falls back.
+    rerender(
+      <TeamStatus>
+        <InviteForm merchantId={MERCHANT} roles={["developer", "support"]} />
+      </TeamStatus>,
+    );
+    expect(role().value).toBe("support");
+  });
+
   it("sends the address and the role that were chosen, for the merchant it is shown for", async () => {
     view(["admin", "developer", "analyst"]);
 
@@ -71,11 +87,48 @@ describe("the invitation form", () => {
     expect(data.get("role")).toBe("developer");
   });
 
-  it("says what went wrong, marks the field, and keeps what was typed", async () => {
+  it("sends the role it starts on when none was chosen", async () => {
+    view(["admin", "developer", "analyst"]);
+
+    await send("person@example.com");
+
+    const data = actions.sendInvitation.mock.calls[0]?.[2] as FormData;
+    expect(data.get("role")).toBe("analyst");
+  });
+
+  it("does not send a second invitation while the first is under way", async () => {
+    let release: (value: unknown) => void = () => undefined;
+    actions.sendInvitation.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+    view(["analyst"]);
+    fireEvent.change(email(), { target: { value: "person@example.com" } });
+    const formElement = email().closest("form") as HTMLFormElement;
+
+    await act(async () => {
+      fireEvent.submit(formElement);
+    });
+    await act(async () => {
+      fireEvent.submit(formElement);
+    });
+
+    expect(screen.getByRole("button", { name: "Sending…" }).getAttribute("aria-disabled")).toBe(
+      "true",
+    );
+    await act(async () => {
+      release({ done: true });
+    });
+    // React queues an action started while another runs: the count is read after the first ended.
+    expect(actions.sendInvitation).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what went wrong, marks the address when it is the address, and keeps what was typed", async () => {
     actions.sendInvitation.mockResolvedValue({
       error: "That address already has an account, so it cannot be invited from here.",
-      email: "person@example.com",
-      role: "developer",
+      field: "email",
     });
     view(["admin", "developer", "analyst"]);
 
@@ -83,16 +136,47 @@ describe("the invitation form", () => {
 
     expect((await screen.findByRole("alert")).textContent).toContain("already has an account");
     expect(email().getAttribute("aria-invalid")).toBe("true");
+    expect(email().getAttribute("aria-describedby")).toMatch(/error.*hint/);
     expect(email().value).toBe("person@example.com");
     expect(role().value).toBe("developer");
   });
 
-  it("empties the address once the invitation is sent, and says so", async () => {
-    view(["analyst", "support"]);
+  it("does not mark the address for a failure that is not about it", async () => {
+    actions.sendInvitation.mockResolvedValue({
+      error: "Too many attempts. Wait a minute and try again.",
+    });
+    view(["analyst"]);
 
     await send("person@example.com");
 
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(email().getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("takes the message away once the address is edited", async () => {
+    actions.sendInvitation.mockResolvedValue({ error: "No.", field: "email" });
+    view(["analyst"]);
+    await send("person@example.com");
+    expect(await screen.findByRole("alert")).toBeTruthy();
+
+    fireEvent.change(email(), { target: { value: "other@example.com" } });
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(email().getAttribute("aria-invalid")).toBe("false");
+  });
+
+  it("empties the address once the invitation is sent, and says so each time", async () => {
+    actions.sendInvitation.mockImplementation(async () => ({ done: true }));
+    view(["analyst", "support"]);
+
+    await send("person@example.com");
     expect(email().value).toBe("");
-    expect(screen.getByRole("status").textContent).toContain("Invitation sent");
+    const first = screen.getByRole("status").textContent;
+    expect(first).toContain("Invitation sent");
+
+    await send("second@example.com");
+    expect(email().value).toBe("");
+    // The same words again must still be a change a screen reader notices.
+    expect(screen.getByRole("status").textContent).not.toBe(first);
   });
 });

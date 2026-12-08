@@ -105,6 +105,7 @@ describe("sendInvitation", () => {
     const state = await sendInvitation(MERCHANT, {}, form(fields));
 
     expect(state.error).toBeTruthy();
+    expect(state.field).toBe("email");
     expect(api.postInvitation).not.toHaveBeenCalled();
   });
 
@@ -118,7 +119,7 @@ describe("sendInvitation", () => {
     expect(to).toBe("/step-up?next=%2Fteam");
   });
 
-  it("tells the person in its own words when the API refuses, and keeps what was typed", async () => {
+  it("tells the person in its own words when the API refuses, and says the address is what is refused", async () => {
     api.postInvitation.mockResolvedValue({ ok: false, status: 409, code: "already_registered" });
 
     const state = await sendInvitation(
@@ -128,8 +129,34 @@ describe("sendInvitation", () => {
     );
 
     expect(state.error).toContain("already has an account");
-    expect(state.email).toBe("p@example.com");
-    expect(state.role).toBe("analyst");
+    expect(state.field).toBe("email");
+  });
+
+  it("does not point at the address for a failure that is not about it", async () => {
+    api.postInvitation.mockResolvedValue({ ok: false, status: 429, code: "rate_limited" });
+
+    const state = await sendInvitation(
+      MERCHANT,
+      {},
+      form({ email: "p@example.com", role: "analyst" }),
+    );
+
+    expect(state.error).toContain("Wait a minute");
+    expect(state.field).toBeUndefined();
+  });
+
+  it("only refreshes the team page when what it showed is out of date, not for a passing failure", async () => {
+    api.postInvitation.mockResolvedValue({
+      ok: false,
+      status: 502,
+      code: "identity_provider_unavailable",
+    });
+    await sendInvitation(MERCHANT, {}, form({ email: "p@example.com", role: "analyst" }));
+    expect(cache.revalidatePath).not.toHaveBeenCalled();
+
+    api.postInvitation.mockResolvedValue({ ok: false, status: 409, code: "already_invited" });
+    await sendInvitation(MERCHANT, {}, form({ email: "p@example.com", role: "analyst" }));
+    expect(cache.revalidatePath).toHaveBeenCalledWith("/team");
   });
 
   it("sends a signed-out person to sign in", async () => {
@@ -216,6 +243,14 @@ describe("answering an invitation as the invited person", () => {
     api.answerInvitation.mockResolvedValue({ ok: false, status: 403, code: "terms_not_accepted" });
 
     expect(await destination(() => acceptInvitation(INVITATION, {}))).toBe("/terms");
+  });
+
+  it("a person the API asks for a recent code is sent to enter one, and back to the invitations", async () => {
+    api.answerInvitation.mockResolvedValue({ ok: false, status: 403, code: "step_up_required" });
+
+    expect(await destination(() => acceptInvitation(INVITATION, {}))).toBe(
+      "/step-up?next=%2Finvitations",
+    );
   });
 
   it("an invitation that is no longer open refreshes the list and says so", async () => {

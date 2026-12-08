@@ -12,12 +12,16 @@ vi.mock("../lib/supabase/server", () => ({
 
 import {
   AccountErasedError,
+  answerInvitation,
+  deleteInvitation,
   deleteTeamMember,
   getExport,
   getMe,
   listPayments,
   patchTeamRole,
   postErasure,
+  postInvitation,
+  postMerchant,
   postRefund,
   UnauthorizedError,
 } from "../lib/api/client";
@@ -518,6 +522,117 @@ describe("the calls about the person's own account", () => {
       stubFetch(new Response("{}", { status: 401 }));
 
       await expect(getExport()).rejects.toBeInstanceOf(UnauthorizedError);
+    });
+  });
+});
+
+describe("changes made through the API", () => {
+  const INVITATION = "22222222-2222-4222-8222-222222222222";
+
+  function capture(status = 204) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(status === 204 ? null : "{}", { status });
+      }),
+    );
+    return calls;
+  }
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("a change about the person alone names no merchant, and one with no body sends no content type", async () => {
+    const calls = capture();
+
+    await answerInvitation(INVITATION, "accept");
+
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(calls[0]?.url).toBe(`http://api.test/v1/me/invitations/${INVITATION}/accept`);
+    expect(headers).toEqual({ authorization: "Bearer test-token" });
+  });
+
+  it("making a merchant sends its body and no merchant header", async () => {
+    const calls = capture(201);
+
+    await postMerchant("Acme");
+
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers["content-type"]).toBe("application/json");
+    expect(headers["x-merchant-id"]).toBeUndefined();
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ name: "Acme" }));
+  });
+
+  it("a change for a merchant names it", async () => {
+    const calls = capture(201);
+
+    await postInvitation(MERCHANT_ID, "p@example.com", "analyst");
+    await deleteInvitation(MERCHANT_ID, INVITATION);
+
+    for (const call of calls) {
+      expect((call.init.headers as Record<string, string>)["x-merchant-id"]).toBe(MERCHANT_ID);
+    }
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ email: "p@example.com", role: "analyst" }));
+    expect(calls[1]?.url).toBe(`http://api.test/v1/invitations/${INVITATION}`);
+    expect(calls[1]?.init.method).toBe("DELETE");
+  });
+
+  it("encodes what it puts in a path, so an id cannot change the path", async () => {
+    const calls = capture();
+
+    await deleteInvitation(MERCHANT_ID, "../../team/x?y=z");
+
+    expect(calls[0]?.url).toBe("http://api.test/v1/invitations/..%2F..%2Fteam%2Fx%3Fy%3Dz");
+  });
+
+  it("keeps only the status and the code of a refusal, never what the API wrote", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ error: { code: "already_invited", message: "private text" } }),
+            {
+              status: 409,
+            },
+          ),
+      ),
+    );
+
+    expect(await postInvitation(MERCHANT_ID, "p@example.com", "analyst")).toEqual({
+      ok: false,
+      status: 409,
+      code: "already_invited",
+    });
+  });
+
+  it("a signed-out person is the sign-in's to handle", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("{}", { status: 401 })),
+    );
+
+    await expect(answerInvitation(INVITATION, "decline")).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("an unreachable API is a network failure, not a throw", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    expect(await answerInvitation(INVITATION, "accept")).toEqual({
+      ok: false,
+      status: 0,
+      code: "network",
     });
   });
 });

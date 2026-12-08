@@ -25,7 +25,7 @@ export default async function InvitationsPage() {
     <>
       <PageHeader
         title="Invitations"
-        description="Merchants that have invited you to join their team. Accepting one makes you a member in the role shown; you can decline instead."
+        description="Merchants that have invited you to join their team. Accepting one makes you a member in the role shown; you can decline instead. The merchant's name is chosen by whoever made it: check that you know who it is."
       />
       <MyInvitations invitations={invitations} />
     </>
