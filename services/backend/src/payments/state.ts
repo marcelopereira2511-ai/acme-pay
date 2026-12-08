@@ -16,6 +16,9 @@ export type ProviderStatus = (typeof PROVIDER_STATUSES)[number];
  */
 export type PaymentStatus = "created" | "failed" | ProviderStatus;
 
+/** Every status a payment can have, for what has to accept any of them (a list filter). */
+export const PAYMENT_STATUSES = ["created", "failed", ...PROVIDER_STATUSES] as const;
+
 /**
  * The same edges as the payment_status_transitions table. The database is the
  * one that enforces them; this copy lets the API decide, before writing,

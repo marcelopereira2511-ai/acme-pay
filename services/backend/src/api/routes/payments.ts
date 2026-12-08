@@ -19,6 +19,7 @@ import {
   type PaymentRow,
   toPaymentResponse,
 } from "../../payments/records.ts";
+import { PAYMENT_STATUSES } from "../../payments/state.ts";
 import { applyProviderStatus } from "../../payments/sync.ts";
 import { refundsOf, toRefundResponse } from "../../refunds/records.ts";
 import { HttpError, notFound } from "../../shared/errors.ts";
@@ -43,10 +44,59 @@ const createSchema = z.strictObject({
 
 const paramsSchema = z.strictObject({ paymentId: z.uuid() });
 
+const MAX_SEARCH_LENGTH = 100;
+
+// "open,paid": each status at most once, and only ones that exist.
+const statusFilterSchema = z
+  .string()
+  .transform((value) => value.split(","))
+  .pipe(z.array(z.enum(PAYMENT_STATUSES)).min(1))
+  .refine((statuses) => new Set(statuses).size === statuses.length, "a status is listed twice");
+
+// The years a payment can have been made in: Postgres cannot store year 0000, and nobody
+// filters by a year this system will not see. The shape (a real calendar day and hour) is
+// the schema's own; Date.parse is no check of it, it rolls "Feb 30" over.
+const FIRST_YEAR = 1970;
+const LAST_YEAR = 2199;
+const YEAR_DIGITS = 4;
+
+// A moment with its time zone, so the same request means the same thing anywhere.
+const momentSchema = z.iso.datetime({ offset: true }).refine((value) => {
+  const year = Number(value.slice(0, YEAR_DIGITS));
+  return year >= FIRST_YEAR && year <= LAST_YEAR;
+}, "a year this system cannot have payments in");
+
+// A control character (a NUL above all: Postgres refuses it in text) is no part of a search.
+const LAST_CONTROL_CODE = 0x1f;
+const DELETE_CODE = 0x7f;
+
+function hasControlCharacter(text: string): boolean {
+  return [...text].some((character) => {
+    const code = character.codePointAt(0) ?? 0;
+    return code <= LAST_CONTROL_CODE || code === DELETE_CODE;
+  });
+}
+
 const listQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
   cursor: z.string().min(1).max(MAX_KEY_LENGTH).optional(),
+  status: statusFilterSchema.optional(),
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_SEARCH_LENGTH)
+    .refine((text) => !hasControlCharacter(text), "a control character")
+    .optional(),
+  // Inclusive, and exclusive: a range [from, before), so adjacent ranges never share a payment.
+  created_from: momentSchema.optional(),
+  created_before: momentSchema.optional(),
 });
+
+/** Makes text safe to put inside a LIKE pattern: %, _ and \ stand for themselves. */
+function escapeLike(text: string): string {
+  return text.replace(/[\\%_]/g, "\\$&");
+}
 
 // The position of the last row of a page: its creation time to the
 // microsecond, as Postgres printed it, and its id. Opaque to clients.
@@ -159,11 +209,26 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
         `SELECT ${PAYMENT_COLUMNS},
                 to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') AS cursor_time
          FROM payments
-         WHERE $1::text IS NULL
-            OR (created_at, id) < (($1::text || '+00')::timestamptz, $2::uuid)
+         WHERE ($1::text IS NULL
+                OR (created_at, id) < (($1::text || '+00')::timestamptz, $2::uuid))
+           AND ($4::text[] IS NULL OR status = ANY($4::text[]))
+           AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz)
+           AND ($6::timestamptz IS NULL OR created_at < $6::timestamptz)
+           AND ($7::text IS NULL
+                OR id::text ILIKE $7::text || '%'
+                OR provider_payment_id ILIKE $7::text || '%'
+                OR description ILIKE '%' || $7::text || '%')
          ORDER BY created_at DESC, id DESC
          LIMIT $3`,
-        [after?.[0] ?? null, after?.[1] ?? null, query.limit + 1],
+        [
+          after?.[0] ?? null,
+          after?.[1] ?? null,
+          query.limit + 1,
+          query.status ?? null,
+          query.created_from ?? null,
+          query.created_before ?? null,
+          query.q === undefined ? null : escapeLike(query.q),
+        ],
       );
       const page = result.rows.slice(0, query.limit);
       const last = page.at(-1);
