@@ -32,6 +32,11 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     "POST /v1/terms/accept": 10,
     // A person makes one merchant: a few tries to get the name right is plenty.
     "POST /v1/merchants": 5,
+    // An invitation sends an e-mail through the identity provider, which has its own small allowance.
+    "POST /v1/invitations": 10,
+    "DELETE /v1/invitations/:id": 10,
+    "POST /v1/me/invitations/:id/accept": 10,
+    "POST /v1/me/invitations/:id/decline": 10,
     // Each question is a call to a model, which costs money.
     "POST /v1/support/questions": 10,
     // A model call and a query: as dear as a support question.

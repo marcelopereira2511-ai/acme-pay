@@ -26,6 +26,9 @@ describe("naming an action", () => {
     expect(actionLabel("refund.requested")).toBe("Refund requested");
     expect(actionLabel("account.erased")).toBe("Account erased");
     expect(actionLabel("merchant.created")).toBe("Merchant created");
+    expect(actionLabel("team.invitation_created")).toBe("Invitation sent");
+    expect(actionLabel("team.invitation_revoked")).toBe("Invitation revoked");
+    expect(actionLabel("team.member_added")).toBe("Member joined");
   });
 
   it("shows an action it does not know as it was written, never hides it", () => {
@@ -39,6 +42,9 @@ describe("naming an action", () => {
       "refund.requested",
       "account.erased",
       "merchant.created",
+      "team.invitation_created",
+      "team.invitation_revoked",
+      "team.member_added",
     ]);
   });
 });
@@ -48,6 +54,14 @@ describe("describing what an entry says", () => {
     expect(describeDetail("team.role_changed", { from: "developer", to: "support" })).toBe(
       "developer → support",
     );
+  });
+
+  it("an invitation and a joining say the role", () => {
+    expect(describeDetail("team.invitation_created", { role: "analyst" })).toBe("as analyst");
+    expect(describeDetail("team.member_added", { role: "developer", invited_by: "x" })).toBe(
+      "as developer",
+    );
+    expect(describeDetail("team.invitation_revoked", {})).toBe("");
   });
 
   it("a removal says which role the member had", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   canChangeRole,
+  canInviteRole,
   canRemoveMember,
   hasPermission,
   ROLES,
@@ -33,6 +34,21 @@ describe("reading the audit log", () => {
     ["support", false],
   ] as const)("%s reading the audit log is %s", (role, expected) => {
     expect(hasPermission(role, "audit:read")).toBe(expected);
+  });
+});
+
+describe("inviting", () => {
+  test.each([
+    ["owner", "owner", true],
+    ["owner", "support", true],
+    ["admin", "admin", true],
+    ["admin", "support", true],
+    ["admin", "owner", false],
+    ["developer", "support", false],
+    ["analyst", "analyst", false],
+    ["support", "support", false],
+  ] as const)("a %s inviting as %s is %s", (actorRole, role, expected) => {
+    expect(canInviteRole(actorRole, role)).toBe(expected);
   });
 });
 

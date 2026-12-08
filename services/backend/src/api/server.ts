@@ -8,6 +8,7 @@ import { API_RATE_LIMITS, resolveUserLimit } from "./rate-limits.ts";
 import { registerAccountRoutes } from "./routes/account.ts";
 import { registerAuditRoutes } from "./routes/audit.ts";
 import { registerDataRightsRoutes } from "./routes/data-rights.ts";
+import { registerInvitationRoutes } from "./routes/invitations.ts";
 import { registerMerchantRoutes } from "./routes/merchant.ts";
 import { registerMerchantCreationRoutes } from "./routes/merchants.ts";
 import { registerPaymentRoutes } from "./routes/payments.ts";
@@ -68,6 +69,7 @@ export function buildApiServer(config: Config, deps: ApiDependencies): FastifyIn
       registerDataRightsRoutes(v1, deps);
       registerMerchantRoutes(v1, deps);
       registerMerchantCreationRoutes(v1, deps);
+      registerInvitationRoutes(v1, deps);
       registerTeamRoutes(v1, deps);
       registerPaymentRoutes(v1, deps);
       registerRefundRoutes(v1, deps);
