@@ -17,6 +17,7 @@ export const AUDIT_ACTIONS: readonly { readonly value: string; readonly label: s
   { value: "team.member_removed", label: "Member removed" },
   { value: "refund.requested", label: "Refund requested" },
   { value: "account.erased", label: "Account erased" },
+  { value: "merchant.created", label: "Merchant created" },
 ];
 
 /** An action in words; one this page does not know is shown as it was written, never hidden. */

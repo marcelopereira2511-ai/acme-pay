@@ -1,11 +1,23 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Button } from "../../components/ui/Button";
 import { signOut } from "../../lib/actions";
+import { requireSession } from "../../lib/api/session";
 import styles from "../(auth)/login/login.module.css";
+import { CreateMerchantForm } from "./create-merchant-form";
 
 export const metadata = { title: "No merchant — Acme Pay" };
 
-export default function NoMerchantPage() {
+export default async function NoMerchantPage() {
+  const me = await requireSession();
+  if (me.memberships.length > 0) {
+    redirect("/payments");
+  }
+  // The terms come first: the API refuses to make a merchant for a person who has not accepted them.
+  if (!me.terms.accepted) {
+    redirect("/terms");
+  }
+
   return (
     <main className={styles.screen}>
       <div className={styles.panel}>
@@ -13,11 +25,12 @@ export default function NoMerchantPage() {
           <span className={styles.wordmark}>Acme Pay</span>
           <span className={styles.testTag}>Test mode</span>
         </div>
-        <h1 className={styles.heading}>No merchant</h1>
+        <h1 className={styles.heading}>Create your merchant</h1>
         <p className={styles.sub}>
-          This account does not belong to any merchant yet. Ask an owner to add you to one, then
-          sign in again.
+          This account does not belong to any merchant yet. Create one to start, or ask an owner to
+          add you to theirs and sign in again.
         </p>
+        <CreateMerchantForm />
         <form action={signOut}>
           <Button type="submit" variant="secondary" size="md" className={styles.submit}>
             Sign out

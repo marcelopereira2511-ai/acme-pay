@@ -20,11 +20,12 @@ describe("who sees the audit log", () => {
 });
 
 describe("naming an action", () => {
-  it("says in words what the four known actions are", () => {
+  it("says in words what the known actions are", () => {
     expect(actionLabel("team.role_changed")).toBe("Role changed");
     expect(actionLabel("team.member_removed")).toBe("Member removed");
     expect(actionLabel("refund.requested")).toBe("Refund requested");
     expect(actionLabel("account.erased")).toBe("Account erased");
+    expect(actionLabel("merchant.created")).toBe("Merchant created");
   });
 
   it("shows an action it does not know as it was written, never hides it", () => {
@@ -37,6 +38,7 @@ describe("naming an action", () => {
       "team.member_removed",
       "refund.requested",
       "account.erased",
+      "merchant.created",
     ]);
   });
 });

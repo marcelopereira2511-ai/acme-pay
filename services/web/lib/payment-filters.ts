@@ -1,4 +1,5 @@
 import { PAYMENT_STATUSES, type PaymentStatus } from "./api/types";
+import { hasControlCharacter } from "./control-characters";
 
 /**
  * What the payments list is filtered by. It lives in the address (a person can bookmark
@@ -28,17 +29,6 @@ const MS_PER_DAY = 86_400_000;
 const FIRST_YEAR = 1970;
 const LAST_YEAR = 2199;
 const YEAR_DIGITS = 4;
-// A control character (a NUL above all) is no part of a search, and the API refuses it.
-const LAST_CONTROL_CODE = 0x1f;
-const DELETE_CODE = 0x7f;
-
-function hasControlCharacter(text: string): boolean {
-  return [...text].some((character) => {
-    const code = character.codePointAt(0) ?? 0;
-    return code <= LAST_CONTROL_CODE || code === DELETE_CODE;
-  });
-}
-
 function first(value: SearchValue): string | undefined {
   return Array.isArray(value) ? value[0] : value;
 }

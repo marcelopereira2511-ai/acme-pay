@@ -356,6 +356,40 @@ async function teamRequest(
   return { ok: false, status: response.status, code: errorCodeOf(body) };
 }
 
+export type MerchantResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+const MERCHANT_TIMEOUT_MS = 15_000;
+
+/** Makes a merchant for the signed-in person. The API decides everything but the name. */
+export async function postMerchant(name: string): Promise<MerchantResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/v1/merchants`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(MERCHANT_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw await unauthorizedFrom(response);
+  }
+  if (response.ok) {
+    return { ok: true };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  return { ok: false, status: response.status, code: errorCodeOf(body) };
+}
+
 /** Gives a member of the team another role. The API decides whether the caller may. */
 export function patchTeamRole(merchantId: string, userId: string, role: Role): Promise<TeamResult> {
   return teamRequest(merchantId, userId, { method: "PATCH", body: { role } });

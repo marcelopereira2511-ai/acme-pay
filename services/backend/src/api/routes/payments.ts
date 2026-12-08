@@ -24,6 +24,7 @@ import { applyProviderStatus } from "../../payments/sync.ts";
 import { refundsOf, toRefundResponse } from "../../refunds/records.ts";
 import { HttpError, notFound } from "../../shared/errors.ts";
 import { describeError } from "../../shared/log-error.ts";
+import { hasControlCharacter } from "../../shared/text.ts";
 import { parseInput } from "../../shared/validation.ts";
 import { withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
@@ -59,17 +60,6 @@ const momentSchema = z.iso
   .datetime({ offset: true })
   .refine(isRealMoment, "a moment this system cannot have payments in");
 
-// A control character (a NUL above all: Postgres refuses it in text) is no part of a search.
-const LAST_CONTROL_CODE = 0x1f;
-const DELETE_CODE = 0x7f;
-
-function hasControlCharacter(text: string): boolean {
-  return [...text].some((character) => {
-    const code = character.codePointAt(0) ?? 0;
-    return code <= LAST_CONTROL_CODE || code === DELETE_CODE;
-  });
-}
-
 const listQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
   cursor: z.string().min(1).max(MAX_KEY_LENGTH).optional(),
@@ -79,6 +69,7 @@ const listQuerySchema = z.strictObject({
     .trim()
     .min(1)
     .max(MAX_SEARCH_LENGTH)
+    // A NUL above all: Postgres refuses it in text, and it would be a 500.
     .refine((text) => !hasControlCharacter(text), "a control character")
     .optional(),
   // Inclusive, and exclusive: a range [from, before), so adjacent ranges never share a payment.
