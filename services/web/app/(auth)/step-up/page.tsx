@@ -62,6 +62,9 @@ function StepBody({ step, next }: { step: Step; next: string }) {
             This action needs a code from your authenticator app, entered in the last few minutes.
           </p>
           <CodeForm factorId={step.factorId} next={next} autoFocus />
+          <p className={styles.sub}>
+            <Link href="/recover-authenticator">Lost your authenticator app?</Link>
+          </p>
         </>
       );
   }

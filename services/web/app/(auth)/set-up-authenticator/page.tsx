@@ -10,6 +10,8 @@ import { Enrolment } from "../step-up/step-up-forms";
 export const metadata = { title: "Set up two-factor authentication — Acme Pay" };
 
 const AFTER_SETUP = "/payments";
+// The codes that stand in for the app are made while the person still has it in their hand.
+const AFTER_ENROLMENT = "/account/recovery-codes?setup=1";
 
 export default async function SetUpAuthenticatorPage() {
   await requireSession();
@@ -34,7 +36,7 @@ export default async function SetUpAuthenticatorPage() {
               Your password alone is not enough to use this dashboard. Add an authenticator app now;
               you will only do this once.
             </p>
-            <Enrolment next={AFTER_SETUP} />
+            <Enrolment next={AFTER_ENROLMENT} />
           </>
         )}
         <form action={signOut}>

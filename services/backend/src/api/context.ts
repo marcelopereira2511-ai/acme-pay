@@ -80,7 +80,9 @@ async function assertNotErased(client: pg.PoolClient, userId: string): Promise<v
  * the check is a read, and a read does not stop a commit. With it, such a
  * request finishes first and the erasure then removes what it wrote, or the
  * erasure finishes first and the request finds the marker and is refused. Held
- * to the end of the transaction, and never across the call to the identity provider.
+ * to the end of the transaction, and never across the call to the identity provider: but for
+ * spending a recovery code, which makes that call inside its transaction so a provider that fails
+ * leaves the code unspent (ADR 0036), and so holds this lock, shared, for as long as the call takes.
  */
 async function lockAccount(
   client: pg.PoolClient,
