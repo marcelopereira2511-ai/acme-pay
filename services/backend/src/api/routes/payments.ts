@@ -19,7 +19,7 @@ import {
   type PaymentRow,
   toPaymentResponse,
 } from "../../payments/records.ts";
-import { PAYMENT_STATUSES } from "../../payments/state.ts";
+import { paymentSearchClause, paymentSearchShape } from "../../payments/search.ts";
 import { applyProviderStatus } from "../../payments/sync.ts";
 import { refundsOf, toRefundResponse } from "../../refunds/records.ts";
 import { HttpError, notFound } from "../../shared/errors.ts";
@@ -45,42 +45,11 @@ const createSchema = z.strictObject({
 
 const paramsSchema = z.strictObject({ paymentId: z.uuid() });
 
-const MAX_SEARCH_LENGTH = 100;
-
-// "open,paid": each status at most once, and only ones that exist.
-const statusFilterSchema = z
-  .string()
-  .transform((value) => value.split(","))
-  .pipe(z.array(z.enum(PAYMENT_STATUSES)).min(1))
-  .refine((statuses) => new Set(statuses).size === statuses.length, "a status is listed twice");
-
-// A moment with its time zone, so the same request means the same thing anywhere, and one
-// the database can store (see isRealMoment: Date.parse is no check of it).
-const momentSchema = z.iso
-  .datetime({ offset: true })
-  .refine(isRealMoment, "a moment this system cannot have payments in");
-
 const listQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
   cursor: z.string().min(1).max(MAX_KEY_LENGTH).optional(),
-  status: statusFilterSchema.optional(),
-  q: z
-    .string()
-    .trim()
-    .min(1)
-    .max(MAX_SEARCH_LENGTH)
-    // A NUL above all: Postgres refuses it in text, and it would be a 500.
-    .refine((text) => !hasControlCharacter(text), "a control character")
-    .optional(),
-  // Inclusive, and exclusive: a range [from, before), so adjacent ranges never share a payment.
-  created_from: momentSchema.optional(),
-  created_before: momentSchema.optional(),
+  ...paymentSearchShape,
 });
-
-/** Makes text safe to put inside a LIKE pattern: %, _ and \ stand for themselves. */
-function escapeLike(text: string): string {
-  return text.replace(/[\\%_]/g, "\\$&");
-}
 
 const cursors = createKeysetCursor(z.uuid());
 
@@ -161,6 +130,8 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
   app.get("/payments", async (request) => {
     const query = parseInput(listQuerySchema, request.query);
     const after = cursors.decode(query.cursor);
+    // After the cursor (1, 2) and the page size (3): the search's values start at 4.
+    const search = paymentSearchClause(query, 4);
     return withMerchantContext(deps.pool, request, "payments:read", async (context) => {
       // Keyset pagination on (created_at, id): stable while new payments arrive,
       // and no OFFSET that gets slower with every page.
@@ -170,24 +141,10 @@ export function registerPaymentRoutes(app: FastifyInstance, deps: ApiDependencie
          FROM payments
          WHERE ($1::text IS NULL
                 OR (created_at, id) < (($1::text || '+00')::timestamptz, $2::uuid))
-           AND ($4::text[] IS NULL OR status = ANY($4::text[]))
-           AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz)
-           AND ($6::timestamptz IS NULL OR created_at < $6::timestamptz)
-           AND ($7::text IS NULL
-                OR id::text ILIKE $7::text || '%'
-                OR provider_payment_id ILIKE $7::text || '%'
-                OR description ILIKE '%' || $7::text || '%')
+           AND ${search.sql}
          ORDER BY created_at DESC, id DESC
          LIMIT $3`,
-        [
-          after?.[0] ?? null,
-          after?.[1] ?? null,
-          query.limit + 1,
-          query.status ?? null,
-          query.created_from ?? null,
-          query.created_before ?? null,
-          query.q === undefined ? null : escapeLike(query.q),
-        ],
+        [after?.[0] ?? null, after?.[1] ?? null, query.limit + 1, ...search.values],
       );
       const page = result.rows.slice(0, query.limit);
       const last = page.at(-1);

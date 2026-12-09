@@ -32,6 +32,8 @@ export interface ApiDependencies {
   readonly rateLimitRedis?: Redis;
   /** Unset: the defaults. Tests pass small budgets. */
   readonly rateLimits?: ApiRateLimits;
+  /** The most rows one CSV export holds. Unset: the default. Tests pass a small one. */
+  readonly exportMaxRows?: number;
   /** The support assistant. Unset when no agents service is configured. */
   readonly supportAgent?: SupportAgent;
 }

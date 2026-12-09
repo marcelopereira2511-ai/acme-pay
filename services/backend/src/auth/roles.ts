@@ -10,7 +10,8 @@ export type Permission =
   | "payments:write"
   | "refunds:write"
   | "webhooks:read"
-  | "audit:read";
+  | "audit:read"
+  | "exports:read";
 
 const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
   // Sending money back is a narrower right than taking a payment.
@@ -24,6 +25,8 @@ const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
   "webhooks:read": ROLES,
   // Who did what to whom is for the people who run the merchant.
   "audit:read": ["owner", "admin"],
+  // A file of the merchant's money, in bulk: for the people who keep its books, not for every role.
+  "exports:read": ["owner", "admin", "analyst"],
 };
 
 export function hasPermission(role: Role, permission: Permission): boolean {

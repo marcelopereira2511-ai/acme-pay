@@ -44,6 +44,10 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     // A person's whole data, and the end of their account: a few a minute is plenty.
     "GET /v1/me/export": 5,
     "POST /v1/me/erasure": 3,
+    // Each is a query over a merchant's whole history and a file of its money.
+    "GET /v1/exports/payments.csv": 5,
+    "GET /v1/exports/ledger.csv": 5,
+    "GET /v1/exports/reconciliation.csv": 5,
   },
 };
 
