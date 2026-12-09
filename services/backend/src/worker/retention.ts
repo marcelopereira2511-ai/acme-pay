@@ -18,6 +18,8 @@ export const RETENTION = {
   webhookFailedDays: 180,
   /** An outbox event, counted from when it was published. */
   outboxPublishedDays: 30,
+  /** A webhook delivery that is done (delivered or set aside), counted from when it was made. */
+  webhookDeliveryDays: 30,
   auditYears: 5,
   /** An unlinked terms acceptance or consent, counted from the erasure (ADR 0017). */
   unlinkedProofYears: 3,
@@ -46,6 +48,7 @@ type Table =
   | "idempotency_keys"
   | "webhook_inbox"
   | "outbox_events"
+  | "webhook_deliveries"
   | "audit_log"
   | "unlinked_proofs"
   | "erased_accounts";
@@ -96,6 +99,15 @@ const DELETES: Readonly<Record<Table, Delete>> = {
               AND published_at < now() - make_interval(days => $2)
             ORDER BY published_at LIMIT $1)`,
     params: [RETENTION.outboxPublishedDays],
+  },
+  webhook_deliveries: {
+    sql: `DELETE FROM webhook_deliveries
+          WHERE id IN (
+            SELECT id FROM webhook_deliveries
+            WHERE status <> 'pending'
+              AND created_at < now() - make_interval(days => $2)
+            ORDER BY created_at LIMIT $1)`,
+    params: [RETENTION.webhookDeliveryDays],
   },
   audit_log: {
     sql: `DELETE FROM audit_log
@@ -169,6 +181,7 @@ export async function applyRetention(
     idempotency_keys: 0,
     webhook_inbox: 0,
     outbox_events: 0,
+    webhook_deliveries: 0,
     audit_log: 0,
     unlinked_proofs: 0,
     erased_accounts: 0,

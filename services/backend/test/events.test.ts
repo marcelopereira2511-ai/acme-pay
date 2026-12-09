@@ -421,6 +421,7 @@ describe("configuration of the event services", () => {
   const worker = {
     ...database,
     STRIPE_SECRET_KEY: "sk_test_local",
+    WEBHOOK_SIGNING_KEY: "local-test-webhook-signing-key-0123456789",
     WORKER_TASK_TOKEN: "a-task-token-of-24-characters",
     PUBSUB_EMULATOR_HOST: "pubsub:8085",
     PUBSUB_PROJECT_ID: "acme-pay-local",

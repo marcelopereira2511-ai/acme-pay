@@ -41,6 +41,15 @@ const workerDependenciesWithoutDatabase: WorkerDependencies = {
   authenticateTask: sharedTokenAuth("unit-test-task-token-0123456789"),
   inbox: { limit: 10, maxAttempts: 3, retryBaseSeconds: 1 },
   outbox: { limit: 10, retryBaseSeconds: 1 },
+  deliveries: {
+    limit: 10,
+    maxAttempts: 3,
+    retryBaseSeconds: 1,
+    runBudgetMs: 5000,
+    concurrency: 1,
+    signingKey: "unit-test-webhook-signing-key-0123456789",
+    sender: { timeoutMs: 1000, allowInsecureLocal: false },
+  },
   retention: { limit: 10 },
   reconcile: {
     limit: 10,

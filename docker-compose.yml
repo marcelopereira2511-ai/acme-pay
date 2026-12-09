@@ -168,6 +168,8 @@ services:
       DATABASE_URL: postgres://acme_system:${SYSTEM_DATABASE_PASSWORD:-acme_system_local_only}@postgres:5432/acme_pay
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-sk_test_local}
       STRIPE_API_BASE_URL: ${STRIPE_API_BASE_URL:-http://provider-simulator:8080}
+      # The key every webhook endpoint's signing secret is derived from. This one is public.
+      WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY:-local-webhook-signing-key-not-a-secret-0123456789}
       WORKER_TASK_TOKEN: ${WORKER_TASK_TOKEN:-worker_task_token_local_only}
     ports:
       - "127.0.0.1:8082:8080"
