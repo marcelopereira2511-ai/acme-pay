@@ -22,6 +22,12 @@
   opacity: 0.55;
 }
 
+/* Busy, not off: a button that is only aria-disabled keeps the keyboard focus a disabled one drops. */
+.button[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.55;
+}
+
 .sm {
   height: 28px;
   padding: 0 var(--space-3);

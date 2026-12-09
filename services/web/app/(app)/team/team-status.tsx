@@ -7,6 +7,10 @@ export const TEAM_MEMBERS_ID = "team-members";
 
 type Announce = (message: string) => void;
 
+// A message said twice in a row (an invitation sent, another sent) is the same text: a live region
+// that did not change says nothing, so every other message ends in a no-break space.
+const NO_BREAK_SPACE = "\u00a0";
+
 const AnnounceContext = createContext<Announce>(() => undefined);
 
 /**
@@ -15,12 +19,14 @@ const AnnounceContext = createContext<Announce>(() => undefined);
  * gone as soon as the page is refreshed), and a message inside it would go with it.
  */
 export function TeamStatus({ children }: { children: ReactNode }) {
-  const [message, setMessage] = useState("");
+  const [said, setSaid] = useState({ text: "", count: 0 });
+  const announce: Announce = (text) => setSaid((last) => ({ text, count: last.count + 1 }));
   return (
-    <AnnounceContext.Provider value={setMessage}>
+    <AnnounceContext.Provider value={announce}>
       {children}
       <p role="status" className="sr-only">
-        {message}
+        {said.text}
+        {said.count % 2 === 0 ? "" : NO_BREAK_SPACE}
       </p>
     </AnnounceContext.Provider>
   );

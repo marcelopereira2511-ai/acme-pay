@@ -28,6 +28,18 @@ export const RESET_FLOW: PasswordFlow = {
   codeWithoutAuthenticator: false,
 };
 
+/**
+ * Arriving through the link in an invitation e-mail: the account was made for the address a
+ * moment ago and has no password yet. As for the recovery link, the proof is the mailbox and
+ * there is no authenticator to ask a code of. It ends on the page of the person's invitations.
+ */
+export const INVITE_FLOW: PasswordFlow = {
+  page: "/welcome",
+  noSession: "/forgot-password?link=invalid",
+  done: () => "/invitations",
+  codeWithoutAuthenticator: false,
+};
+
 /** Changing the password of the signed-in person, from the account page. */
 export const CHANGE_FLOW: PasswordFlow = {
   page: "/account/password",

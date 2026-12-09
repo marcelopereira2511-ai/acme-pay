@@ -5,8 +5,10 @@ import type {
   EvalRun,
   InboxEvent,
   Merchant,
+  MyInvitation,
   Payment,
   PaymentDetail,
+  PendingInvitation,
   Refund,
   TeamMember,
 } from "./types";
@@ -311,6 +313,33 @@ export const sampleTeam: TeamMember[] = [
     user_id: "f0d9a6b4-4444-4a00-8000-000000000004",
     role: "analyst",
     created_at: minutesAgo(1440),
+  },
+];
+
+export const samplePendingInvitations: PendingInvitation[] = [
+  {
+    id: "5b1f0c9e-7777-4a00-8000-000000000007",
+    role: "analyst",
+    invited_by: "preview-user",
+    created_at: minutesAgo(90),
+    expires_at: new Date(NOW + 6 * 86_400_000).toISOString(),
+  },
+  {
+    id: "6c2a1d0f-8888-4a00-8000-000000000008",
+    role: "support",
+    invited_by: "3a7c1e90-2222-4a00-8000-000000000002",
+    created_at: minutesAgo(2900),
+    expires_at: new Date(NOW + 5 * 86_400_000).toISOString(),
+  },
+];
+
+export const sampleMyInvitations: MyInvitation[] = [
+  {
+    id: "7d3b2e1a-9999-4a00-8000-000000000009",
+    merchant_name: "Acme Coffee Roasters",
+    role: "developer",
+    created_at: minutesAgo(120),
+    expires_at: new Date(NOW + 6 * 86_400_000).toISOString(),
   },
 ];
 
