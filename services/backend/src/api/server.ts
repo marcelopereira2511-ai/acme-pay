@@ -19,6 +19,7 @@ import { registerReportRoutes } from "./routes/reports.ts";
 import { registerReviewRoutes } from "./routes/reviews.ts";
 import { registerSupportRoutes } from "./routes/support.ts";
 import { registerTeamRoutes } from "./routes/team.ts";
+import { registerWebhookEndpointRoutes } from "./routes/webhook-endpoints.ts";
 import { registerWebhookRoutes } from "./routes/webhooks.ts";
 
 const BEARER_PREFIX = "Bearer ";
@@ -78,6 +79,7 @@ export function buildApiServer(config: Config, deps: ApiDependencies): FastifyIn
       registerPaymentRoutes(v1, deps);
       registerRefundRoutes(v1, deps);
       registerWebhookRoutes(v1, deps);
+      registerWebhookEndpointRoutes(v1, deps);
       registerAuditRoutes(v1, deps);
       registerExportRoutes(v1, deps);
       registerReviewRoutes(v1, deps);

@@ -66,6 +66,7 @@ const apiDependenciesWithoutDatabase: ApiDependencies = {
   stepUpMaxAgeSeconds: 300,
   provider,
   publicWebUrl: "https://dashboard.example.com",
+  webhooks: { signingKey: "unit-test-webhook-signing-key-0123456789", allowInsecureLocal: false },
 };
 
 let app: FastifyInstance | undefined;

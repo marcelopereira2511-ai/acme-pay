@@ -34,6 +34,12 @@ describe("naming an action", () => {
     expect(actionLabel("export.reconciliation")).toBe("Reconciliation exported");
     expect(actionLabel("webhook.retried")).toBe("Webhook sent back");
     expect(actionLabel("review.acknowledged")).toBe("Finding acknowledged");
+    expect(actionLabel("webhook_endpoint.created")).toBe("Webhook endpoint added");
+    expect(actionLabel("webhook_endpoint.updated")).toBe("Webhook endpoint changed");
+    expect(actionLabel("webhook_endpoint.secret_rotated")).toBe("Webhook secret rotated");
+    expect(actionLabel("webhook_endpoint.deleted")).toBe("Webhook endpoint removed");
+    expect(actionLabel("webhook_endpoint.tested")).toBe("Webhook test sent");
+    expect(actionLabel("webhook_delivery.resent")).toBe("Webhook delivery resent");
   });
 
   it("shows an action it does not know as it was written, never hides it", () => {
@@ -55,7 +61,51 @@ describe("naming an action", () => {
       "export.reconciliation",
       "webhook.retried",
       "review.acknowledged",
+      "webhook_endpoint.created",
+      "webhook_endpoint.updated",
+      "webhook_endpoint.secret_rotated",
+      "webhook_endpoint.deleted",
+      "webhook_endpoint.tested",
+      "webhook_delivery.resent",
     ]);
+  });
+});
+
+describe("describing what an entry of a webhook endpoint says", () => {
+  it("an endpoint made or removed says its host", () => {
+    expect(describeDetail("webhook_endpoint.created", { host: "hooks.example.com" })).toBe(
+      "hooks.example.com",
+    );
+    expect(describeDetail("webhook_endpoint.deleted", { host: "hooks.example.com" })).toBe(
+      "hooks.example.com",
+    );
+  });
+
+  it("a change says what was changed, and the new host if the address was", () => {
+    expect(
+      describeDetail("webhook_endpoint.updated", {
+        changed: ["enabled", "url"],
+        host: "b.example.com",
+      }),
+    ).toBe("changed enabled, url, now b.example.com");
+    expect(describeDetail("webhook_endpoint.updated", { changed: ["enabled"] })).toBe(
+      "changed enabled",
+    );
+  });
+
+  it("a rotation says the version and a resend the event's type", () => {
+    expect(describeDetail("webhook_endpoint.secret_rotated", { secret_version: 3 })).toBe(
+      "now version 3",
+    );
+    expect(describeDetail("webhook_delivery.resent", { event_type: "payment.paid" })).toBe(
+      "payment.paid",
+    );
+  });
+
+  it("an entry of an unexpected shape still shows its plain values", () => {
+    expect(describeDetail("webhook_endpoint.updated", { changed: "enabled" })).toBe(
+      "changed: enabled",
+    );
   });
 });
 

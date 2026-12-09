@@ -87,6 +87,15 @@ describe("checkEndpointUrl", () => {
     expect(reason("https://example.com:65535/")).toBe("ok");
   });
 
+  it("refuses an address that is short as typed and long as it will be requested", () => {
+    // Each of these becomes six percent-encoded characters: 1,018 typed, over 6,000 requested.
+    const typed = `https://example.com/${"é".repeat(1000)}`;
+
+    expect(typed.length).toBeLessThan(MAX_URL_LENGTH);
+    expect(reason(typed)).toBe("too_long");
+    expect(reason(`https://example.com/${"é".repeat(100)}`)).toBe("ok");
+  });
+
   it("refuses an address longer than the limit", () => {
     const long = `https://example.com/${"a".repeat(MAX_URL_LENGTH)}`;
 

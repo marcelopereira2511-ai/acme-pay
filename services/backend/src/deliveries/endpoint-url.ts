@@ -89,6 +89,11 @@ export function checkEndpointUrl(
   if (url === undefined) {
     return { ok: false, reason: "not_a_url" };
   }
+  // What is stored and requested is the parsed form, which can be several times longer than what
+  // was typed (every non-ASCII character becomes up to nine characters): the limit is on that.
+  if (url.href.length > MAX_URL_LENGTH) {
+    return { ok: false, reason: "too_long" };
+  }
   if (url.username !== "" || url.password !== "") {
     return { ok: false, reason: "credentials" };
   }

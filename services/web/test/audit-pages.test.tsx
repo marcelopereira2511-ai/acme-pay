@@ -46,6 +46,12 @@ describe("the audit filter form", () => {
       "Reconciliation exported",
       "Webhook sent back",
       "Finding acknowledged",
+      "Webhook endpoint added",
+      "Webhook endpoint changed",
+      "Webhook secret rotated",
+      "Webhook endpoint removed",
+      "Webhook test sent",
+      "Webhook delivery resent",
     ]);
   });
 

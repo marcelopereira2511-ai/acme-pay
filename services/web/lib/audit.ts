@@ -26,6 +26,12 @@ export const AUDIT_ACTIONS: readonly { readonly value: string; readonly label: s
   { value: "export.reconciliation", label: "Reconciliation exported" },
   { value: "webhook.retried", label: "Webhook sent back" },
   { value: "review.acknowledged", label: "Finding acknowledged" },
+  { value: "webhook_endpoint.created", label: "Webhook endpoint added" },
+  { value: "webhook_endpoint.updated", label: "Webhook endpoint changed" },
+  { value: "webhook_endpoint.secret_rotated", label: "Webhook secret rotated" },
+  { value: "webhook_endpoint.deleted", label: "Webhook endpoint removed" },
+  { value: "webhook_endpoint.tested", label: "Webhook test sent" },
+  { value: "webhook_delivery.resent", label: "Webhook delivery resent" },
 ];
 
 /** An action in words; one this page does not know is shown as it was written, never hidden. */
@@ -43,6 +49,12 @@ function isRecord(value: unknown): value is Detail {
 
 function text(value: unknown): string | undefined {
   return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+function words(value: unknown): string | undefined {
+  return Array.isArray(value) && value.every((item) => typeof item === "string") && value.length > 0
+    ? value.join(", ")
+    : undefined;
 }
 
 function plainValues(detail: Detail): string {
@@ -81,6 +93,24 @@ function knownDetail(action: string, detail: Detail): string | undefined {
     return eventId !== undefined && typeof attempts === "number"
       ? `${eventId}, after ${attempts} attempts`
       : undefined;
+  }
+  if (action === "webhook_endpoint.created" || action === "webhook_endpoint.deleted") {
+    return text(detail.host);
+  }
+  if (action === "webhook_endpoint.updated") {
+    const changed = words(detail.changed);
+    const host = text(detail.host);
+    if (changed === undefined) {
+      return undefined;
+    }
+    return host === undefined ? `changed ${changed}` : `changed ${changed}, now ${host}`;
+  }
+  if (action === "webhook_endpoint.secret_rotated") {
+    const version = detail.secret_version;
+    return typeof version === "number" ? `now version ${version}` : undefined;
+  }
+  if (action === "webhook_delivery.resent") {
+    return text(detail.event_type);
   }
   if (action === "refund.requested") {
     const amount = detail.amount_minor;

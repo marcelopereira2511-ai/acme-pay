@@ -6,6 +6,8 @@ import {
   rateLimitEnv,
   requireStripeInCloud,
   requireTlsRedisInCloud,
+  requireWebhookSigningKeyInCloud,
+  webhookSigningEnv,
 } from "../shared/service-config.ts";
 
 const DEFAULT_STEP_UP_MAX_AGE_SECONDS = 300;
@@ -68,6 +70,7 @@ const apiEnvSchema = baseEnvSchema
       .max(MAX_STEP_UP_MAX_AGE_SECONDS)
       .default(DEFAULT_STEP_UP_MAX_AGE_SECONDS),
     ...providerEnv,
+    ...webhookSigningEnv,
     /** Public address of the dashboards; the customer returns there after paying. */
     PUBLIC_WEB_URL: z.url(),
     /**
@@ -84,6 +87,7 @@ const apiEnvSchema = baseEnvSchema
   .superRefine((env, context) => {
     requireTlsRedisInCloud(env, context);
     requireStripeInCloud(env, context);
+    requireWebhookSigningKeyInCloud(env, context);
     if (env.AGENTS_URL !== undefined) {
       if (env.RUNTIME === "cloud" && !env.AGENTS_URL.startsWith("https://")) {
         context.addIssue({ code: "custom", path: ["AGENTS_URL"], message: "https in the cloud" });
