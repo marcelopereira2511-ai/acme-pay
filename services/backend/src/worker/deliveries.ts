@@ -14,9 +14,14 @@ export interface DeliveryOptions {
   readonly retryBaseSeconds: number;
   /**
    * How long a run may go on starting new sends. A send already started finishes (it is bounded by
-   * the sender's timeout), so a run can overshoot by at most one send.
+   * the sender's timeout), so a run lasts at most the budget plus one timeout.
    */
   readonly runBudgetMs: number;
+  /**
+   * How many deliveries a run sends at the same time, each on a connection of its own. A receiver
+   * that never answers holds one of them for a timeout, and the others go on.
+   */
+  readonly concurrency: number;
   /** The key every endpoint's signing secret is derived from. */
   readonly signingKey: string;
   readonly sender: SenderOptions;
@@ -80,6 +85,12 @@ interface Due {
 }
 
 type Step = "empty" | keyof DeliverySummary;
+
+interface Sent {
+  readonly step: Step;
+  /** An endpoint that did not answer in time or could not be reached: left alone for the rest of the run. */
+  readonly silent?: string;
+}
 
 interface Result {
   readonly delivered: boolean;
@@ -163,13 +174,13 @@ async function writeOutcome(
  * must not stop the ones behind it. If even that fails the database is not working, and the run
  * stops with the error.
  */
-async function recordOutcome(
+async function tryOutcome(
   client: pg.PoolClient,
   due: Due,
   result: Result,
   options: DeliveryOptions,
   log?: DeliveryLog,
-): Promise<Step> {
+): Promise<Step | undefined> {
   await client.query("SAVEPOINT outcome");
   try {
     const step = await writeOutcome(client, due, result, options);
@@ -178,8 +189,30 @@ async function recordOutcome(
   } catch (error) {
     await client.query("ROLLBACK TO SAVEPOINT outcome");
     log?.({ delivery_id: due.id, ...describeError(error) }, "webhook outcome could not be written");
-    return writeOutcome(client, due, INTERNAL, options);
+    return undefined;
   }
+}
+
+async function recordOutcome(
+  client: pg.PoolClient,
+  due: Due,
+  result: Result,
+  options: DeliveryOptions,
+  log?: DeliveryLog,
+): Promise<Step> {
+  const written = await tryOutcome(client, due, result, options, log);
+  if (written !== undefined) {
+    return written;
+  }
+  if (result.delivered) {
+    // The receiver accepted it. Try once more without the status, the one thing that can be
+    // refused, before an accepted delivery is called a failure (and sent again).
+    const bare = await tryOutcome(client, due, { delivered: true }, options, log);
+    if (bare !== undefined) {
+      return bare;
+    }
+  }
+  return writeOutcome(client, due, INTERNAL, options);
 }
 
 /**
@@ -194,25 +227,30 @@ async function sendNext(
   pool: pg.Pool,
   options: DeliveryOptions,
   dueBy: string,
+  silent: readonly string[],
   log?: DeliveryLog,
-): Promise<Step> {
+): Promise<Sent> {
   return withTransaction(pool, async (client) => {
     const found = await client.query<Due>(
       `SELECT d.id, d.body, d.attempts, e.url, e.id AS endpoint_id, e.secret_version, e.enabled
        FROM webhook_deliveries d
        JOIN webhook_endpoints e ON e.id = d.endpoint_id AND e.merchant_id = d.merchant_id
        WHERE d.status = 'pending' AND d.next_attempt_at <= $1::timestamptz
+         AND d.endpoint_id <> ALL ($2::uuid[])
        ORDER BY d.next_attempt_at, d.id
        LIMIT 1
        FOR UPDATE OF d SKIP LOCKED`,
-      [dueBy],
+      [dueBy, silent],
     );
     const due = found.rows[0];
     if (due === undefined) {
-      return "empty";
+      return { step: "empty" };
     }
     const result = await attempt(due, options, log);
-    return recordOutcome(client, due, result, options, log);
+    const step = await recordOutcome(client, due, result, options, log);
+    return result.failure === "timeout" || result.failure === "unreachable"
+      ? { step, silent: due.endpoint_id }
+      : { step };
   });
 }
 
@@ -234,15 +272,25 @@ export async function deliverWebhooks(
     throw new Error("the database did not tell the time");
   }
   const startedAt = performance.now();
-  for (let sent = 0; sent < options.limit; sent += 1) {
-    if (performance.now() - startedAt >= options.runBudgetMs) {
-      break;
+  // An endpoint that did not answer in time, or could not be reached, is left alone for the rest of
+  // the run: its other deliveries would each wait a timeout too, and the merchants behind them
+  // would wait for all of it. Its deliveries are due again at their backoff, or in the next run.
+  const silent = new Set<string>();
+  let started = 0;
+  const lane = async (): Promise<void> => {
+    while (started < options.limit && performance.now() - startedAt < options.runBudgetMs) {
+      started += 1;
+      const sent = await sendNext(pool, options, dueBy, [...silent], log);
+      if (sent.step === "empty") {
+        started -= 1;
+        return;
+      }
+      summary[sent.step] += 1;
+      if (sent.silent !== undefined) {
+        silent.add(sent.silent);
+      }
     }
-    const step = await sendNext(pool, options, dueBy, log);
-    if (step === "empty") {
-      break;
-    }
-    summary[step] += 1;
-  }
+  };
+  await Promise.all(Array.from({ length: options.concurrency }, lane));
   return summary;
 }

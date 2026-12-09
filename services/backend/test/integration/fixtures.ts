@@ -463,6 +463,7 @@ async function build(
       maxAttempts: DELIVERY_MAX_ATTEMPTS,
       retryBaseSeconds: 0,
       runBudgetMs: 60_000,
+      concurrency: 1,
       signingKey: WEBHOOK_SIGNING_KEY,
       sender: { timeoutMs: 2000, allowInsecureLocal: true },
     },

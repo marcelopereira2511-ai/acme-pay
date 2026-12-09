@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import pg from "pg";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from "vitest";
 import { setMerchantScope, withTransaction } from "../../src/db/tenant.ts";
 import { type DeliveryOptions, deliverWebhooks } from "../../src/worker/deliveries.ts";
 import {
@@ -21,7 +21,8 @@ let env: EventsEnvironment;
 let receiver: Server;
 let receiverUrl: string;
 let received: { id: string | undefined; at: Date }[] = [];
-let answer: (response: ServerResponse) => void = (response) => response.writeHead(200).end();
+let answer: (response: ServerResponse, path: string | undefined) => void = (response) =>
+  response.writeHead(200).end();
 
 beforeAll(async () => {
   env = await createEventsEnvironment();
@@ -35,7 +36,7 @@ beforeAll(async () => {
           id: request.headers["webhook-id"] as string | undefined,
           at: clock.rows[0]?.now ?? new Date(0),
         });
-        answer(response);
+        answer(response, request.url);
       })();
     });
   });
@@ -74,6 +75,7 @@ function runWith(
       maxAttempts: DELIVERY_MAX_ATTEMPTS,
       retryBaseSeconds: 0,
       runBudgetMs: 60_000,
+      concurrency: 1,
       signingKey: WEBHOOK_SIGNING_KEY,
       sender: { timeoutMs: 2000, allowInsecureLocal: true },
       ...overrides,
@@ -218,6 +220,7 @@ describe("how the tables are made", () => {
       { tablename: "webhook_deliveries", cmd: "INSERT" },
       { tablename: "webhook_deliveries", cmd: "SELECT" },
       { tablename: "webhook_endpoints", cmd: "SELECT" },
+      { tablename: "webhook_endpoints", cmd: "UPDATE" },
     ]);
   });
 
@@ -736,5 +739,216 @@ describe("a test or a resend cannot pile up", () => {
     await aged(endpoint, "failed", 1);
     expect(await testSend(shop, endpoint)).toEqual(expect.any(String));
     await drain();
+  });
+});
+
+describe("a receiver that does not answer cannot hold up the others", () => {
+  test("an endpoint that timed out is left alone for the rest of the run, and the ones behind it are sent", async () => {
+    const shop = await createShop();
+    const hanging = await addEndpoint(shop, `${receiverUrl}/hang`);
+    const healthy = await addEndpoint(shop, `${receiverUrl}/ok`);
+    const stuck = [
+      await testSend(shop, hanging),
+      await testSend(shop, hanging),
+      await testSend(shop, hanging),
+    ];
+    const fine = await testSend(shop, healthy);
+    // The hanging endpoint's deliveries are the oldest.
+    await env.admin.query(
+      "UPDATE webhook_deliveries SET next_attempt_at = now() - interval '5 minutes' WHERE endpoint_id = $1",
+      [hanging],
+    );
+    answer = (response, path) => {
+      if (path !== "/hang") {
+        response.writeHead(200).end();
+      }
+    };
+
+    const summary = await runWith({});
+
+    expect(received.map((seen) => seen.id)).toContain(fine);
+    expect(received.filter((seen) => stuck.includes(seen.id as string))).toHaveLength(1);
+    expect(summary).toMatchObject({ delivered: 1, retried: 1 });
+    await env.admin.query("DELETE FROM webhook_deliveries WHERE endpoint_id = $1", [hanging]);
+  }, 20_000);
+
+  test("several sends at once: slow receivers are waited for together, not one after another", async () => {
+    const shop = await createShop();
+    const ids: string[] = [];
+    for (let n = 0; n < 3; n += 1) {
+      ids.push(await testSend(shop, await addEndpoint(shop, `${receiverUrl}/slow${n}`)));
+    }
+    answer = (response) => {
+      setTimeout(() => response.writeHead(200).end(), 400);
+    };
+
+    const started = Date.now();
+    const summary = await runWith({ concurrency: 3 });
+    const elapsed = Date.now() - started;
+
+    expect(summary.delivered).toBe(3);
+    expect(elapsed).toBeLessThan(1100);
+    for (const id of ids) {
+      expect((await rowOf(id)).status).toBe("delivered");
+    }
+  }, 20_000);
+
+  test("a run with several lanes still sends no more than its limit, and nothing twice", async () => {
+    const shop = await createShop();
+    const endpoint = await addEndpoint(shop);
+    const ids: string[] = [];
+    for (let n = 0; n < 6; n += 1) {
+      ids.push(await testSend(shop, endpoint));
+    }
+
+    const summary = await runWith({ concurrency: 3, limit: 4 });
+
+    expect(summary.delivered).toBe(4);
+    const seen = received.map((request) => request.id);
+    expect(new Set(seen).size).toBe(seen.length);
+    await drain();
+  });
+});
+
+describe("what the database refuses cannot make an accepted delivery a failure", () => {
+  async function withPoison(condition: string, work: () => Promise<void>): Promise<void> {
+    await env.admin.query(
+      `CREATE FUNCTION poison_the_outcome() RETURNS trigger LANGUAGE plpgsql AS
+       $$ BEGIN RAISE EXCEPTION 'the outcome cannot be written'; END $$`,
+    );
+    await env.admin.query(
+      `CREATE TRIGGER poison_the_outcome BEFORE UPDATE ON webhook_deliveries
+       FOR EACH ROW WHEN (${condition}) EXECUTE FUNCTION poison_the_outcome()`,
+    );
+    try {
+      await work();
+    } finally {
+      await env.admin.query("DROP TRIGGER poison_the_outcome ON webhook_deliveries");
+      await env.admin.query("DROP FUNCTION poison_the_outcome()");
+    }
+  }
+
+  test("if only the status cannot be written, the delivery is still recorded as delivered", async () => {
+    const shop = await createShop();
+    const endpoint = await addEndpoint(shop);
+    const id = (
+      await env.admin.query<{ id: string }>(
+        `INSERT INTO webhook_deliveries (merchant_id, endpoint_id, event_type, body, next_attempt_at)
+         VALUES ($1, $2, 'x', '{"poison":"status"}', now() - interval '1 minute') RETURNING id`,
+        [shop.merchant.id, endpoint],
+      )
+    ).rows[0]?.id as string;
+    const logged: unknown[] = [];
+
+    await withPoison(
+      `OLD.body = '{"poison":"status"}' AND NEW.last_status IS NOT NULL`,
+      async () => {
+        const summary = await runWith({}, (detail) => logged.push(detail));
+
+        expect(summary).toMatchObject({ delivered: 1, retried: 0, failed: 0 });
+      },
+    );
+
+    expect(await rowOf(id)).toMatchObject({
+      status: "delivered",
+      attempts: 1,
+      last_status: null,
+      last_failure: null,
+    });
+    expect(logged).toHaveLength(1);
+    await env.admin.query("DELETE FROM webhook_deliveries WHERE id = $1", [id]);
+  });
+});
+
+describe("writing an event never fails because of its webhooks", () => {
+  async function secondAdmin(): Promise<pg.Client> {
+    const name = (await env.admin.query<{ n: string }>("SELECT current_database() AS n")).rows[0]
+      ?.n;
+    const url = new URL(inject("adminDatabaseUrl"));
+    url.pathname = `/${name}`;
+    const client = new pg.Client({ connectionString: url.toString() });
+    await client.connect();
+    return client;
+  }
+
+  const writeEvent = `INSERT INTO outbox_events (merchant_id, event_type, aggregate_type, aggregate_id, payload)
+                      VALUES ($1, 'payment.paid', 'payment', gen_random_uuid(), $2::jsonb)`;
+
+  test("an endpoint deleted at the moment of the event does not roll the event back, and the others still hear it", async () => {
+    const shop = await createShop();
+    const doomed = await addEndpoint(shop, `${receiverUrl}/doomed`);
+    const kept = await addEndpoint(shop, `${receiverUrl}/kept`);
+    const second = await secondAdmin();
+    const deleter = await env.appPool.connect();
+    let outcome: unknown;
+    try {
+      await deleter.query("BEGIN");
+      await setMerchantScope(deleter, shop.merchant.id);
+      await deleter.query("DELETE FROM webhook_endpoints WHERE id = $1", [doomed]);
+      const writing = second
+        .query(writeEvent, [shop.merchant.id, JSON.stringify({ merchant_id: shop.merchant.id })])
+        .then(
+          () => "written",
+          (error: unknown) => error,
+        );
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt += 1) {
+        await env.admin.query("SELECT pg_stat_clear_snapshot()");
+        const seen = await env.admin.query(
+          `SELECT 1 FROM pg_stat_activity
+           WHERE wait_event_type = 'Lock' AND datname = current_database()
+             AND query ILIKE 'INSERT INTO outbox_events%'`,
+        );
+        waiting = (seen.rowCount ?? 0) >= 1;
+        if (!waiting) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      }
+      expect(waiting).toBe(true);
+      await deleter.query("COMMIT");
+      outcome = await writing;
+    } finally {
+      deleter.release();
+      await second.end();
+    }
+
+    expect(outcome).toBe("written");
+    const forDoomed = await env.admin.query(
+      "SELECT 1 FROM webhook_deliveries WHERE endpoint_id = $1",
+      [doomed],
+    );
+    const forKept = await env.admin.query(
+      "SELECT 1 FROM webhook_deliveries WHERE endpoint_id = $1",
+      [kept],
+    );
+    expect(forDoomed.rowCount).toBe(0);
+    expect(forKept.rowCount).toBe(1);
+    await drain();
+  }, 20_000);
+
+  test("a fan-out that fails for any other reason is a warning, and the event is written", async () => {
+    const shop = await createShop();
+    const endpoint = await addEndpoint(shop);
+    await env.admin.query(
+      "ALTER TABLE webhook_deliveries ADD CONSTRAINT refuse_every_delivery CHECK (false) NOT VALID",
+    );
+    try {
+      await env.admin.query(writeEvent, [
+        shop.merchant.id,
+        JSON.stringify({ merchant_id: shop.merchant.id }),
+      ]);
+    } finally {
+      await env.admin.query("ALTER TABLE webhook_deliveries DROP CONSTRAINT refuse_every_delivery");
+    }
+
+    const event = await env.admin.query("SELECT 1 FROM outbox_events WHERE merchant_id = $1", [
+      shop.merchant.id,
+    ]);
+    const deliveries = await env.admin.query(
+      "SELECT 1 FROM webhook_deliveries WHERE endpoint_id = $1",
+      [endpoint],
+    );
+    expect(event.rowCount).toBe(1);
+    expect(deliveries.rowCount).toBe(0);
   });
 });

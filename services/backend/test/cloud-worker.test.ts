@@ -365,18 +365,22 @@ describe("the limits of a run of webhook deliveries", () => {
   test("have defaults that keep a run shorter than the scheduler waits for it", () => {
     const config = loadWorkerConfig(worker);
 
-    expect(config.WEBHOOK_BATCH_SIZE).toBe(25);
-    expect(config.WEBHOOK_RUN_BUDGET_MS).toBe(25_000);
+    expect(config.WEBHOOK_BATCH_SIZE).toBe(100);
+    expect(config.WEBHOOK_CONCURRENCY).toBe(3);
+    expect(config.WEBHOOK_RUN_BUDGET_MS).toBe(15_000);
     expect(config.WEBHOOK_DELIVERY_TIMEOUT_MS).toBe(10_000);
     expect(config.WEBHOOK_MAX_ATTEMPTS).toBe(8);
     expect(config.WEBHOOK_RETRY_BASE_SECONDS).toBe(60);
-    // The scheduler gives up on a call after 30 s: a run stops starting sends well before that.
-    expect(config.WEBHOOK_RUN_BUDGET_MS).toBeLessThan(30_000);
+    // A run lasts at most its budget plus one send's timeout, and the laptop's scheduler gives up on
+    // a call after 30 s.
+    expect(config.WEBHOOK_RUN_BUDGET_MS + config.WEBHOOK_DELIVERY_TIMEOUT_MS).toBeLessThan(30_000);
   });
 
   test.each([
     ["WEBHOOK_BATCH_SIZE", "0"],
-    ["WEBHOOK_BATCH_SIZE", "201"],
+    ["WEBHOOK_BATCH_SIZE", "501"],
+    ["WEBHOOK_CONCURRENCY", "0"],
+    ["WEBHOOK_CONCURRENCY", "21"],
     ["WEBHOOK_RUN_BUDGET_MS", "999"],
     ["WEBHOOK_RUN_BUDGET_MS", "120001"],
     ["WEBHOOK_DELIVERY_TIMEOUT_MS", "499"],
@@ -388,16 +392,36 @@ describe("the limits of a run of webhook deliveries", () => {
     expect(() => loadWorkerConfig({ ...worker, [name]: value })).toThrow(name);
   });
 
+  test("refuse a run that could outlast the scheduler's wait", () => {
+    // 50 s of budget and a 10 s timeout: up to 60 s, and the cloud's scheduler gives up at 60.
+    expect(() => loadWorkerConfig({ ...worker, WEBHOOK_RUN_BUDGET_MS: "50000" })).toThrow(
+      "WEBHOOK_RUN_BUDGET_MS",
+    );
+    expect(
+      loadWorkerConfig({ ...worker, WEBHOOK_RUN_BUDGET_MS: "45000" }).WEBHOOK_RUN_BUDGET_MS,
+    ).toBe(45_000);
+  });
+
+  test("refuse more sends at once than connections in the pool", () => {
+    expect(() =>
+      loadWorkerConfig({ ...worker, DATABASE_POOL_MAX: "4", WEBHOOK_CONCURRENCY: "5" }),
+    ).toThrow("WEBHOOK_CONCURRENCY");
+    expect(
+      loadWorkerConfig({ ...worker, DATABASE_POOL_MAX: "5", WEBHOOK_CONCURRENCY: "5" })
+        .WEBHOOK_CONCURRENCY,
+    ).toBe(5);
+  });
+
   test("take a value inside the bounds", () => {
     const config = loadWorkerConfig({
       ...worker,
-      WEBHOOK_BATCH_SIZE: "200",
+      WEBHOOK_BATCH_SIZE: "500",
       WEBHOOK_RUN_BUDGET_MS: "1000",
       WEBHOOK_MAX_ATTEMPTS: "20",
     });
 
     expect(config).toMatchObject({
-      WEBHOOK_BATCH_SIZE: 200,
+      WEBHOOK_BATCH_SIZE: 500,
       WEBHOOK_RUN_BUDGET_MS: 1000,
       WEBHOOK_MAX_ATTEMPTS: 20,
     });

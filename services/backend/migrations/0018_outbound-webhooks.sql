@@ -181,8 +181,21 @@ GRANT DELETE ON webhook_deliveries TO acme_system;
 -- wrote the event. It runs as the table's owner (the writer of an outbox event is a trigger that
 -- already does), so it needs the owner's own policies where row-level security is forced and the
 -- owner is not a superuser (the migrator of a managed database is not).
+--
+-- Two things keep a webhook from ever costing a payment its transaction. It locks the endpoints it
+-- reads: without that, an endpoint deleted at the same moment is still in its snapshot, the foreign
+-- key of the delivery waits for the delete and then fails, and the payment or refund that wrote the
+-- event is rolled back. With the lock it waits for the delete, finds the endpoint gone and goes on
+-- with the others. And whatever else goes wrong in the fan-out is a warning in the log and an
+-- event that is not delivered to webhooks, never an error in the transaction that wrote it.
 CREATE POLICY webhook_endpoints_definer_select ON webhook_endpoints FOR SELECT TO CURRENT_USER
   USING (true);
+-- The fan-out locks the endpoints it reads (FOR KEY SHARE, below), which Postgres treats as an
+-- update for row-level security: without a policy for it, an owner that is not a superuser locks
+-- nothing and reads no rows, and no delivery is made. The policy lets the lock be taken and no row
+-- be written (WITH CHECK (false)).
+CREATE POLICY webhook_endpoints_definer_lock ON webhook_endpoints FOR UPDATE TO CURRENT_USER
+  USING (true) WITH CHECK (false);
 CREATE POLICY webhook_deliveries_definer_insert ON webhook_deliveries FOR INSERT TO CURRENT_USER
   WITH CHECK (true);
 CREATE POLICY webhook_deliveries_definer_select ON webhook_deliveries FOR SELECT TO CURRENT_USER
@@ -194,16 +207,21 @@ CREATE FUNCTION enqueue_webhook_deliveries() RETURNS trigger
   SET search_path = pg_catalog, pg_temp
   AS $$
 BEGIN
-  INSERT INTO public.webhook_deliveries (merchant_id, endpoint_id, outbox_event_id, event_type, body)
-  SELECT NEW.merchant_id, endpoints.id, NEW.id, NEW.event_type,
-         jsonb_build_object(
-           'id', 'evt_' || NEW.id,
-           'type', NEW.event_type,
-           'created_at', NEW.created_at,
-           'data', NEW.payload
-         )::text
-  FROM public.webhook_endpoints AS endpoints
-  WHERE endpoints.merchant_id = NEW.merchant_id AND endpoints.enabled;
+  BEGIN
+    INSERT INTO public.webhook_deliveries (merchant_id, endpoint_id, outbox_event_id, event_type, body)
+    SELECT NEW.merchant_id, endpoints.id, NEW.id, NEW.event_type,
+           jsonb_build_object(
+             'id', 'evt_' || NEW.id,
+             'type', NEW.event_type,
+             'created_at', NEW.created_at,
+             'data', NEW.payload
+           )::text
+    FROM public.webhook_endpoints AS endpoints
+    WHERE endpoints.merchant_id = NEW.merchant_id AND endpoints.enabled
+    FOR KEY SHARE OF endpoints;
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'webhook deliveries of outbox event % were not written (SQLSTATE %)', NEW.id, SQLSTATE;
+  END;
   RETURN NULL;
 END
 $$;

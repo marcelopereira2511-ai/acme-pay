@@ -338,7 +338,10 @@ describe("the worker sends a delivery, signed", () => {
     const unreachable = await addEndpoint(shop, `http://127.0.0.1:${closedPort}/hook`);
 
     await payOnce(shop);
-    await env.runDeliveries();
+    // An endpoint that cannot be reached is left alone for the rest of a run: a delivery a run.
+    for (let run = 0; run < 12; run += 1) {
+      await env.runDeliveries();
+    }
 
     const words = new Set([
       ...(await deliveriesOf(refused)).map((delivery) => delivery.last_failure),

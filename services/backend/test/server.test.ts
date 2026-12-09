@@ -46,6 +46,7 @@ const workerDependenciesWithoutDatabase: WorkerDependencies = {
     maxAttempts: 3,
     retryBaseSeconds: 1,
     runBudgetMs: 5000,
+    concurrency: 1,
     signingKey: "unit-test-webhook-signing-key-0123456789",
     sender: { timeoutMs: 1000, allowInsecureLocal: false },
   },

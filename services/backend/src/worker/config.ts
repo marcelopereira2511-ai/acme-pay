@@ -25,11 +25,16 @@ const MAX_DELIVERY_TIMEOUT_MS = 30_000;
 const DEFAULT_DELIVERY_TIMEOUT_MS = 10_000;
 // A run of deliveries is serial and each send may wait on a merchant's server, so it is smaller
 // than a run of the inbox, and it stops starting sends before the scheduler gives up on the call.
-const MAX_DELIVERY_BATCH = 200;
-const DEFAULT_DELIVERY_BATCH = 25;
+const MAX_DELIVERY_BATCH = 500;
+const DEFAULT_DELIVERY_BATCH = 100;
 const MIN_DELIVERY_RUN_BUDGET_MS = 1000;
 const MAX_DELIVERY_RUN_BUDGET_MS = 120_000;
-const DEFAULT_DELIVERY_RUN_BUDGET_MS = 25_000;
+const DEFAULT_DELIVERY_RUN_BUDGET_MS = 15_000;
+const MAX_DELIVERY_CONCURRENCY = 20;
+const DEFAULT_DELIVERY_CONCURRENCY = 3;
+// A run lasts at most its budget plus one send's timeout, and the cloud's scheduler gives up on a
+// call after 60 s (the laptop's after 30 s: the defaults fit under that too).
+const MAX_DELIVERY_RUN_MS = 55_000;
 const DEFAULT_PAYMENT_STALE_SECONDS = 120;
 // The provider keeps a checkout page open for 30 minutes; ten more for margin.
 const MIN_ORPHAN_AFTER_SECONDS = 1800;
@@ -99,6 +104,13 @@ const workerEnvSchema = baseEnvSchema
       .min(1)
       .max(MAX_DELIVERY_BATCH)
       .default(DEFAULT_DELIVERY_BATCH),
+    /** How many deliveries one run sends at the same time. */
+    WEBHOOK_CONCURRENCY: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_DELIVERY_CONCURRENCY)
+      .default(DEFAULT_DELIVERY_CONCURRENCY),
     /** How long one run keeps starting sends. */
     WEBHOOK_RUN_BUDGET_MS: z.coerce
       .number()
@@ -133,6 +145,21 @@ const workerEnvSchema = baseEnvSchema
         code: "custom",
         path: ["WORKER_TASK_TOKEN"],
         message: "set either a task token or the scheduler's identity, exactly one",
+      });
+    }
+    if (env.WEBHOOK_RUN_BUDGET_MS + env.WEBHOOK_DELIVERY_TIMEOUT_MS > MAX_DELIVERY_RUN_MS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["WEBHOOK_RUN_BUDGET_MS"],
+        message: `the run's budget and a delivery's timeout together must be at most ${MAX_DELIVERY_RUN_MS} ms, or the scheduler gives up on the call`,
+      });
+    }
+    if (env.WEBHOOK_CONCURRENCY > env.DATABASE_POOL_MAX) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["WEBHOOK_CONCURRENCY"],
+        message:
+          "a send holds a connection of the pool: there cannot be more at once than connections",
       });
     }
     requireStripeInCloud(env, ctx);

@@ -71,6 +71,7 @@ await runService(loadWorkerConfig, (config) => {
       maxAttempts: config.WEBHOOK_MAX_ATTEMPTS,
       retryBaseSeconds: config.WEBHOOK_RETRY_BASE_SECONDS,
       runBudgetMs: config.WEBHOOK_RUN_BUDGET_MS,
+      concurrency: config.WEBHOOK_CONCURRENCY,
       signingKey: config.WEBHOOK_SIGNING_KEY,
       // Plain http, and the machine itself, only on a development machine.
       sender: {
