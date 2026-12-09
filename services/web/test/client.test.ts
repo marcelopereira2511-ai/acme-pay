@@ -22,6 +22,7 @@ import {
   postErasure,
   postInvitation,
   postMerchant,
+  postPayment,
   postRefund,
   UnauthorizedError,
 } from "../lib/api/client";
@@ -630,6 +631,86 @@ describe("changes made through the API", () => {
     );
 
     expect(await answerInvitation(INVITATION, "accept")).toEqual({
+      ok: false,
+      status: 0,
+      code: "network",
+    });
+  });
+});
+
+describe("creating a payment", () => {
+  const PAYMENT = "44444444-4444-4444-8444-444444444444";
+  const KEY = "11111111-1111-4111-8111-111111111111";
+  const input = { amountMinor: 1050, currency: "EUR", description: "Order 42" };
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("asks the API for the merchant, with the key, and gives back the payment's id", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ data: { id: PAYMENT } }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await postPayment(MERCHANT_ID, input, KEY);
+
+    expect(result).toEqual({ ok: true, paymentId: PAYMENT });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.test/v1/payments");
+    expect(init.method).toBe("POST");
+    const headers = new Headers(init.headers);
+    expect(headers.get("x-merchant-id")).toBe(MERCHANT_ID);
+    expect(headers.get("idempotency-key")).toBe(KEY);
+    expect(JSON.parse(String(init.body))).toEqual({
+      amount_minor: 1050,
+      currency: "EUR",
+      description: "Order 42",
+    });
+  });
+
+  it("keeps only the status and the code of a refusal", async () => {
+    respondWith({ error: { code: "provider_rejected", message: "words" } }, 422);
+
+    expect(await postPayment(MERCHANT_ID, input, KEY)).toEqual({
+      ok: false,
+      status: 422,
+      code: "provider_rejected",
+    });
+  });
+
+  it.each([
+    ["no id", { data: {} }],
+    ["an id that is not one", { data: { id: "../../x" } }],
+    ["no envelope", null],
+  ])("a success with %s is not taken for one: the payment may exist", async (_l, body) => {
+    respondWith(body, 201);
+
+    expect(await postPayment(MERCHANT_ID, input, KEY)).toEqual({
+      ok: false,
+      status: 0,
+      code: "unreadable",
+    });
+  });
+
+  it("treats a 401 as the sign-in's to handle", async () => {
+    respondWith({ error: { code: "unauthenticated", message: "x" } }, 401);
+
+    await expect(postPayment(MERCHANT_ID, input, KEY)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("reports an answer that never came as status 0", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    expect(await postPayment(MERCHANT_ID, input, KEY)).toEqual({
       ok: false,
       status: 0,
       code: "network",

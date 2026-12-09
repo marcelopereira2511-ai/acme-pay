@@ -5,12 +5,14 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { PageHeader } from "../../../components/ui/PageHeader";
 import { listPayments } from "../../../lib/api/client";
 import { requireActive } from "../../../lib/api/session";
+import { canCreatePayment } from "../../../lib/payment-create";
 import {
   filtersToSearch,
   hasFilters,
   parsePaymentFilters,
   type SearchParams,
 } from "../../../lib/payment-filters";
+import { NewPaymentDialog } from "./new-payment-dialog";
 import { PaymentsFilterForm } from "./payments-filter-form";
 import { PaymentsTable } from "./payments-table";
 
@@ -33,6 +35,14 @@ export default async function PaymentsPage({
       <PageHeader
         title="Payments"
         description="Every test-mode payment for this merchant, newest first."
+        actions={
+          canCreatePayment(merchant.role) ? (
+            <NewPaymentDialog
+              merchantId={merchant.merchant_id}
+              idempotencyKey={crypto.randomUUID()}
+            />
+          ) : undefined
+        }
       />
       <PaymentsFilterForm filters={filters} />
       <Card flush>
@@ -45,7 +55,7 @@ export default async function PaymentsPage({
           ) : (
             <EmptyState
               title="No payments yet"
-              description="Payments created through the API will appear here."
+              description="Payments created through the API, or with New payment, will appear here."
             />
           )
         ) : (

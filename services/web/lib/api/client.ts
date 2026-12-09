@@ -378,6 +378,73 @@ export function postMerchant(name: string): Promise<MerchantResult> {
   return mutate({ method: "POST", path: "/merchants", body: { name } });
 }
 
+/** What the API said to a request to create a payment. Only the id, or the status and the code. */
+export type PaymentCreateResult =
+  | { readonly ok: true; readonly paymentId: string }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+export interface PaymentRequest {
+  /** Whole minor units (1050 is 10.50), never a decimal. */
+  readonly amountMinor: number;
+  readonly currency: string;
+  readonly description: string;
+}
+
+// Creating a payment is a call to the provider between two transactions; past this the outcome is
+// unknown and the person is told to send the same request again, not that it failed.
+const PAYMENT_CREATE_TIMEOUT_MS = 30_000;
+
+/**
+ * Asks the API to create a payment. The Idempotency-Key makes sending the same request again
+ * safe: the API answers it with the payment it already made (or continues one the provider had
+ * not yet answered). An answer that never arrives, or a success that is not a payment, is
+ * reported as status 0, because the payment may or may not exist.
+ */
+export async function postPayment(
+  merchantId: string,
+  request: PaymentRequest,
+  idempotencyKey: string,
+): Promise<PaymentCreateResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/v1/payments`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        "x-merchant-id": merchantId,
+        "idempotency-key": idempotencyKey,
+      },
+      body: JSON.stringify({
+        amount_minor: request.amountMinor,
+        currency: request.currency,
+        description: request.description,
+      }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(PAYMENT_CREATE_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw await unauthorizedFrom(response);
+  }
+  // Any body, any shape: a literal null or a page of HTML must not throw here, after a payment
+  // that may already have been made.
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    return { ok: false, status: response.status, code: errorCodeOf(body) };
+  }
+  const id = z.uuid().safeParse(recordOf(recordOf(body)?.data)?.id);
+  return id.success
+    ? { ok: true, paymentId: id.data }
+    : { ok: false, status: 0, code: "unreadable" };
+}
+
 /** Invites an address to the merchant. The API decides whether the caller may, and what the role may be. */
 export function postInvitation(
   merchantId: string,
