@@ -15,6 +15,18 @@ describe("isPublicAddress", () => {
     "100.128.0.1",
     "2606:4700:4700::1111",
     "2001:4860:4860::8888",
+    // The edges just outside each reserved range.
+    "192.88.98.255",
+    "192.88.100.0",
+    "2001:200::1",
+    "2001:db7:ffff:ffff:ffff:ffff:ffff:ffff",
+    "2001:db9::1",
+    "2001:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+    "2003::1",
+    "3ffe::1",
+    "3fff:1000::1",
+    "2000::1",
+    "3fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
   ])("accepts the public address %s", (address) => {
     expect(isPublicAddress(address)).toBe(true);
   });
@@ -57,6 +69,18 @@ describe("isPublicAddress", () => {
     ["NAT64 holding a loopback address", "64:ff9b::7f00:1"],
     ["discard prefix", "100::1"],
     ["IPv6 site-local", "fec0::1"],
+    ["6to4 relay anycast", "192.88.99.1"],
+    ["6to4 relay anycast (top)", "192.88.99.255"],
+    ["the bottom of the IETF block of IPv6", "2001::"],
+    ["the top of the IETF block of IPv6", "2001:1ff:ffff:ffff:ffff:ffff:ffff:ffff"],
+    ["the bottom of the documentation block of IPv6", "2001:db8::"],
+    ["the top of the documentation block of IPv6", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff"],
+    ["the bottom of 6to4", "2002::"],
+    ["the top of 6to4", "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff"],
+    ["the bottom of the second documentation block", "3fff::"],
+    ["the top of the second documentation block", "3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff"],
+    ["just below global unicast", "1fff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"],
+    ["just above global unicast", "4000::1"],
   ])("refuses %s (%s)", (_label, address) => {
     expect(isPublicAddress(address)).toBe(false);
   });

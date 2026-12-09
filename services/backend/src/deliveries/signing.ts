@@ -35,6 +35,26 @@ export function deriveSigningSecret(
   return `${SECRET_PREFIX}${bytes.subarray(0, SECRET_BYTES).toString("base64")}`;
 }
 
+/**
+ * "v1,<base64>" under a key given as bytes. This is the whole of the algorithm and is what the
+ * published test vector of the standard is run against; `signWebhook` is it under one of our
+ * secrets.
+ */
+export function signWithKey(
+  key: Buffer,
+  deliveryId: string,
+  timestampSeconds: number,
+  body: string,
+): string {
+  if (!Number.isSafeInteger(timestampSeconds)) {
+    throw new Error("the timestamp must be a whole number of seconds");
+  }
+  const signature = createHmac("sha256", key)
+    .update(`${deliveryId}.${timestampSeconds}.${body}`)
+    .digest("base64");
+  return `${SIGNATURE_VERSION},${signature}`;
+}
+
 /** "v1,<base64>": the signature of one delivery. */
 export function signWebhook(
   secret: string,
@@ -46,10 +66,7 @@ export function signWebhook(
     throw new Error("not a webhook signing secret");
   }
   const key = Buffer.from(secret.slice(SECRET_PREFIX.length), "base64");
-  const signature = createHmac("sha256", key)
-    .update(`${deliveryId}.${timestampSeconds}.${body}`)
-    .digest("base64");
-  return `${SIGNATURE_VERSION},${signature}`;
+  return signWithKey(key, deliveryId, timestampSeconds, body);
 }
 
 export interface HeaderInput {
@@ -60,7 +77,7 @@ export interface HeaderInput {
 }
 
 /** The three headers of a delivery. The timestamp is in seconds, as the standard says. */
-export function webhookHeaders(input: HeaderInput): Record<string, string> {
+export function webhookHeaders(input: HeaderInput): Readonly<Record<string, string>> {
   const timestamp = Math.floor(input.sentAt.getTime() / MS_PER_SECOND);
   return {
     "webhook-id": input.deliveryId,

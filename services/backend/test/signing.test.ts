@@ -4,6 +4,7 @@ import {
   deriveSigningSecret,
   SIGNATURE_VERSION,
   signWebhook,
+  signWithKey,
   webhookHeaders,
 } from "../src/deliveries/signing.ts";
 
@@ -74,7 +75,34 @@ describe("signWebhook", () => {
   });
 });
 
+describe("signWithKey", () => {
+  it("matches the published test vector of Standard Webhooks, which is what makes it interoperable", () => {
+    // From the standard's reference implementation: not computed by this code.
+    const key = Buffer.from("MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw", "base64");
+
+    expect(
+      signWithKey(key, "msg_p5jXN8AQM9LWM0D4loKWxJek", 1_614_265_330, '{"test": 2432232314}'),
+    ).toBe("v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=");
+  });
+
+  it("refuses a timestamp that is not a whole number of seconds", () => {
+    const key = Buffer.alloc(32, 1);
+
+    for (const timestamp of [Number.NaN, 1.5, Number.POSITIVE_INFINITY]) {
+      expect(() => signWithKey(key, "msg_1", timestamp, "{}")).toThrow(/timestamp/i);
+    }
+  });
+});
+
 describe("webhookHeaders", () => {
+  it("refuses a moment that is not a date", () => {
+    const secret = deriveSigningSecret(MASTER, ENDPOINT, 1);
+
+    expect(() =>
+      webhookHeaders({ secret, deliveryId: "dlv_1", sentAt: new Date(Number.NaN), body: "{}" }),
+    ).toThrow(/timestamp/i);
+  });
+
   it("are the three headers of the standard, with the timestamp in seconds", () => {
     const secret = deriveSigningSecret(MASTER, ENDPOINT, 1);
     const body = "{}";
