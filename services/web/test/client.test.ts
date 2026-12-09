@@ -15,12 +15,19 @@ import {
   answerInvitation,
   deleteInvitation,
   deleteTeamMember,
+  deleteWebhookEndpoint,
   getExport,
   getMe,
   getRecoveryCodeStatus,
+  listEndpointDeliveries,
   listPayments,
+  listWebhookEndpoints,
   patchTeamRole,
+  patchWebhookEndpoint,
   postAuthenticatorRecovery,
+  postDeliveryResend,
+  postEndpointRotation,
+  postEndpointTest,
   postErasure,
   postInvitation,
   postMerchant,
@@ -28,6 +35,7 @@ import {
   postRecoveryCodes,
   postRefund,
   postReviewAcknowledge,
+  postWebhookEndpoint,
   postWebhookRetry,
   UnauthorizedError,
 } from "../lib/api/client";
@@ -870,5 +878,165 @@ describe("creating a payment", () => {
       status: 0,
       code: "network",
     });
+  });
+});
+
+describe("the webhook endpoint calls", () => {
+  const ENDPOINT = "c0a80001-1111-4111-8111-aaaaaaaaaa01";
+  const SECRET = `whsec_${"B".repeat(43)}=`;
+  const MADE = {
+    data: { id: ENDPOINT, url: "https://h.example.com/x", secret: SECRET, secret_version: 1 },
+  };
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function capture(body: unknown, status = 200) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(status === 204 ? null : JSON.stringify(body), { status });
+      }),
+    );
+    return calls;
+  }
+
+  it("registers an address for the merchant and gives the secret back, kept nowhere", async () => {
+    const calls = capture(MADE, 201);
+
+    const result = await postWebhookEndpoint(MERCHANT_ID, "https://h.example.com/x");
+
+    expect(result).toEqual({ ok: true, endpointId: ENDPOINT, secret: SECRET, secretVersion: 1 });
+    expect(calls[0]?.url).toBe("http://api.test/v1/webhook-endpoints");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ url: "https://h.example.com/x" }));
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
+    expect(calls[0]?.init.cache).toBe("no-store");
+  });
+
+  it("rotates a secret at the endpoint's own path", async () => {
+    const calls = capture({ data: { ...MADE.data, secret_version: 2 } });
+
+    const result = await postEndpointRotation(MERCHANT_ID, ENDPOINT);
+
+    expect(result).toMatchObject({ ok: true, secretVersion: 2 });
+    expect(calls[0]?.url).toBe(`http://api.test/v1/webhook-endpoints/${ENDPOINT}/rotate-secret`);
+  });
+
+  it.each([
+    ["no secret", { data: { id: ENDPOINT, secret_version: 1 } }],
+    ["a secret that is not one", { data: { ...MADE.data, secret: "<script>" } }],
+    ["an id that is not an id", { data: { ...MADE.data, id: "x" } }],
+    ["a version of zero", { data: { ...MADE.data, secret_version: 0 } }],
+    ["not an envelope", null],
+  ])("does not hand out %s as a secret", async (_label, body) => {
+    capture(body, 201);
+
+    expect(await postWebhookEndpoint(MERCHANT_ID, "https://h.example.com/x")).toEqual({
+      ok: false,
+      status: 0,
+      code: "unreadable",
+    });
+  });
+
+  it("keeps only the status and the code of a refusal, never a secret", async () => {
+    capture({ error: { code: "invalid_endpoint_url", message: "words" } }, 422);
+
+    expect(await postWebhookEndpoint(MERCHANT_ID, "https://h.example.com/x")).toEqual({
+      ok: false,
+      status: 422,
+      code: "invalid_endpoint_url",
+    });
+  });
+
+  it("changes, removes, tests and resends at the right paths, for the merchant", async () => {
+    const calls = capture({ data: {} });
+
+    await patchWebhookEndpoint(MERCHANT_ID, ENDPOINT, { enabled: false });
+    await deleteWebhookEndpoint(MERCHANT_ID, ENDPOINT);
+    await postEndpointTest(MERCHANT_ID, ENDPOINT);
+    await postDeliveryResend(MERCHANT_ID, "d-1");
+
+    expect(
+      calls.map((call) => `${call.init.method} ${call.url.replace("http://api.test/v1", "")}`),
+    ).toEqual([
+      `PATCH /webhook-endpoints/${ENDPOINT}`,
+      `DELETE /webhook-endpoints/${ENDPOINT}`,
+      `POST /webhook-endpoints/${ENDPOINT}/test`,
+      "POST /webhook-deliveries/d-1/resend",
+    ]);
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ enabled: false }));
+    for (const call of calls) {
+      expect((call.init.headers as Record<string, string>)["x-merchant-id"]).toBe(MERCHANT_ID);
+    }
+  });
+
+  it("answers a deletion with no content as done", async () => {
+    capture(null, 204);
+
+    expect(await deleteWebhookEndpoint(MERCHANT_ID, ENDPOINT)).toEqual({ ok: true });
+  });
+
+  it("encodes what it puts in a path", async () => {
+    const calls = capture({ data: {} });
+
+    await postEndpointTest(MERCHANT_ID, "../../team?x=1");
+
+    expect(calls[0]?.url).toBe("http://api.test/v1/webhook-endpoints/..%2F..%2Fteam%3Fx%3D1/test");
+  });
+
+  it("treats a 401 as the sign-in's to handle", async () => {
+    capture({ error: { code: "unauthenticated", message: "x" } }, 401);
+
+    await expect(
+      postWebhookEndpoint(MERCHANT_ID, "https://h.example.com/x"),
+    ).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("reads the endpoints and a page of an endpoint's deliveries", async () => {
+    capture({
+      data: [
+        {
+          id: ENDPOINT,
+          url: "https://h.example.com/x",
+          enabled: true,
+          secret_version: 1,
+          created_at: "2026-12-09T10:00:00.000Z",
+        },
+      ],
+    });
+    const endpoints = await listWebhookEndpoints(MERCHANT_ID);
+    const calls = capture({
+      data: [
+        {
+          id: "d-1",
+          event_type: "payment.paid",
+          status: "failed",
+          attempts: 3,
+          last_status: null,
+          last_failure: "timeout",
+          next_attempt_at: "2026-12-09T10:00:00.000Z",
+          created_at: "2026-12-09T09:00:00.000Z",
+          delivered_at: null,
+          resent_from: null,
+        },
+      ],
+      next_cursor: "abc",
+    });
+
+    const page = await listEndpointDeliveries(MERCHANT_ID, ENDPOINT, "cur");
+
+    expect(endpoints.map((endpoint) => endpoint.id)).toEqual([ENDPOINT]);
+    expect(page.nextCursor).toBe("abc");
+    expect(page.data[0]?.last_failure).toBe("timeout");
+    expect(calls[0]?.url).toContain(`/webhook-endpoints/${ENDPOINT}/deliveries?`);
+    expect(calls[0]?.url).toContain("cursor=cur");
   });
 });

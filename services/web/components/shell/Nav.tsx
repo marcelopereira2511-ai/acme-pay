@@ -7,7 +7,16 @@ import type { Role } from "../../lib/api/types";
 import { canSeeAudit } from "../../lib/audit";
 import { canSeeReviews } from "../../lib/review-rules";
 import { canReadTeam } from "../../lib/team-rules";
-import { CardIcon, ChartIcon, FlagIcon, InboxIcon, ShieldIcon, UsersIcon } from "../ui/icons";
+import { canManageEndpoints } from "../../lib/webhook-endpoint-rules";
+import {
+  CardIcon,
+  ChartIcon,
+  FlagIcon,
+  InboxIcon,
+  PlugIcon,
+  ShieldIcon,
+  UsersIcon,
+} from "../ui/icons";
 import styles from "./Nav.module.css";
 
 interface NavItem {
@@ -21,6 +30,7 @@ interface NavItem {
 const ITEMS: readonly NavItem[] = [
   { href: "/payments", label: "Payments", icon: <CardIcon /> },
   { href: "/inbox", label: "Webhooks", icon: <InboxIcon /> },
+  { href: "/endpoints", label: "Endpoints", icon: <PlugIcon />, visibleTo: canManageEndpoints },
   { href: "/reviews", label: "Review queue", icon: <FlagIcon />, visibleTo: canSeeReviews },
   { href: "/evals", label: "Agent evals", icon: <ChartIcon /> },
   { href: "/team", label: "Team", icon: <UsersIcon />, visibleTo: canReadTeam },

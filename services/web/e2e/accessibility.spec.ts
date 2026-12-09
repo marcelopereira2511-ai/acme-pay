@@ -13,6 +13,8 @@ const SCREENS = [
   { name: "payment detail", path: "/payments/pay-paid-refunded" },
   { name: "webhook inbox", path: "/inbox" },
   { name: "review queue", path: "/reviews" },
+  { name: "webhook endpoints", path: "/endpoints" },
+  { name: "webhook endpoint history", path: "/endpoints/c0a80001-1111-4111-8111-aaaaaaaaaa01" },
   { name: "agent evals", path: "/evals" },
   { name: "team", path: "/team" },
   { name: "invitations", path: "/invitations" },

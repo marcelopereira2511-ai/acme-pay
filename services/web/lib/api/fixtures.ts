@@ -12,6 +12,8 @@ import type {
   Refund,
   Review,
   TeamMember,
+  WebhookDelivery,
+  WebhookEndpoint,
 } from "./types";
 
 // Sample data for preview builds only (WEB_PREVIEW_FIXTURES). It lets the UI
@@ -448,5 +450,87 @@ export const sampleReviews: Review[] = [
     last_seen_at: minutesAgo(3000),
     acknowledged_at: minutesAgo(2900),
     note: "Paid at the provider after a false failure. Refunded there by hand.",
+  },
+];
+
+/** Endpoints of the preview: one on and one off, with different versions of the secret. */
+export const sampleEndpoints: WebhookEndpoint[] = [
+  {
+    id: "c0a80001-1111-4111-8111-aaaaaaaaaa01",
+    url: "https://hooks.example.com/acme/payments",
+    enabled: true,
+    secret_version: 2,
+    created_at: minutesAgo(60 * 24 * 12),
+  },
+  {
+    id: "c0a80002-2222-4222-8222-bbbbbbbbbb02",
+    url: "https://erp.example.org/webhooks/acme",
+    enabled: false,
+    secret_version: 1,
+    created_at: minutesAgo(60 * 24 * 3),
+  },
+];
+
+/** Deliveries of the first endpoint: delivered, failed with a status, failed without one, pending, a resend. */
+export const sampleDeliveries: WebhookDelivery[] = [
+  {
+    id: "d0a80001-0000-4000-8000-000000000001",
+    event_type: "payment.paid",
+    status: "delivered",
+    attempts: 1,
+    last_status: 200,
+    last_failure: null,
+    next_attempt_at: minutesAgo(50),
+    created_at: minutesAgo(50),
+    delivered_at: minutesAgo(50),
+    resent_from: null,
+  },
+  {
+    id: "d0a80002-0000-4000-8000-000000000002",
+    event_type: "refund.succeeded",
+    status: "failed",
+    attempts: 8,
+    last_status: 503,
+    last_failure: "http_status",
+    next_attempt_at: minutesAgo(300),
+    created_at: minutesAgo(900),
+    delivered_at: null,
+    resent_from: null,
+  },
+  {
+    id: "d0a80003-0000-4000-8000-000000000003",
+    event_type: "payment.paid",
+    status: "failed",
+    attempts: 8,
+    last_status: null,
+    last_failure: "timeout",
+    next_attempt_at: minutesAgo(700),
+    created_at: minutesAgo(1500),
+    delivered_at: null,
+    resent_from: null,
+  },
+  {
+    id: "d0a80004-0000-4000-8000-000000000004",
+    event_type: "payment.paid",
+    status: "pending",
+    attempts: 2,
+    last_status: 500,
+    last_failure: "http_status",
+    next_attempt_at: minutesAgo(-8),
+    created_at: minutesAgo(10),
+    delivered_at: null,
+    resent_from: null,
+  },
+  {
+    id: "d0a80005-0000-4000-8000-000000000005",
+    event_type: "payment.paid",
+    status: "delivered",
+    attempts: 1,
+    last_status: 204,
+    last_failure: null,
+    next_attempt_at: minutesAgo(5),
+    created_at: minutesAgo(5),
+    delivered_at: minutesAgo(5),
+    resent_from: "d0a80003-0000-4000-8000-000000000003",
   },
 ];
