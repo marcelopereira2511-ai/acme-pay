@@ -10,6 +10,7 @@ export type Permission =
   | "payments:write"
   | "refunds:write"
   | "webhooks:read"
+  | "webhooks:retry"
   | "audit:read"
   | "exports:read"
   | "reviews:read"
@@ -25,6 +26,9 @@ const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
   "payments:write": ["owner", "admin", "developer"],
   // Reading the inbox is a diagnostic view, open to every role.
   "webhooks:read": ROLES,
+  // Sending a failed event back makes the worker act on it again, and that can book a payment
+  // (as far as the provider confirms it): as narrow as refunds, not as wide as reading.
+  "webhooks:retry": ["owner", "admin"],
   // Who did what to whom is for the people who run the merchant.
   "audit:read": ["owner", "admin"],
   // A file of the merchant's money, in bulk: for the people who keep its books, not for every role.

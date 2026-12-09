@@ -32,6 +32,7 @@ describe("naming an action", () => {
     expect(actionLabel("export.payments")).toBe("Payments exported");
     expect(actionLabel("export.ledger")).toBe("Ledger exported");
     expect(actionLabel("export.reconciliation")).toBe("Reconciliation exported");
+    expect(actionLabel("webhook.retried")).toBe("Webhook sent back");
   });
 
   it("shows an action it does not know as it was written, never hides it", () => {
@@ -51,6 +52,7 @@ describe("naming an action", () => {
       "export.payments",
       "export.ledger",
       "export.reconciliation",
+      "webhook.retried",
     ]);
   });
 });
@@ -68,6 +70,13 @@ describe("describing what an entry says", () => {
       "as developer",
     );
     expect(describeDetail("team.invitation_revoked", {})).toBe("");
+  });
+
+  it("a webhook sent back says which event and after how many attempts", () => {
+    expect(describeDetail("webhook.retried", { event_id: "evt_123", attempts: 5 })).toBe(
+      "evt_123, after 5 attempts",
+    );
+    expect(describeDetail("webhook.retried", { event_id: "evt_123" })).toBe("event_id: evt_123");
   });
 
   it("a removal says which role the member had", () => {

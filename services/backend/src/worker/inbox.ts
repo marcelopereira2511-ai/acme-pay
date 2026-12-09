@@ -65,6 +65,35 @@ interface Handled {
   readonly paymentId?: string;
 }
 
+interface Located {
+  readonly merchantId: string;
+  readonly paymentId: string;
+}
+
+/**
+ * A failure that came after the event's payment (and so its merchant) had been found. The failed
+ * row is written with them, so the merchant it belongs to can see it and send it back (ADR 0039).
+ * An event that failed before it could be tied to a payment stays unattributed: nobody but the
+ * operator of the platform can see it.
+ */
+class FailedAt extends Error {
+  override readonly name = "FailedAt";
+  readonly located: Located;
+
+  constructor(located: Located, cause: unknown) {
+    super(cause instanceof Error ? cause.message : "unknown error", { cause });
+    this.located = located;
+  }
+}
+
+async function locating<Result>(located: Located, work: () => Promise<Result>): Promise<Result> {
+  try {
+    return await work();
+  } catch (error) {
+    throw new FailedAt(located, error);
+  }
+}
+
 /** The event cannot be handled yet, and may be later. */
 class NotYet extends Error {
   override readonly name = "NotYet";
@@ -187,7 +216,19 @@ async function handleSession(
   }
 
   const ids = { merchantId: payment.merchant_id, paymentId: payment.id };
-  let reported = sessionToPayment(session);
+  return locating(ids, () =>
+    settleSession(client, provider, event, sessionToPayment(session), ids),
+  );
+}
+
+async function settleSession(
+  client: pg.PoolClient,
+  provider: PaymentProvider,
+  event: InboxRow,
+  fromEvent: ProviderPayment,
+  ids: Located,
+): Promise<Handled> {
+  let reported = fromEvent;
 
   // An async failure's session must read as a settle-later payment (complete
   // and unpaid). Anything else is a malformed event; reject it before asking the
@@ -210,16 +251,16 @@ async function handleSession(
   }
 
   // From here on every write is confined to this payment's merchant.
-  await setMerchantScope(client, payment.merchant_id);
+  await setMerchantScope(client, ids.merchantId);
 
-  let changed = (await applyProviderStatus(client, payment.id, reported, "webhook")).changed;
+  let changed = (await applyProviderStatus(client, ids.paymentId, reported, "webhook")).changed;
   if (event.event_type === ASYNC_FAILED) {
     // The one thing only a notification can say: a payment that was waiting
     // for its money will not get it. If this event overtook the one that
     // said "pending", the line above has just applied that first.
     const failed = await applyProviderStatus(
       client,
-      payment.id,
+      ids.paymentId,
       { ...reported, status: "failed" },
       "webhook",
     );
@@ -260,12 +301,30 @@ async function handleRefund(
   }
 
   const ids = { merchantId: refund.merchant_id, paymentId: refund.payment_id };
+  return locating(ids, () =>
+    settleRefund(
+      client,
+      provider,
+      { id: refund.id, providerRefundId: refund.provider_refund_id },
+      eventRefund,
+      ids,
+    ),
+  );
+}
+
+async function settleRefund(
+  client: pg.PoolClient,
+  provider: PaymentProvider,
+  refund: { readonly id: string; readonly providerRefundId: string | null },
+  eventRefund: ProviderRefund,
+  ids: Located,
+): Promise<Handled> {
   let reported = eventRefund;
   // A refund that succeeds books its ledger entries and one that fails frees its
   // amount to be refunded again, and neither can be taken back. An event that
   // would also be the first to say what the provider's id of our refund is has
   // to be right about that, or the real id would never match again.
-  const consequential = reported.status !== "pending" || refund.provider_refund_id === null;
+  const consequential = reported.status !== "pending" || refund.providerRefundId === null;
   if (consequential) {
     const confirmed = await confirmRefund(provider, reported, refund.id);
     if (confirmed === undefined) {
@@ -274,7 +333,7 @@ async function handleRefund(
     reported = confirmed;
   }
 
-  await setMerchantScope(client, refund.merchant_id);
+  await setMerchantScope(client, ids.merchantId);
   const synced = await applyRefundStatus(client, refund.id, reported);
   return { status: "processed", outcome: synced.changed ? "applied" : "no_change", ...ids };
 }
@@ -327,8 +386,14 @@ async function processNext(
     // A savepoint: if handling fails, what it wrote is undone, and the
     // failure itself is still recorded on the event's row.
     await client.query("SAVEPOINT handling");
+    // What is known of the event's payment once handling has returned: a failure after that point
+    // (the deferred checks below) is as attributable as one inside the handler.
+    let known: Located | undefined;
     try {
       const handled = await handle(client, provider, event);
+      if (handled.merchantId !== undefined && handled.paymentId !== undefined) {
+        known = { merchantId: handled.merchantId, paymentId: handled.paymentId };
+      }
       // The ledger and state-machine checks are DEFERRABLE and would otherwise
       // fire at COMMIT, outside this try, where a violation would roll the whole
       // run back and never count the attempt, leaving the event first in line
@@ -353,10 +418,15 @@ async function processNext(
       const attempts = event.attempts + 1;
       const isLastAttempt = attempts >= options.maxAttempts;
       const message = error instanceof Error ? error.message : "unknown error";
+      const located = error instanceof FailedAt ? error.located : known;
+      // The merchant and payment are kept once known, so a row that is set aside for good can be seen
+      // by the merchant it belongs to. A later failure that does not know them leaves them as they are.
       await client.query(
         `UPDATE webhook_inbox
          SET status = $2, attempts = $3, last_error = $4,
              next_attempt_at = now() + make_interval(secs => $5),
+             merchant_id = coalesce($6::uuid, merchant_id),
+             payment_id = coalesce($7::uuid, payment_id),
              processed_at = CASE WHEN $2 = 'failed' THEN now() END
          WHERE id = $1`,
         [
@@ -365,6 +435,8 @@ async function processNext(
           attempts,
           message.slice(0, MAX_ERROR_LENGTH),
           backoffSeconds(options.retryBaseSeconds, attempts),
+          located?.merchantId ?? null,
+          located?.paymentId ?? null,
         ],
       );
       return isLastAttempt ? "failed" : "retried";
