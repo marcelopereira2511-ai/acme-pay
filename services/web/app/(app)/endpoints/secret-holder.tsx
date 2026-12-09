@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, type ReactNode, useContext, useState } from "react";
+import { ADD_ENDPOINT_INPUT_ID } from "./endpoints-status";
 import { type RevealedSecret, SecretNotice } from "./secret-notice";
 
 type Reveal = (secret: RevealedSecret) => void;
@@ -17,7 +18,14 @@ export function SecretHolder({ children }: { children: ReactNode }) {
   return (
     <RevealContext.Provider value={setRevealed}>
       {revealed !== undefined && (
-        <SecretNotice revealed={revealed} onDismiss={() => setRevealed(undefined)} />
+        <SecretNotice
+          revealed={revealed}
+          onDismiss={() => {
+            setRevealed(undefined);
+            // The notice had the focus and is going: the field for a new address takes it.
+            document.getElementById(ADD_ENDPOINT_INPUT_ID)?.focus();
+          }}
+        />
       )}
       {children}
     </RevealContext.Provider>

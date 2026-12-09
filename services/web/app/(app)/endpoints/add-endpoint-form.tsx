@@ -7,6 +7,7 @@ import form from "../../../components/ui/form.module.css";
 import { addEndpoint } from "../../../lib/webhook-endpoint-actions";
 import { addressProblem, MAX_ENDPOINTS } from "../../../lib/webhook-endpoint-rules";
 import styles from "./endpoints.module.css";
+import { ADD_ENDPOINT_INPUT_ID } from "./endpoints-status";
 import { useRevealSecret } from "./secret-holder";
 
 type Props = {
@@ -68,12 +69,12 @@ export function AddEndpointForm({ merchantId, count }: Props) {
   const errorId = `${id}-error`;
   return (
     <form className={styles.add} onSubmit={submit} noValidate>
-      <label className={form.label} htmlFor={`${id}-url`}>
+      <label className={form.label} htmlFor={ADD_ENDPOINT_INPUT_ID}>
         Address that receives the events
       </label>
       <div className={styles.addRow}>
         <input
-          id={`${id}-url`}
+          id={ADD_ENDPOINT_INPUT_ID}
           className={styles.input}
           type="url"
           inputMode="url"

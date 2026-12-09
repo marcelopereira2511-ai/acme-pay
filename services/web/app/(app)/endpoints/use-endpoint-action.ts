@@ -7,8 +7,8 @@ import type { EndpointActionState } from "../../../lib/webhook-endpoint-actions"
 interface RunOptions {
   /** What is said, politely, when the change was made. */
   readonly said: string;
-  /** The element that takes the focus when the thing that was clicked is gone after the refresh. */
-  readonly focusWhenGone?: string;
+  /** The elements that may take the focus when what was clicked is gone after the refresh: the first that exists. */
+  readonly focusWhenGone?: readonly string[];
   /** Called with the answer once it is known, for a secret to be shown. */
   readonly onResult?: (result: EndpointActionState) => void;
 }
@@ -29,6 +29,8 @@ export function useEndpointAction() {
 
   const run = (action: () => Promise<EndpointActionState>, options: RunOptions) => {
     if (sending.current) {
+      // Not silent: the person asked for something and should hear that it was not started.
+      announce("Another change is being made. Wait for it to finish, then try again.");
       return;
     }
     sending.current = true;
@@ -46,7 +48,10 @@ export function useEndpointAction() {
           options.focusWhenGone !== undefined &&
           (result.done === true || result.stale === true)
         ) {
-          document.getElementById(options.focusWhenGone)?.focus();
+          const target = options.focusWhenGone
+            .map((id) => document.getElementById(id))
+            .find((element) => element !== null);
+          target?.focus();
         }
         // An update after an await is a transition of its own.
         startTransition(() => setError(result.error));

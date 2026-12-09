@@ -12,7 +12,7 @@ import {
 import { hostOf } from "../../../lib/webhook-endpoint-rules";
 import { ConfirmAction } from "./confirm-action";
 import styles from "./endpoints.module.css";
-import { ENDPOINTS_TABLE_ID } from "./endpoints-status";
+import { ADD_ENDPOINT_INPUT_ID, ENDPOINTS_TABLE_ID } from "./endpoints-status";
 import { useRevealSecret } from "./secret-holder";
 import { useEndpointAction } from "./use-endpoint-action";
 
@@ -40,7 +40,7 @@ export function EndpointActions({ merchantId, endpoint }: Props) {
           variant="secondary"
           size="sm"
           aria-disabled={pending}
-          aria-label={`Send a test delivery to ${host}`}
+          aria-label={`Send test to ${host}`}
           onClick={() =>
             run(() => sendEndpointTest(merchantId, endpoint.id), {
               said: `Test delivery to ${host} queued. It appears in the history.`,
@@ -65,10 +65,10 @@ export function EndpointActions({ merchantId, endpoint }: Props) {
         </Button>
         <ConfirmAction
           label="Rotate secret"
-          accessibleLabel={`Rotate the secret of ${host}`}
+          accessibleLabel={`Rotate secret of ${host}`}
           warning="The current secret stops working at once."
           confirmLabel="Rotate"
-          confirmAccessibleLabel={`Confirm: rotate the secret of ${host}`}
+          confirmAccessibleLabel={`Rotate: confirm for ${host}`}
           pending={pending}
           onConfirm={() =>
             run(() => rotateEndpointSecret(merchantId, endpoint.id), {
@@ -86,12 +86,12 @@ export function EndpointActions({ merchantId, endpoint }: Props) {
           accessibleLabel={`Remove ${host}`}
           warning="Its history is removed with it."
           confirmLabel="Remove"
-          confirmAccessibleLabel={`Confirm: remove ${host}`}
+          confirmAccessibleLabel={`Remove: confirm for ${host}`}
           pending={pending}
           onConfirm={() =>
             run(() => removeEndpoint(merchantId, endpoint.id), {
               said: `${host} removed.`,
-              focusWhenGone: ENDPOINTS_TABLE_ID,
+              focusWhenGone: [ENDPOINTS_TABLE_ID, ADD_ENDPOINT_INPUT_ID],
             })
           }
         />

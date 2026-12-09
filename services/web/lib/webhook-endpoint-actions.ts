@@ -87,7 +87,10 @@ async function perform(
   if (result.status === HTTP_FORBIDDEN && result.code === "step_up_required") {
     redirect(stepUpUrl(ENDPOINTS_PATH));
   }
-  const stale = STALE_STATUSES.includes(result.status);
+  // An answer that never came, or could not be read: the change may have been made (an endpoint
+  // that exists with no secret shown). Show what is there now, so it is not made twice.
+  const lost = result.status === 0 && (result.code === "unreadable" || result.code === "network");
+  const stale = lost || STALE_STATUSES.includes(result.status);
   if (stale) {
     // What the page offered is out of date (removed, a role changed, the limit reached): show what
     // is there now, so it does not go on offering what is refused.

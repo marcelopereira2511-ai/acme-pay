@@ -40,6 +40,9 @@ export function endpointMessage(status: number, code: string): string {
   if (status === HTTP_TOO_MANY_REQUESTS) {
     return "Too many attempts. Wait a minute and try again.";
   }
+  if (code === "unreadable" || code === "network") {
+    return "The answer was lost, so the change may have been made. Reload the page; if the endpoint is listed, rotate its secret to get one.";
+  }
   if (code === "preview_unavailable") {
     return "This is not available in the preview build.";
   }

@@ -15,6 +15,7 @@ vi.mock("../lib/webhook-endpoint-actions", () => actions);
 
 import { DeliveriesTable } from "../app/(app)/endpoints/[id]/deliveries-table";
 import { AddEndpointForm } from "../app/(app)/endpoints/add-endpoint-form";
+import { EndpointActions } from "../app/(app)/endpoints/endpoint-actions";
 import { EndpointsStatus } from "../app/(app)/endpoints/endpoints-status";
 import { EndpointsTable } from "../app/(app)/endpoints/endpoints-table";
 import { SecretHolder } from "../app/(app)/endpoints/secret-holder";
@@ -189,9 +190,7 @@ describe("the list of endpoints", () => {
   it("sends a test, and turns an endpoint off or on, saying so", async () => {
     renderTable([ENDPOINT]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Send a test delivery to hooks.example.com" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Send test to hooks.example.com" }));
     await waitFor(() =>
       expect(actions.sendEndpointTest).toHaveBeenCalledWith(MERCHANT, ENDPOINT.id),
     );
@@ -208,7 +207,7 @@ describe("the list of endpoints", () => {
     actions.sendEndpointTest.mockReturnValue(answer.promise);
     renderTable([ENDPOINT]);
     const button = screen.getByRole("button", {
-      name: "Send a test delivery to hooks.example.com",
+      name: "Send test to hooks.example.com",
     });
 
     fireEvent.click(button);
@@ -224,23 +223,23 @@ describe("the list of endpoints", () => {
   it("asks before it rotates: the focus is on the question, Escape and Cancel put it back", async () => {
     renderTable([ENDPOINT]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Rotate the secret of hooks.example.com" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rotate secret of hooks.example.com" }));
     const confirm = screen.getByRole("button", {
-      name: "Confirm: rotate the secret of hooks.example.com",
+      name: "Rotate: confirm for hooks.example.com",
     });
     expect(document.activeElement).toBe(confirm);
     expect(screen.getByText(/stops working at once/i)).toBeTruthy();
     expect(actions.rotateEndpointSecret).not.toHaveBeenCalled();
 
     fireEvent.keyDown(confirm, { key: "Escape" });
-    const again = screen.getByRole("button", { name: "Rotate the secret of hooks.example.com" });
+    const again = screen.getByRole("button", { name: "Rotate secret of hooks.example.com" });
     expect(document.activeElement).toBe(again);
 
     fireEvent.click(again);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(actions.rotateEndpointSecret).not.toHaveBeenCalled();
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Rotate the secret of hooks.example.com" }),
+      screen.getByRole("button", { name: "Rotate secret of hooks.example.com" }),
     );
   });
 
@@ -251,10 +250,8 @@ describe("the list of endpoints", () => {
     });
     renderTable([ENDPOINT]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Rotate the secret of hooks.example.com" }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Confirm: rotate the secret of hooks.example.com" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Rotate secret of hooks.example.com" }));
+    fireEvent.click(screen.getByRole("button", { name: "Rotate: confirm for hooks.example.com" }));
 
     const notice = await screen.findByRole("region", { name: /version 3/i });
     expect(notice.textContent).toContain(SECRET);
@@ -267,7 +264,7 @@ describe("the list of endpoints", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Remove hooks.example.com" }));
     expect(actions.removeEndpoint).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Confirm: remove hooks.example.com" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove: confirm for hooks.example.com" }));
 
     await waitFor(() => expect(actions.removeEndpoint).toHaveBeenCalledWith(MERCHANT, ENDPOINT.id));
     await waitFor(() => expect(liveRegion().textContent).toMatch(/removed/i));
@@ -279,9 +276,7 @@ describe("the list of endpoints", () => {
     });
     renderTable([ENDPOINT]);
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Send a test delivery to hooks.example.com" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Send test to hooks.example.com" }));
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/too many deliveries/i);
     expect(liveRegion().textContent ?? "").not.toMatch(/queued/i);
@@ -379,5 +374,56 @@ describe("the history of an endpoint", () => {
 
     expect(document.querySelector("img")).toBeNull();
     expect(screen.getByText("Failed", { selector: "td" })).toBeTruthy();
+  });
+});
+
+describe("where the focus goes", () => {
+  it("to the field for a new address when the secret is dismissed, so the keyboard keeps its place", async () => {
+    actions.addEndpoint.mockResolvedValue({
+      done: true,
+      secret: { endpointId: ENDPOINT.id, secret: SECRET, version: 1 },
+    });
+    renderForm();
+    fireEvent.change(screen.getByLabelText(/address that receives/i), {
+      target: { value: "https://hooks.example.com/in" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add endpoint" }));
+    await screen.findByRole("region", { name: /signing secret/i });
+
+    fireEvent.click(screen.getByRole("button", { name: "I have copied it" }));
+
+    expect(document.activeElement).toBe(screen.getByLabelText(/address that receives/i));
+  });
+
+  it("to the field for a new address when the last endpoint is removed and no table is left", async () => {
+    render(
+      <EndpointsStatus>
+        <SecretHolder>
+          <AddEndpointForm merchantId={MERCHANT} count={0} />
+          <EndpointActions merchantId={MERCHANT} endpoint={ENDPOINT} />
+        </SecretHolder>
+      </EndpointsStatus>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove hooks.example.com" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove: confirm for hooks.example.com" }));
+
+    await waitFor(() => expect(actions.removeEndpoint).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByLabelText(/address that receives/i)),
+    );
+  });
+
+  it("says so when a second change is asked for while one is out, and starts nothing", async () => {
+    const answer = deferred<{ done: boolean }>();
+    actions.sendEndpointTest.mockReturnValue(answer.promise);
+    renderTable([ENDPOINT]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Send test to hooks.example.com" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn off hooks.example.com" }));
+
+    await waitFor(() => expect(liveRegion().textContent).toMatch(/another change is being made/i));
+    expect(actions.setEndpointEnabled).not.toHaveBeenCalled();
+    await act(async () => answer.settle({ done: true }));
   });
 });

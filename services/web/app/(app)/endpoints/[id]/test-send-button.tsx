@@ -21,7 +21,7 @@ export function TestSendButton({ merchantId, endpointId, host }: Props) {
         variant="secondary"
         size="sm"
         aria-disabled={pending}
-        aria-label={`Send a test delivery to ${host}`}
+        aria-label={pending ? `Sending test to ${host}` : `Send test to ${host}`}
         onClick={() =>
           run(() => sendEndpointTest(merchantId, endpointId), {
             said: `Test delivery to ${host} queued. It appears at the top of the history.`,

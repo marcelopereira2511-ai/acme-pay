@@ -230,3 +230,28 @@ describe("the other changes", () => {
     expect(JSON.stringify(state)).not.toContain("whsec_");
   });
 });
+
+describe("an answer that was lost", () => {
+  it.each(["unreadable", "network"])(
+    "after %s the page is refreshed and the person is told the change may have been made",
+    async (code) => {
+      api.postWebhookEndpoint.mockResolvedValue({ ok: false, status: 0, code });
+
+      const state = await addEndpoint(MERCHANT, form({ url: "https://hooks.example.com/in" }));
+
+      expect(state.error).toMatch(/may have been made/i);
+      expect(state.stale).toBe(true);
+      expect(state.secret).toBeUndefined();
+      expect(cache.revalidatePath).toHaveBeenCalledWith("/endpoints", "layout");
+    },
+  );
+
+  it("after a lost rotation too", async () => {
+    api.postEndpointRotation.mockResolvedValue({ ok: false, status: 0, code: "unreadable" });
+
+    const state = await rotateEndpointSecret(MERCHANT, ENDPOINT);
+
+    expect(state).toMatchObject({ stale: true });
+    expect(cache.revalidatePath).toHaveBeenCalledTimes(1);
+  });
+});

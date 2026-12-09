@@ -13,8 +13,9 @@ describe("what a refused change of an endpoint means for the person", () => {
     [400, "validation_error", /not valid/i],
     [429, "rate_limited", /too many/i],
     [0, "preview_unavailable", /preview/i],
-    [0, "unreadable", /try again/i],
-    [0, "network", /try again/i],
+    [0, "unreadable", /may have been made/i],
+    [0, "network", /may have been made/i],
+    [0, "other", /try again/i],
     [500, "internal", /try again/i],
   ])("%i %s", (status, code, pattern) => {
     expect(endpointMessage(status, code)).toMatch(pattern);
