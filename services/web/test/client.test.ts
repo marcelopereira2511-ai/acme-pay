@@ -27,6 +27,7 @@ import {
   postPayment,
   postRecoveryCodes,
   postRefund,
+  postReviewAcknowledge,
   postWebhookRetry,
   UnauthorizedError,
 } from "../lib/api/client";
@@ -599,6 +600,27 @@ describe("changes made through the API", () => {
     const headers = calls[0]?.init.headers as Record<string, string>;
     expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
     expect(calls[0]?.init.body).toBeUndefined();
+  });
+
+  it("acknowledging a finding posts the note to the payment's own path, for the merchant", async () => {
+    const calls = capture(200);
+
+    const result = await postReviewAcknowledge(MERCHANT_ID, "pay-1", "Refunded by hand.");
+
+    expect(result).toEqual({ ok: true });
+    expect(calls[0]?.url).toBe("http://api.test/v1/reviews/pay-1/acknowledge");
+    expect(calls[0]?.init.method).toBe("POST");
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ note: "Refunded by hand." }));
+  });
+
+  it("encodes the payment id of a finding too", async () => {
+    const calls = capture(200);
+
+    await postReviewAcknowledge(MERCHANT_ID, "../../team?x=1", "x");
+
+    expect(calls[0]?.url).toBe("http://api.test/v1/reviews/..%2F..%2Fteam%3Fx%3D1/acknowledge");
   });
 
   it("encodes the webhook id too", async () => {

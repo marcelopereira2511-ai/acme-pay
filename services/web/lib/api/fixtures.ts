@@ -10,6 +10,7 @@ import type {
   PaymentDetail,
   PendingInvitation,
   Refund,
+  Review,
   TeamMember,
 } from "./types";
 
@@ -425,5 +426,27 @@ export const sampleEvalRuns: EvalRun[] = [
       { name: "Amounts", n: 3, passed: 2 },
       { name: "Declines what it must", n: 4, passed: 4 },
     ],
+  },
+];
+
+/** Findings of the review queue: one open, one acknowledged. */
+export const sampleReviews: Review[] = [
+  {
+    payment_id: "pay-failed",
+    amount_minor: 4900,
+    currency: "EUR",
+    found_at: minutesAgo(180),
+    last_seen_at: minutesAgo(30),
+    acknowledged_at: null,
+    note: null,
+  },
+  {
+    payment_id: "pay-paid-refunded",
+    amount_minor: 12000,
+    currency: "EUR",
+    found_at: minutesAgo(4000),
+    last_seen_at: minutesAgo(3000),
+    acknowledged_at: minutesAgo(2900),
+    note: "Paid at the provider after a false failure. Refunded there by hand.",
   },
 ];

@@ -143,13 +143,18 @@ describe("reconciliation keeps what it finds", () => {
     const second = await reviewRow(paymentId);
 
     expect(reported).toContain(paymentId);
-    expect(first).toMatchObject({ merchant_id: shop.merchant.id, acknowledged_at: null, note: null });
+    expect(first).toMatchObject({
+      merchant_id: shop.merchant.id,
+      acknowledged_at: null,
+      note: null,
+    });
     expect(second?.found_at).toEqual(first?.found_at);
-    expect(second?.last_seen_at.getTime()).toBeGreaterThanOrEqual(first?.last_seen_at.getTime() ?? 0);
-    const count = await env.admin.query(
-      "SELECT 1 FROM payment_reviews WHERE payment_id = $1",
-      [paymentId],
+    expect(second?.last_seen_at.getTime()).toBeGreaterThanOrEqual(
+      first?.last_seen_at.getTime() ?? 0,
     );
+    const count = await env.admin.query("SELECT 1 FROM payment_reviews WHERE payment_id = $1", [
+      paymentId,
+    ]);
     expect(count.rowCount).toBe(1);
     expect((await paymentDetail(env, shop.developer, paymentId)).status).toBe("failed");
   });
@@ -236,23 +241,28 @@ describe("who reads the queue", () => {
 });
 
 describe("acknowledging a finding", () => {
-  test.each(["owner", "admin"] as const)("%s does, with a note, and the payment stays failed", async (role) => {
-    const shop = await createShop();
-    const paymentId = await failedButPaid(shop);
-    await reconcileAndListReported();
-    const ledgerBefore = await ledgerSum(env);
+  test.each(["owner", "admin"] as const)(
+    "%s does, with a note, and the payment stays failed",
+    async (role) => {
+      const shop = await createShop();
+      const paymentId = await failedButPaid(shop);
+      await reconcileAndListReported();
+      const ledgerBefore = await ledgerSum(env);
 
-    const answer = await acknowledge(shop[role], paymentId, { note: "  Refunded at the provider.  " });
+      const answer = await acknowledge(shop[role], paymentId, {
+        note: "  Refunded at the provider.  ",
+      });
 
-    expect(answer.status).toBe(200);
-    expect(answer.json().data).toEqual({ payment_id: paymentId });
-    expect(await reviewRow(paymentId)).toMatchObject({
-      note: "Refunded at the provider.",
-      acknowledged_at: expect.any(Date),
-    });
-    expect((await paymentDetail(env, shop.developer, paymentId)).status).toBe("failed");
-    expect(await ledgerSum(env)).toBe(ledgerBefore);
-  });
+      expect(answer.status).toBe(200);
+      expect(answer.json().data).toEqual({ payment_id: paymentId });
+      expect(await reviewRow(paymentId)).toMatchObject({
+        note: "Refunded at the provider.",
+        acknowledged_at: expect.any(Date),
+      });
+      expect((await paymentDetail(env, shop.developer, paymentId)).status).toBe("failed");
+      expect(await ledgerSum(env)).toBe(ledgerBefore);
+    },
+  );
 
   test("an analyst may read the queue and may not acknowledge", async () => {
     const shop = await createShop();
@@ -472,10 +482,14 @@ describe("what the database allows", () => {
     await acknowledge(shop.owner, paymentId, { note: "First." });
 
     const byApp = await asRole(env.appPool, shop.merchant.id, (client) =>
-      client.query("UPDATE payment_reviews SET note = 'Second.' WHERE payment_id = $1", [paymentId]),
+      client.query("UPDATE payment_reviews SET note = 'Second.' WHERE payment_id = $1", [
+        paymentId,
+      ]),
     );
     const bySystem = asRole(env.systemPool, shop.merchant.id, (client) =>
-      client.query("UPDATE payment_reviews SET last_seen_at = now() WHERE payment_id = $1", [paymentId]),
+      client.query("UPDATE payment_reviews SET last_seen_at = now() WHERE payment_id = $1", [
+        paymentId,
+      ]),
     );
 
     expect(byApp.rowCount).toBe(0);
@@ -488,7 +502,9 @@ describe("what the database allows", () => {
     await acknowledge(shop.owner, paymentId, { note: "First." });
 
     await expect(
-      env.admin.query("UPDATE payment_reviews SET note = 'Second.' WHERE payment_id = $1", [paymentId]),
+      env.admin.query("UPDATE payment_reviews SET note = 'Second.' WHERE payment_id = $1", [
+        paymentId,
+      ]),
     ).rejects.toMatchObject({ code: "23514" });
   });
 
@@ -537,10 +553,9 @@ describe("what the database allows", () => {
     const { paymentId } = await reviewed();
 
     await expect(
-      env.admin.query(
-        "UPDATE payment_reviews SET acknowledged_at = now() WHERE payment_id = $1",
-        [paymentId],
-      ),
+      env.admin.query("UPDATE payment_reviews SET acknowledged_at = now() WHERE payment_id = $1", [
+        paymentId,
+      ]),
     ).rejects.toMatchObject({ code: "23514" });
   });
 });

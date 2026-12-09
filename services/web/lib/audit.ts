@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS: readonly { readonly value: string; readonly label: s
   { value: "export.ledger", label: "Ledger exported" },
   { value: "export.reconciliation", label: "Reconciliation exported" },
   { value: "webhook.retried", label: "Webhook sent back" },
+  { value: "review.acknowledged", label: "Finding acknowledged" },
 ];
 
 /** An action in words; one this page does not know is shown as it was written, never hidden. */
@@ -69,6 +70,10 @@ function knownDetail(action: string, detail: Detail): string | undefined {
   if (action === "team.member_removed") {
     const role = text(detail.role);
     return role !== undefined ? `was ${role}` : undefined;
+  }
+  if (action === "review.acknowledged") {
+    const length = detail.note_length;
+    return typeof length === "number" ? `note of ${length} characters` : undefined;
   }
   if (action === "webhook.retried") {
     const eventId = text(detail.event_id);

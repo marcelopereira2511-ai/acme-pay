@@ -109,6 +109,18 @@ export const inboxEventSchema = z.object({
 });
 export type InboxEvent = z.infer<typeof inboxEventSchema>;
 
+// A payment that failed here and that the provider says was paid, for a person to decide (ADR 0040).
+export const reviewSchema = z.object({
+  payment_id: z.string(),
+  amount_minor: z.number().int(),
+  currency: z.string(),
+  found_at: z.string(),
+  last_seen_at: z.string(),
+  acknowledged_at: z.string().nullable(),
+  note: z.string().nullable(),
+});
+export type Review = z.infer<typeof reviewSchema>;
+
 // Agent evaluations. The agents service is a later phase; the dashboard screen
 // and this shape exist now, fed by seed data until the agents run.
 export const evalRunSchema = z.object({

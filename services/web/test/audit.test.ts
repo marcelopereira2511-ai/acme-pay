@@ -33,6 +33,7 @@ describe("naming an action", () => {
     expect(actionLabel("export.ledger")).toBe("Ledger exported");
     expect(actionLabel("export.reconciliation")).toBe("Reconciliation exported");
     expect(actionLabel("webhook.retried")).toBe("Webhook sent back");
+    expect(actionLabel("review.acknowledged")).toBe("Finding acknowledged");
   });
 
   it("shows an action it does not know as it was written, never hides it", () => {
@@ -53,6 +54,7 @@ describe("naming an action", () => {
       "export.ledger",
       "export.reconciliation",
       "webhook.retried",
+      "review.acknowledged",
     ]);
   });
 });
@@ -77,6 +79,13 @@ describe("describing what an entry says", () => {
       "evt_123, after 5 attempts",
     );
     expect(describeDetail("webhook.retried", { event_id: "evt_123" })).toBe("event_id: evt_123");
+  });
+
+  it("an acknowledged finding says how long the note is, never the note", () => {
+    expect(describeDetail("review.acknowledged", { note_length: 36 })).toBe(
+      "note of 36 characters",
+    );
+    expect(describeDetail("review.acknowledged", {})).toBe("");
   });
 
   it("a removal says which role the member had", () => {

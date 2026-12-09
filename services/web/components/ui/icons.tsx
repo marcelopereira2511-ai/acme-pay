@@ -121,6 +121,13 @@ export const LogOutIcon = (p: IconProps) => (
   </Base>
 );
 
+export const FlagIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M5 21V4" />
+    <path d="M5 4h11l-2 4 2 4H5" />
+  </Base>
+);
+
 export const ShieldIcon = (p: IconProps) => (
   <Base {...p}>
     <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z" />
