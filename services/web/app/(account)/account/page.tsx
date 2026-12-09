@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { PageHeader } from "../../../components/ui/PageHeader";
+import { getRecoveryCodeStatus, UnauthorizedError } from "../../../lib/api/client";
 import { accountState } from "../../../lib/api/session";
 import styles from "./account.module.css";
 import { DeleteAccountDialog } from "./delete-account-dialog";
@@ -36,6 +37,7 @@ export default async function AccountPage({ searchParams }: Props) {
     return <FinishDeleting />;
   }
   const count = state.me.memberships.length;
+  const codes = await recoveryCodesLine();
 
   return (
     <>
@@ -50,6 +52,7 @@ export default async function AccountPage({ searchParams }: Props) {
           </p>
         )}
         <PasswordCard />
+        <RecoveryCodesCard line={codes} />
 
         <Card
           title="Your data"
@@ -97,6 +100,42 @@ export default async function AccountPage({ searchParams }: Props) {
         </Card>
       </div>
     </>
+  );
+}
+
+/**
+ * One sentence about the recovery codes, or nothing when they could not be read: this page opens
+ * for everyone with a session and must not break because one number could not be fetched.
+ */
+async function recoveryCodesLine(): Promise<string | undefined> {
+  try {
+    const status = await getRecoveryCodeStatus();
+    if (status.remaining === 0) {
+      return "You have no recovery codes. If you lose your authenticator app, you will not be able to get back in.";
+    }
+    return `You have ${status.remaining} recovery ${status.remaining === 1 ? "code" : "codes"} left.`;
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      throw error;
+    }
+    console.error("recovery codes could not be read:", error instanceof Error ? error.name : "?");
+    return undefined;
+  }
+}
+
+function RecoveryCodesCard({ line }: { line: string | undefined }) {
+  return (
+    <Card
+      title="Recovery codes"
+      description="How you get back in if you lose your authenticator app."
+    >
+      <div className={styles.copy}>
+        <p>{line ?? "Your recovery codes could not be read right now."}</p>
+      </div>
+      <Button asChild variant="secondary" size="md">
+        <Link href="/account/recovery-codes">Manage recovery codes</Link>
+      </Button>
+    </Card>
   );
 }
 

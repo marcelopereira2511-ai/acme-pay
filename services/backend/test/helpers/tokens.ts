@@ -25,6 +25,8 @@ export interface TokenOptions {
   aal?: AssuranceLevel;
   /** When the second factor was verified. Omit for a session without one. */
   totpAt?: Date;
+  /** When the password was verified: omit for now, `null` for a session that never used one (a link). */
+  passwordAt?: Date | null;
   issuer?: string;
   audience?: string;
   expiresAt?: Date;
@@ -41,7 +43,10 @@ function toSeconds(date: Date): number {
 /** Issues a token shaped like the ones Supabase Auth issues for a signed-in user. */
 export async function issueToken(options: TokenOptions = {}): Promise<string> {
   const now = new Date();
-  const amr = [{ method: "password", timestamp: toSeconds(now) }];
+  const amr: { method: string; timestamp: number }[] = [];
+  if (options.passwordAt !== null) {
+    amr.push({ method: "password", timestamp: toSeconds(options.passwordAt ?? now) });
+  }
   if (options.totpAt !== undefined) {
     amr.push({ method: "totp", timestamp: toSeconds(options.totpAt) });
   }

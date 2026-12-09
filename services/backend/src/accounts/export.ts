@@ -9,6 +9,8 @@ export interface AccountExport {
   readonly memberships: readonly unknown[];
   readonly terms_acceptances: readonly unknown[];
   readonly consents: readonly unknown[];
+  /** When each recovery code was made and, if it was, spent. Never the codes or their hashes. */
+  readonly recovery_codes: readonly unknown[];
   /** What the person did: their audit entries. */
   readonly actions: readonly unknown[];
   /** What was done to the person (a role changed, say), without saying by whom. */
@@ -26,6 +28,7 @@ const NOTES = [
   "Your e-mail address, password and authenticator are held by the sign-in provider (Supabase), not by this service, and are not in this file.",
   "Actions and refunds carry your account's id and nothing else about you. They belong to the merchant's records and are kept for the periods in the retention policy.",
   "When you changed another member's role, that member's id and the roles are part of your action, and so are in this file. What others did to you is listed without their ids.",
+  "Recovery codes are listed by date only. The codes were shown to you once and what is kept is a one-way hash of each, which is not in this file.",
   "Payments, ledger entries and webhook events hold no personal data and are not included.",
 ];
 
@@ -67,6 +70,10 @@ export async function collectExport(
      WHERE user_id = $1 ORDER BY recorded_at, id`,
     [userId],
   );
+  const recoveryCodes = await client.query(
+    "SELECT created_at, used_at FROM recovery_codes WHERE user_id = $1 ORDER BY created_at, id",
+    [userId],
+  );
   const actions = await client.query(
     `SELECT merchant_id, action, target, detail, occurred_at FROM audit_log
      WHERE actor_user_id = $1 ORDER BY occurred_at DESC, id DESC LIMIT $2`,
@@ -91,6 +98,7 @@ export async function collectExport(
     memberships: memberships.rows,
     terms_acceptances: acceptances.rows,
     consents: consents.rows,
+    recovery_codes: recoveryCodes.rows,
     actions: cutActions.rows,
     actions_about_you: cutAboutYou.rows,
     refunds_requested: cutRefunds.rows,

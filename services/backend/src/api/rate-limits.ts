@@ -44,6 +44,10 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     // A person's whole data, and the end of their account: a few a minute is plenty.
     "GET /v1/me/export": 5,
     "POST /v1/me/erasure": 3,
+    // Each is a hash lookup a person makes by hand; guessing is hopeless (80 bits), so this is
+    // for the provider's sake and for noise, not the only barrier.
+    "POST /v1/me/authenticator-recovery": 5,
+    "POST /v1/me/recovery-codes": 5,
   },
 };
 
