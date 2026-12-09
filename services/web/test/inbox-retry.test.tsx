@@ -98,19 +98,25 @@ describe("sending a failed event back", () => {
     expect(actions.retryWebhook).toHaveBeenCalledWith(MERCHANT, "7", expect.anything());
   });
 
-  it("cannot be sent twice while the first is out", async () => {
+  it("cannot be sent twice while the first is out, and keeps the focus meanwhile", async () => {
     const pending = deferred<object>();
     actions.retryWebhook.mockReturnValue(pending.promise);
     renderTable("owner");
 
     const button = screen.getByRole("button", { name: /^retry/i });
+    button.focus();
     fireEvent.click(button);
-    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
+    await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
     fireEvent.click(button);
 
     expect(actions.retryWebhook).toHaveBeenCalledTimes(1);
     expect(button.textContent).toBe("Retrying…");
+    // Busy, not off: a disabled button drops the keyboard focus.
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
     await act(async () => pending.settle({}));
+    // React queues a second action behind the first: without the guard it would run now.
+    expect(actions.retryWebhook).toHaveBeenCalledTimes(1);
   });
 
   it("shows a refusal under the button and says it to a screen reader", async () => {
@@ -120,6 +126,31 @@ describe("sending a failed event back", () => {
     fireEvent.click(screen.getByRole("button", { name: /^retry/i }));
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/not allowed/i);
+  });
+
+  it("says a refusal in the live region too, which outlives the row that lost its button", async () => {
+    actions.retryWebhook.mockResolvedValue({ error: "This event is no longer failed." });
+    const view = render(
+      <InboxStatus>
+        <InboxTable events={[FAILED]} merchantId={MERCHANT} viewerRole="owner" />
+      </InboxStatus>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^retry/i }));
+    await screen.findByRole("alert");
+    // The refresh that follows a stale answer takes the button, and its message, away.
+    view.rerender(
+      <InboxStatus>
+        <InboxTable
+          events={[{ ...FAILED, status: "received" }]}
+          merchantId={MERCHANT}
+          viewerRole="owner"
+        />
+      </InboxStatus>,
+    );
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(liveRegion().textContent).toMatch(/no longer failed/i);
   });
 
   it("says it was done in the live region, which outlives the row", async () => {

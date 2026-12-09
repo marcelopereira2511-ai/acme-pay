@@ -92,9 +92,10 @@ export function registerWebhookRoutes(app: FastifyInstance, deps: ApiDependencie
     return withMerchantContext(deps.pool, request, "webhooks:retry", async (context) => {
       // One statement decides: only a failed row of this merchant matches, and of two people asking
       // at once the second waits for the first's row lock and then finds it is no longer failed.
-      // The worker takes it from here; the database allows nothing more than this (migration 0016).
+      // The worker takes it from here: the trigger makes it due now, and the database allows nothing
+      // more than this (migration 0016).
       const queued = await context.client.query<{ provider_event_id: string; attempts: number }>(
-        `UPDATE webhook_inbox SET status = 'received', next_attempt_at = now()
+        `UPDATE webhook_inbox SET status = 'received'
          WHERE id = $1 AND status = 'failed'
          RETURNING provider_event_id, attempts`,
         [id],

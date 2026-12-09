@@ -32,13 +32,20 @@ export function RetryButton({ merchantId, eventId, providerEventId }: Props) {
     {},
   );
 
-  // Say it was done, in the live region: the row's button is going away with the page's refresh
-  // (the event is not failed any more), and a message in the row would go with it.
+  // Say what happened in the live region, which outlives the row: when the answer is that the page
+  // was out of date (already sent back, deleted) the refresh takes this button away with the status
+  // that offered it, and a message under it would go with it. The same goes for a success.
   useEffect(() => {
-    if (state.done === true && handled.current !== state) {
+    if (handled.current === state) {
+      return;
+    }
+    if (state.done === true) {
       handled.current = state;
       sentBack.current = true;
       announce(`Event ${short} sent back to the worker.`);
+    } else if (state.error !== undefined) {
+      handled.current = state;
+      announce(state.error);
     }
   }, [state, announce, short]);
 
@@ -58,13 +65,17 @@ export function RetryButton({ merchantId, eventId, providerEventId }: Props) {
         type="button"
         variant="secondary"
         size="sm"
-        disabled={pending}
+        // Busy, not disabled: a button that turns off drops the keyboard focus (the guard is below).
+        aria-disabled={pending}
         aria-label={`${pending ? "Retrying" : "Retry"} event ${short}`}
-        onClick={() =>
+        onClick={() => {
+          if (pending) {
+            return;
+          }
           startTransition(() => {
             action();
-          })
-        }
+          });
+        }}
       >
         {pending ? "Retrying…" : "Retry"}
       </Button>

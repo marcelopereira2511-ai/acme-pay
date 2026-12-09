@@ -145,6 +145,40 @@ describe("the worker leaves a failed event where its merchant can see it", () =>
     expect(listed.filter((row) => row.status === "failed")).toHaveLength(1);
   });
 
+  test("so does one whose ledger check only fails when the worker forces the deferred checks", async () => {
+    // The ledger and state-machine checks are deferred; the worker fires them inside its savepoint
+    // (SET CONSTRAINTS ALL IMMEDIATE), after handling returned. That failure is tied to a payment too.
+    const shop = await createShop();
+    const payment = await createPayment(env, shop.developer);
+    await payAtProvider(env, payment);
+    const { eventId } = await postEvent(
+      env,
+      "checkout.session.completed",
+      sessionObject(payment, "complete", "paid"),
+    );
+    await env.admin.query(`
+      CREATE FUNCTION test_refuse_ledger() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'ledger refused by the test'; END $$`);
+    await env.admin.query(`
+      CREATE CONSTRAINT TRIGGER test_refuse_ledger AFTER INSERT ON ledger_entries
+      DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_refuse_ledger()`);
+    try {
+      for (let run = 0; run < INBOX_MAX_ATTEMPTS; run += 1) {
+        await env.runInbox();
+      }
+    } finally {
+      await env.admin.query("DROP TRIGGER test_refuse_ledger ON ledger_entries");
+      await env.admin.query("DROP FUNCTION test_refuse_ledger()");
+    }
+
+    expect(await inboxRecord(env, eventId)).toMatchObject({
+      status: "failed",
+      last_error: "ledger refused by the test",
+      merchant_id: shop.merchant.id,
+      payment_id: payment.id,
+    });
+  });
+
   test("another merchant does not see it", async () => {
     const shop = await createShop();
     const stranger = await createShop();
@@ -176,6 +210,24 @@ describe("repeating a failed event", () => {
       expect((await paymentDetail(env, shop.developer, failed.paymentId)).status).toBe("paid");
     },
   );
+
+  test("the worker takes it next: the retry makes it due now, whatever the row said", async () => {
+    const shop = await createShop();
+    const failed = await failedPaidEvent(shop);
+    await env.admin.query(
+      "UPDATE webhook_inbox SET next_attempt_at = now() + interval '30 days' WHERE id = $1",
+      [failed.inboxId],
+    );
+
+    await retry(shop.owner, failed.inboxId);
+
+    const row = await env.admin.query<{ due: boolean; recent: boolean }>(
+      `SELECT next_attempt_at <= now() AS due, next_attempt_at > now() - interval '1 minute' AS recent
+       FROM webhook_inbox WHERE id = $1`,
+      [failed.inboxId],
+    );
+    expect(row.rows[0]).toEqual({ due: true, recent: true });
+  });
 
   test("the time it was set aside is cleared, and stamped again when the worker finishes", async () => {
     const shop = await createShop();
@@ -228,6 +280,39 @@ describe("repeating a failed event", () => {
       status: "failed",
       attempts: INBOX_MAX_ATTEMPTS + 1,
     });
+    expect((await paymentDetail(env, shop.developer, payment.id)).status).toBe("open");
+  });
+
+  test("an event the provider does not back up is closed as ignored, and cannot be sent back again", async () => {
+    // The provider says the session is still open while the event says it is paid: not confirmed,
+    // so the worker ignores it. That is not "failed again": the row leaves the failed state.
+    const shop = await createShop();
+    const payment = await createPayment(env, shop.developer);
+    const { eventId } = await postEvent(
+      env,
+      "checkout.session.completed",
+      sessionObject(payment, "complete", "paid"),
+    );
+    const row = await env.admin.query<{ id: string }>(
+      `UPDATE webhook_inbox
+       SET status = 'failed', attempts = $2, merchant_id = $3, payment_id = $4,
+           processed_at = now(), last_error = 'x'
+       WHERE provider_event_id = $1
+       RETURNING id`,
+      [eventId, INBOX_MAX_ATTEMPTS, shop.merchant.id, payment.id],
+    );
+    const inboxId = row.rows[0]?.id ?? "";
+
+    const first = await retry(shop.owner, inboxId);
+    await env.runInbox();
+    const again = await retry(shop.owner, inboxId);
+
+    expect(first.status).toBe(200);
+    expect(await inboxRecord(env, eventId)).toMatchObject({
+      status: "ignored",
+      outcome: "not_confirmed_by_provider",
+    });
+    expect(again.status).toBe(409);
     expect((await paymentDetail(env, shop.developer, payment.id)).status).toBe("open");
   });
 
@@ -352,7 +437,7 @@ describe("what the database allows the API role to do to an inbox row", () => {
 
     const result = await asApp(shop.merchant.id, (client) =>
       client.query(
-        "UPDATE webhook_inbox SET status = 'received', next_attempt_at = now() WHERE id = $1 AND status = 'failed'",
+        "UPDATE webhook_inbox SET status = 'received' WHERE id = $1 AND status = 'failed'",
         [failed.inboxId],
       ),
     );
@@ -366,10 +451,7 @@ describe("what the database allows the API role to do to an inbox row", () => {
     const failed = await failedPaidEvent(shop);
 
     const result = await asApp(stranger.merchant.id, (client) =>
-      client.query(
-        "UPDATE webhook_inbox SET status = 'received', next_attempt_at = now() WHERE id = $1",
-        [failed.inboxId],
-      ),
+      client.query("UPDATE webhook_inbox SET status = 'received' WHERE id = $1", [failed.inboxId]),
     );
 
     expect(result.rowCount).toBe(0);
@@ -393,7 +475,7 @@ describe("what the database allows the API role to do to an inbox row", () => {
     );
 
     const result = await asApp(shop.merchant.id, (client) =>
-      client.query("UPDATE webhook_inbox SET next_attempt_at = now() WHERE id = $1", [
+      client.query("UPDATE webhook_inbox SET status = 'received' WHERE id = $1", [
         waiting.rows[0]?.id,
       ]),
     );
@@ -404,7 +486,7 @@ describe("what the database allows the API role to do to an inbox row", () => {
   test.each([
     ["mark it processed", "status = 'processed'"],
     ["mark it ignored", "status = 'ignored'"],
-    ["leave it failed under a new time", "status = 'failed', next_attempt_at = now()"],
+    ["leave it failed", "status = 'failed'"],
   ])("it cannot %s", async (_case, assignment) => {
     const shop = await createShop();
     const failed = await failedPaidEvent(shop);
@@ -419,6 +501,8 @@ describe("what the database allows the API role to do to an inbox row", () => {
 
   test.each([
     ["the attempts", "attempts = 0"],
+    ["the time the worker takes it, to jump the queue", "next_attempt_at = '-infinity'"],
+    ["the time the worker takes it, to park it for ever", "next_attempt_at = 'infinity'"],
     ["the payload", "payload = '{}'::jsonb"],
     ["the time it was set aside", "processed_at = NULL"],
     ["the error", "last_error = NULL"],
@@ -471,6 +555,24 @@ describe("the time an event was set aside cannot be forged", () => {
       [failed.inboxId],
     );
     expect(row.rows[0]?.processed_at).toBeNull();
+  });
+
+  test("sending it back also makes it due now, whatever the statement says", async () => {
+    const shop = await createShop();
+    const failed = await failedPaidEvent(shop);
+
+    await asSystem((client) =>
+      client.query(
+        "UPDATE webhook_inbox SET status = 'received', next_attempt_at = 'infinity' WHERE id = $1",
+        [failed.inboxId],
+      ),
+    );
+
+    const row = await env.admin.query<{ due: boolean }>(
+      "SELECT next_attempt_at <= now() AS due FROM webhook_inbox WHERE id = $1",
+      [failed.inboxId],
+    );
+    expect(row.rows[0]?.due).toBe(true);
   });
 
   test("without sending it back, the time still cannot be changed once set", async () => {

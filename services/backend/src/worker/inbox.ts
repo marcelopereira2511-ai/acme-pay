@@ -386,8 +386,14 @@ async function processNext(
     // A savepoint: if handling fails, what it wrote is undone, and the
     // failure itself is still recorded on the event's row.
     await client.query("SAVEPOINT handling");
+    // What is known of the event's payment once handling has returned: a failure after that point
+    // (the deferred checks below) is as attributable as one inside the handler.
+    let known: Located | undefined;
     try {
       const handled = await handle(client, provider, event);
+      if (handled.merchantId !== undefined && handled.paymentId !== undefined) {
+        known = { merchantId: handled.merchantId, paymentId: handled.paymentId };
+      }
       // The ledger and state-machine checks are DEFERRABLE and would otherwise
       // fire at COMMIT, outside this try, where a violation would roll the whole
       // run back and never count the attempt, leaving the event first in line
@@ -412,7 +418,7 @@ async function processNext(
       const attempts = event.attempts + 1;
       const isLastAttempt = attempts >= options.maxAttempts;
       const message = error instanceof Error ? error.message : "unknown error";
-      const located = error instanceof FailedAt ? error.located : undefined;
+      const located = error instanceof FailedAt ? error.located : known;
       // The merchant and payment are kept once known, so a row that is set aside for good can be seen
       // by the merchant it belongs to. A later failure that does not know them leaves them as they are.
       await client.query(

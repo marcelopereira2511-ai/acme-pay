@@ -4,7 +4,7 @@ import { StatusPill } from "../../../components/ui/StatusPill";
 import table from "../../../components/ui/table.module.css";
 import type { InboxEvent, Role } from "../../../lib/api/types";
 import { formatDateTime, formatRelative, inboxTone, label } from "../../../lib/format";
-import { canRetryWebhook, isRetryable } from "../../../lib/webhook-rules";
+import { canRetryWebhook, isRetryable, SHORT_EVENT_ID_LENGTH } from "../../../lib/webhook-rules";
 import { INBOX_TABLE_ID } from "./inbox-status";
 import { RetryButton } from "./retry-button";
 
@@ -44,7 +44,7 @@ export function InboxTable({ events, merchantId, viewerRole }: Props) {
           {events.map((event) => (
             <tr key={event.id}>
               <td className={table.nowrap}>
-                <CopyId value={event.provider_event_id} truncate={10} />
+                <CopyId value={event.provider_event_id} truncate={SHORT_EVENT_ID_LENGTH} />
               </td>
               <td className={table.nowrap}>{eventTypeLabel(event.event_type)}</td>
               <td>
