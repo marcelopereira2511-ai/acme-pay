@@ -24,6 +24,7 @@ export default async function PaymentsPage({
   searchParams: Promise<SearchParams>;
 }) {
   const { merchant } = await requireActive();
+  const mayCreate = canCreatePayment(merchant.role);
   const params = await searchParams;
   // A cursor that is not a single value is somebody's edit of the address: the first page.
   const cursor = typeof params.cursor === "string" ? params.cursor : undefined;
@@ -36,7 +37,7 @@ export default async function PaymentsPage({
         title="Payments"
         description="Every test-mode payment for this merchant, newest first."
         actions={
-          canCreatePayment(merchant.role) ? (
+          mayCreate ? (
             <NewPaymentDialog
               merchantId={merchant.merchant_id}
               idempotencyKey={crypto.randomUUID()}
@@ -55,7 +56,11 @@ export default async function PaymentsPage({
           ) : (
             <EmptyState
               title="No payments yet"
-              description="Payments created through the API, or with New payment, will appear here."
+              description={
+                mayCreate
+                  ? "Payments created through the API, or with New payment, will appear here."
+                  : "Payments created through the API will appear here."
+              }
             />
           )
         ) : (

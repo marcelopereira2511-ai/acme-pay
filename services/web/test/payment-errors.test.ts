@@ -11,22 +11,22 @@ describe("paymentFailure", () => {
     [422, "provider_rejected", "fresh", /refused/],
     [503, "provider_unavailable", "same", /not answering/],
     [409, "idempotency_in_progress", "same", /still being processed/],
+    [403, "terms_not_accepted", "edit", /terms/],
+    [403, "no_membership", "edit", /merchant/],
+    [400, "merchant_required", "edit", /merchant/],
+    [404, "not_found", "edit", /merchant/],
+    [400, "idempotency_key_required", "fresh", /could not be sent/],
     [0, "preview_unavailable", "edit", /preview/],
-  ] as const)("%s %s advises %s", (status, code, next, words) => {
-    const failure = paymentFailure(status, code);
+  ] as const)("%s %s advises %s", (_status, code, next, words) => {
+    const failure = paymentFailure(code);
 
     expect(failure.next).toBe(next);
     expect(failure.message).toMatch(words);
   });
 
   it("an answer that never came, or one nobody expected, may mean a payment exists: send the same request", () => {
-    for (const [status, code] of [
-      [0, "network"],
-      [0, "unreadable"],
-      [500, "error"],
-      [502, "whatever"],
-    ] as const) {
-      const failure = paymentFailure(status, code);
+    for (const code of ["network", "unreadable", "error", "whatever"]) {
+      const failure = paymentFailure(code);
 
       expect(failure.next).toBe("same");
       expect(failure.message).toMatch(/could not be confirmed/);
@@ -34,7 +34,7 @@ describe("paymentFailure", () => {
   });
 
   it("never shows what the API said, and does not find a code on the prototype", () => {
-    const failure = paymentFailure(400, "constructor");
+    const failure = paymentFailure("constructor");
 
     expect(failure.message).toMatch(/could not be confirmed/);
     expect(failure.next).toBe("same");

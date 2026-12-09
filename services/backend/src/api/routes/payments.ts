@@ -40,7 +40,13 @@ const HTTP_SERVICE_UNAVAILABLE = 503;
 const createSchema = z.strictObject({
   amount_minor: z.number().int().min(MIN_AMOUNT_MINOR).max(MAX_AMOUNT_MINOR),
   currency: z.enum(CURRENCIES),
-  description: z.string().trim().min(1).max(MAX_KEY_LENGTH),
+  description: z
+    .string()
+    .trim()
+    .min(1)
+    .max(MAX_KEY_LENGTH)
+    // A NUL is a 500 at the database, and the others hide or spoof what the dashboard shows.
+    .refine((text) => !hasControlCharacter(text), "a control character"),
 });
 
 const paramsSchema = z.strictObject({ paymentId: z.uuid() });

@@ -40,8 +40,9 @@ const fieldsSchema = z.object({
 });
 
 const BAD_FORM = "The form could not be read. Reload the page and try again.";
-const BAD_AMOUNT = "Enter an amount in euros such as 10.50, of at least 0.50.";
-const BAD_DESCRIPTION = "Enter a description of 1 to 255 characters, with no line breaks.";
+const BAD_AMOUNT = "Enter an amount in euros such as 10.50, between 0.50 and 1,000,000.00.";
+const BAD_DESCRIPTION =
+  "Enter a description of 1 to 255 characters, with no line breaks or invisible characters.";
 const STALE_MERCHANT =
   "This page shows a different merchant from the one you are acting for now. Reload the page.";
 
@@ -59,29 +60,41 @@ const STALE_MERCHANT =
  */
 export async function createPayment(
   shownMerchantId: string,
-  _previous: NewPaymentState,
+  previous: NewPaymentState,
   formData: FormData,
 ): Promise<NewPaymentState> {
+  // Once a payment may exist the form stays locked to that request until a payment under its key
+  // is over (`fresh`) or made: an answer that says nothing about it (a limit, a stale page, a form
+  // that could not be read) must not unlock fields that a retry under the same key must not change.
+  const stillLocked = previous.locked === true;
+  const carried: Pick<NewPaymentState, "key" | "locked"> = stillLocked
+    ? { key: previous.key, locked: true }
+    : {};
   const fields = fieldsSchema.safeParse({
     amount: formField(formData, "amount"),
     description: formField(formData, "description"),
     key: formField(formData, "key"),
   });
   if (!fields.success || !z.uuid().safeParse(shownMerchantId).success) {
-    return { error: BAD_FORM };
+    return { error: BAD_FORM, ...carried };
   }
   const { key } = fields.data;
   const { merchant } = await requireActive();
   if (merchant.merchant_id !== shownMerchantId) {
-    return { error: STALE_MERCHANT, key };
+    return { error: STALE_MERCHANT, key, ...(stillLocked ? { locked: true } : {}) };
   }
   const amountMinor = parseMoneyInput(fields.data.amount, PAYMENT_CURRENCY);
   if (amountMinor === undefined || amountMinor < MIN_AMOUNT_MINOR) {
-    return { error: BAD_AMOUNT, key, field: "amount" };
+    return { error: BAD_AMOUNT, key, field: "amount", ...(stillLocked ? { locked: true } : {}) };
   }
   const description = parseDescription(fields.data.description);
   if (!description.ok) {
-    return { error: BAD_DESCRIPTION, key, field: "description" };
+    return {
+      error: BAD_DESCRIPTION,
+      key,
+      field: "description",
+      ...(stillLocked ? { locked: true } : {}),
+    };
   }
 
   let result: Awaited<ReturnType<typeof postPayment>>;
@@ -103,7 +116,7 @@ export async function createPayment(
     revalidatePath(PAYMENTS_PATH);
     redirect(`${PAYMENTS_PATH}/${result.paymentId}`);
   }
-  const failure: PaymentFailure = paymentFailure(result.status, result.code);
+  const failure: PaymentFailure = paymentFailure(result.code);
   if (failure.next !== "edit") {
     // A payment row may exist now: let the list behind the dialog show it.
     revalidatePath(PAYMENTS_PATH);
@@ -111,6 +124,6 @@ export async function createPayment(
   return {
     error: failure.message,
     key: failure.next === "fresh" ? crypto.randomUUID() : key,
-    locked: failure.next === "same",
+    locked: failure.next === "same" || (stillLocked && failure.next === "edit"),
   };
 }

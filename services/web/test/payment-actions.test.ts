@@ -102,6 +102,13 @@ describe("createPayment", () => {
     },
   );
 
+  it("says both limits when the amount is outside them", async () => {
+    const state = await createPayment(MERCHANT, {}, form({ ...valid, amount: "2000000" }));
+
+    expect(state.error).toMatch(/0\.50/);
+    expect(state.error).toMatch(/1,000,000\.00/);
+  });
+
   it("takes the least the API takes", async () => {
     await destination(() => createPayment(MERCHANT, {}, form({ ...valid, amount: "0.50" })));
 
@@ -166,6 +173,37 @@ describe("createPayment", () => {
       const state = await createPayment(MERCHANT, {}, form(valid));
 
       expect(state).toMatchObject({ key: KEY, locked: true });
+    });
+
+    it("stays locked when a later answer says nothing about the payment that may exist", async () => {
+      const locked = { locked: true, key: KEY };
+
+      refuse(429, "rate_limited");
+      expect(await createPayment(MERCHANT, locked, form(valid))).toMatchObject({
+        key: KEY,
+        locked: true,
+      });
+
+      refuse(403, "terms_not_accepted");
+      expect(await createPayment(MERCHANT, locked, form(valid))).toMatchObject({ locked: true });
+
+      expect(
+        await createPayment("00000000-0000-4000-8000-0000000000ff", locked, form(valid)),
+      ).toMatchObject({ key: KEY, locked: true });
+
+      expect(await createPayment(MERCHANT, locked, form({ ...valid, key: "" }))).toMatchObject({
+        key: KEY,
+        locked: true,
+      });
+    });
+
+    it("unlocks, with a new key, once the payment under the old key is over", async () => {
+      refuse(422, "provider_rejected");
+
+      const state = await createPayment(MERCHANT, { locked: true, key: KEY }, form(valid));
+
+      expect(state.locked).toBe(false);
+      expect(state.key).not.toBe(KEY);
     });
 
     it("an answer that never came is the same: lock and resend", async () => {

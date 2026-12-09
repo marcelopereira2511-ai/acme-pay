@@ -39,6 +39,24 @@ const KNOWN: Readonly<Record<string, PaymentFailure>> = {
       "This request is still being processed. Wait a moment and press Create payment to send it again.",
     next: "same",
   },
+  // Raised before the key is claimed, so nothing was created.
+  terms_not_accepted: {
+    message: "Accept the current terms of service first, then try again.",
+    next: "edit",
+  },
+  no_membership: { message: "This account does not belong to a merchant.", next: "edit" },
+  merchant_required: {
+    message: "The merchant could not be chosen. Reload the page and try again.",
+    next: "edit",
+  },
+  not_found: {
+    message: "This merchant was not found. Reload the page and try again.",
+    next: "edit",
+  },
+  idempotency_key_required: {
+    message: "The form could not be sent as it was. Close this window and try again.",
+    next: "fresh",
+  },
   preview_unavailable: {
     message: "Creating payments is not available in the preview build.",
     next: "edit",
@@ -54,11 +72,11 @@ const UNKNOWN: PaymentFailure = {
 };
 
 /**
- * What to do about a refused or failed request. Only the status and the error's code are read:
- * the API's own message is never shown, so nothing it says (and nothing a proxy in between
+ * What to do about a refused or failed request. Only the error's code is read (a status that
+ * says no more than the code is not looked at): the API's own message is never shown, so nothing it says (and nothing a proxy in between
  * invents) can reach the page.
  */
-export function paymentFailure(_status: number, code: string): PaymentFailure {
+export function paymentFailure(code: string): PaymentFailure {
   // hasOwn: a code such as "constructor" must not find something on the prototype.
   return Object.hasOwn(KNOWN, code) ? (KNOWN[code] ?? UNKNOWN) : UNKNOWN;
 }

@@ -1,7 +1,15 @@
 "use client";
 
 import { Dialog } from "radix-ui";
-import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
+import {
+  type FormEvent,
+  startTransition,
+  useActionState,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { Button } from "../../../components/ui/Button";
 import form from "../../../components/ui/form.module.css";
 import { createPayment, type NewPaymentState } from "../../../lib/payment-actions";
@@ -47,6 +55,8 @@ function NewPaymentContent({ merchantId, idempotencyKey }: Props) {
   const [amount, setAmount] = useState("");
   const [description, setDescription] = useState("");
   const [key, setKey] = useState(idempotencyKey);
+  const amountField = useRef<HTMLInputElement>(null);
+  const descriptionField = useRef<HTMLInputElement>(null);
 
   const [state, action, pending] = useActionState<NewPaymentState, FormData>(
     async (previous, data) => {
@@ -70,7 +80,23 @@ function NewPaymentContent({ merchantId, idempotencyKey }: Props) {
     });
   };
 
+  // A refusal about a field: put the cursor in it, so a keyboard user is not left on a button that
+  // was disabled under them. Not for a refusal about nothing in particular.
+  useEffect(() => {
+    if (state.error === undefined) {
+      return;
+    }
+    if (state.field === "amount") {
+      amountField.current?.focus();
+    } else if (state.field === "description") {
+      descriptionField.current?.focus();
+    }
+  }, [state]);
+
   const locked = state.locked === true;
+  // While a request is out the fields are what was sent: changing them would make a lock after a
+  // failed answer show text that was never sent.
+  const fixed = locked || pending;
   const errorId = `${id}-error`;
   const aboutAmount = state.field === "amount";
   const aboutDescription = state.field === "description";
@@ -95,13 +121,14 @@ function NewPaymentContent({ merchantId, idempotencyKey }: Props) {
           </label>
           <input
             id={`${id}-amount`}
+            ref={amountField}
             className={form.input}
             inputMode="decimal"
             autoComplete="off"
             placeholder="10.50"
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
-            readOnly={locked}
+            readOnly={fixed}
             required
             aria-invalid={aboutAmount}
             aria-describedby={aboutAmount ? errorId : undefined}
@@ -113,12 +140,13 @@ function NewPaymentContent({ merchantId, idempotencyKey }: Props) {
           </label>
           <input
             id={`${id}-description`}
+            ref={descriptionField}
             className={form.input}
             autoComplete="off"
             maxLength={MAX_DESCRIPTION_LENGTH}
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            readOnly={locked}
+            readOnly={fixed}
             required
             aria-invalid={aboutDescription}
             aria-describedby={aboutDescription ? errorId : undefined}

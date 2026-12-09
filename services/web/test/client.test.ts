@@ -772,6 +772,10 @@ describe("creating a payment", () => {
     const headers = new Headers(init.headers);
     expect(headers.get("x-merchant-id")).toBe(MERCHANT_ID);
     expect(headers.get("idempotency-key")).toBe(KEY);
+    expect(headers.get("authorization")).toBe("Bearer test-token");
+    expect(init.cache).toBe("no-store");
+    // It gives up after a while, instead of waiting for ever for a provider that does not answer.
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(String(init.body))).toEqual({
       amount_minor: 1050,
       currency: "EUR",

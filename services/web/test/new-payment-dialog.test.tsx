@@ -114,6 +114,51 @@ describe("NewPaymentDialog", () => {
     expect(screen.getByText(/locked to the request/i)).toBeDefined();
   });
 
+  it("puts the cursor in the field that was refused", async () => {
+    action.createPayment.mockResolvedValue({
+      error: "Check the amount.",
+      key: KEY,
+      field: "amount",
+    });
+    await openDialog();
+    descriptionField().focus();
+
+    await fillAndSubmit("abc");
+
+    await screen.findByRole("alert");
+    expect(document.activeElement).toBe(amountField());
+  });
+
+  it("sends the same key and the same fields again after a lock", async () => {
+    action.createPayment.mockResolvedValue({ error: "Not confirmed.", key: KEY, locked: true });
+    await openDialog();
+    await fillAndSubmit("10.50", "Order 42");
+    await screen.findByRole("alert");
+
+    await act(async () => {
+      fireEvent.click(submitButton());
+    });
+
+    expect(sent(1).get("key")).toBe(KEY);
+    expect(sent(1).get("amount")).toBe("10.50");
+    expect(sent(1).get("description")).toBe("Order 42");
+  });
+
+  it("cannot be edited while the request is out", async () => {
+    let finish: (state: object) => void = () => {};
+    action.createPayment.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await openDialog();
+    await fillAndSubmit();
+
+    expect(amountField().readOnly).toBe(true);
+    expect(descriptionField().readOnly).toBe(true);
+    await act(async () => finish({}));
+  });
+
   it("cannot be sent twice while the request is out", async () => {
     let finish: (state: object) => void = () => {};
     action.createPayment.mockReturnValue(
