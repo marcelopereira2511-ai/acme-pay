@@ -15,6 +15,9 @@ const schedulerEnvSchema = z.object({
   WORKER_URL: z.url(),
   WORKER_TASK_TOKEN: z.string().min(MIN_TOKEN_LENGTH),
   QUEUE_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(MAX_INTERVAL_SECONDS).default(2),
+  // Deliveries wait on other people's servers, so they have a loop of their own: a slow receiver
+  // must not delay the inbox and the outbox.
+  DELIVERY_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(MAX_INTERVAL_SECONDS).default(5),
   RECONCILE_INTERVAL_SECONDS: z.coerce.number().int().min(1).max(MAX_INTERVAL_SECONDS).default(60),
   // Retention is housekeeping: hourly is plenty, and a day is the longest worth asking for.
   RETENTION_INTERVAL_SECONDS: z.coerce
@@ -63,11 +66,13 @@ function every(intervalSeconds: number, tasks: readonly string[]): void {
   void run();
 }
 
-every(env.QUEUE_INTERVAL_SECONDS, ["inbox", "outbox", "deliveries"]);
+every(env.QUEUE_INTERVAL_SECONDS, ["inbox", "outbox"]);
+every(env.DELIVERY_INTERVAL_SECONDS, ["deliveries"]);
 every(env.RECONCILE_INTERVAL_SECONDS, ["reconcile"]);
 every(env.RETENTION_INTERVAL_SECONDS, ["retention"]);
 log("info", "scheduler started", {
   queue_interval_seconds: env.QUEUE_INTERVAL_SECONDS,
+  delivery_interval_seconds: env.DELIVERY_INTERVAL_SECONDS,
   reconcile_interval_seconds: env.RECONCILE_INTERVAL_SECONDS,
   retention_interval_seconds: env.RETENTION_INTERVAL_SECONDS,
 });

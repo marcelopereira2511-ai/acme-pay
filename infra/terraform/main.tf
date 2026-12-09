@@ -173,7 +173,8 @@ locals {
     agents = [google_service_account.service["api"].member]
   }
 
-  # The worker's routes and how often the scheduler calls each.
+  # The worker's routes and how often the scheduler calls each. A run of deliveries stops starting
+  # sends after WEBHOOK_RUN_BUDGET_MS (25 s by default), inside the 60 s the scheduler waits.
   worker_tasks = {
     inbox      = "* * * * *"
     outbox     = "* * * * *"

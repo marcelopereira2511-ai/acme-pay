@@ -67,9 +67,10 @@ await runService(loadWorkerConfig, (config) => {
     },
     outbox: { limit: config.WORKER_BATCH_SIZE, retryBaseSeconds: config.RETRY_BASE_SECONDS },
     deliveries: {
-      limit: config.WORKER_BATCH_SIZE,
+      limit: config.WEBHOOK_BATCH_SIZE,
       maxAttempts: config.WEBHOOK_MAX_ATTEMPTS,
       retryBaseSeconds: config.WEBHOOK_RETRY_BASE_SECONDS,
+      runBudgetMs: config.WEBHOOK_RUN_BUDGET_MS,
       signingKey: config.WEBHOOK_SIGNING_KEY,
       // Plain http, and the machine itself, only on a development machine.
       sender: {

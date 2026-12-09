@@ -58,9 +58,14 @@ export function buildWorkerServer(config: Config, deps: WorkerDependencies): Fas
         data: await publishOutbox(deps.pool, deps.publisher, deps.outbox),
       }));
 
-      tasks.post("/deliveries", async () => ({
-        data: await deliverWebhooks(deps.pool, deps.deliveries),
-      }));
+      tasks.post("/deliveries", async (request) => {
+        const summary = await deliverWebhooks(deps.pool, deps.deliveries, (detail, message) =>
+          request.log.warn(detail, message),
+        );
+        // Counts only: nothing about a delivery's body or address is logged.
+        request.log.info(summary, "delivery run");
+        return { data: summary };
+      });
 
       tasks.post("/reconcile", async (request) => ({
         data: await reconcile(deps.pool, deps.provider, deps.reconcile, (detail, message) =>
