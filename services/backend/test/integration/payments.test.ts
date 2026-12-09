@@ -297,6 +297,12 @@ describe("request validation", () => {
     ["an amount above the limit", { ...validBody, amount_minor: 100_000_001 }],
     ["a currency that is not supported", { ...validBody, currency: "USD" }],
     ["an empty description", { ...validBody, description: "   " }],
+    ["a description with a NUL", { ...validBody, description: "Order\u000042" }],
+    ["a description with a line break", { ...validBody, description: "Order\n42" }],
+    [
+      "a description with a right-to-left override",
+      { ...validBody, description: "Order \u202e42" },
+    ],
     ["a merchant_id in the body", { ...validBody, merchant_id: randomUUID() }],
     ["a status in the body", { ...validBody, status: "paid" }],
   ])("refuses %s", async (_case, body) => {

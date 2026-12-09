@@ -107,6 +107,8 @@ export async function eraseAccountData(
   const consents = await client.query("DELETE FROM consents WHERE user_id = $1", [userId]);
   // Invitations made for this person (ADR 0034): they name only the provider's id for the account.
   await client.query("DELETE FROM invitations WHERE invited_user_id = $1", [userId]);
+  // Recovery codes (ADR 0036): hashes tied to the person's id, of no use without their account.
+  await client.query("DELETE FROM recovery_codes WHERE user_id = $1", [userId]);
   await client.query(
     "INSERT INTO erased_accounts (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
     [userId],

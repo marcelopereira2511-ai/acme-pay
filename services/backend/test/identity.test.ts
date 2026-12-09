@@ -23,7 +23,40 @@ describe("token verification", () => {
       userId,
       assuranceLevel: "aal1",
       secondFactorVerifiedAt: undefined,
+      passwordVerifiedAt: expect.any(Date),
     });
+  });
+
+  test("reads when the password was verified from the amr claim", async () => {
+    const passwordAt = new Date("2026-11-15T09:30:00Z");
+    const token = await issueToken({ passwordAt });
+
+    const identity = await testVerifier(token);
+
+    expect(identity.passwordVerifiedAt).toEqual(passwordAt);
+  });
+
+  test("a session that came from a link has no password time", async () => {
+    const token = await issueToken({ passwordAt: null });
+
+    const identity = await testVerifier(token);
+
+    expect(identity.passwordVerifiedAt).toBeUndefined();
+  });
+
+  test("the password time is the latest of several, not the first", async () => {
+    const token = await issueToken({
+      claims: {
+        amr: [
+          { method: "password", timestamp: 1_700_000_000 },
+          { method: "password", timestamp: 1_700_000_900 },
+        ],
+      },
+    });
+
+    const identity = await testVerifier(token);
+
+    expect(identity.passwordVerifiedAt).toEqual(new Date(1_700_000_900 * 1000));
   });
 
   test("reads when the second factor was verified from the amr claim", async () => {

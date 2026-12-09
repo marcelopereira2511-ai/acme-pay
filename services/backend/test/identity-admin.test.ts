@@ -300,3 +300,174 @@ describe("inviting a person through the identity provider", () => {
     );
   });
 });
+
+describe("removing a person's authenticators through the identity provider", () => {
+  const factor = (id: string, type = "totp", status = "verified") => ({
+    id,
+    factor_type: type,
+    status,
+  });
+
+  const FACTOR_MISSING = JSON.stringify({ error_code: "mfa_factor_not_found", msg: "gone" });
+
+  /**
+   * Lists the given factors until a deletion has been asked for, and then lists none (what the
+   * provider would do), unless `keep` says it keeps them whatever is asked. Every deletion is
+   * answered with the given status and body.
+   */
+  function provider(
+    factors: unknown,
+    deleteStatus = 200,
+    options: { keep?: boolean; deleteBody?: string } = {},
+  ): Respond {
+    let deleted = false;
+    return (_url, init) => {
+      if (init.method === "DELETE") {
+        deleted = true;
+        return new Response(options.deleteBody ?? "{}", { status: deleteStatus });
+      }
+      const shown = deleted && options.keep !== true ? [] : factors;
+      return new Response(JSON.stringify(shown), { status: 200 });
+    };
+  }
+
+  test("lists the user's factors and deletes each at the issuer's own admin address", async () => {
+    const userId = randomUUID();
+    const [first, second] = [randomUUID(), randomUUID()];
+    const { admin, calls } = adminWith(
+      provider([factor(first), factor(second, "totp", "unverified")]),
+    );
+
+    const removed = await admin.removeAuthenticators(userId);
+
+    expect(removed).toBe(2);
+    expect(calls.map((call) => [call.init.method ?? "GET", call.url])).toEqual([
+      ["GET", `${ISSUER}/admin/users/${userId}/factors`],
+      ["DELETE", `${ISSUER}/admin/users/${userId}/factors/${first}`],
+      ["DELETE", `${ISSUER}/admin/users/${userId}/factors/${second}`],
+      // Read back: success is a list with nothing in it.
+      ["GET", `${ISSUER}/admin/users/${userId}/factors`],
+    ]);
+  });
+
+  test("removes every kind of factor, so the person can start again from nothing", async () => {
+    const { admin, calls } = adminWith(
+      provider([factor(randomUUID(), "phone"), factor(randomUUID(), "webauthn")]),
+    );
+
+    expect(await admin.removeAuthenticators(randomUUID())).toBe(2);
+    expect(calls.filter((call) => call.init.method === "DELETE")).toHaveLength(2);
+  });
+
+  test("a user with no factors costs one call and removes none", async () => {
+    const { admin, calls } = adminWith(provider([]));
+
+    expect(await admin.removeAuthenticators(randomUUID())).toBe(0);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("a factor that the provider says is already gone counts as removed", async () => {
+    const { admin } = adminWith(
+      provider([factor(randomUUID())], 404, { deleteBody: FACTOR_MISSING }),
+    );
+
+    expect(await admin.removeAuthenticators(randomUUID())).toBe(1);
+  });
+
+  test.each([
+    ["no body", ""],
+    ["a page of HTML, as a proxy in front would answer", "<html>not found</html>"],
+    ["another error code", JSON.stringify({ error_code: "user_not_found" })],
+  ])("a 404 with %s is not taken for a factor already gone", async (_label, body) => {
+    const { admin } = adminWith(provider([factor(randomUUID())], 404, { deleteBody: body }));
+
+    const error = await admin.removeAuthenticators(randomUUID()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect((error as IdentityAdminError).status).toBe(404);
+  });
+
+  test("answers that look like success are not success while a factor is still listed", async () => {
+    const { admin } = adminWith(provider([factor(randomUUID())], 200, { keep: true }));
+
+    const error = await admin.removeAuthenticators(randomUUID()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect(String((error as Error).message)).toMatch(/still there/);
+  });
+
+  test("sends the key as the other admin calls do and refuses a redirect", async () => {
+    const { admin, calls } = adminWith(provider([factor(randomUUID())]));
+
+    await admin.removeAuthenticators(randomUUID());
+
+    for (const call of calls) {
+      const headers = new Headers(call.init.headers);
+      expect(headers.get("apikey")).toBe(SECRET);
+      expect(headers.get("authorization")).toBeNull();
+      expect(call.init.redirect).toBe("error");
+    }
+  });
+
+  test.each(["not-a-uuid", "../../auth/v1/admin/users", ""])(
+    "refuses a user id that is not a uuid, %j, without calling out",
+    async (userId) => {
+      const { admin, calls } = adminWith(provider([]));
+
+      await expect(admin.removeAuthenticators(userId)).rejects.toBeInstanceOf(IdentityAdminError);
+      expect(calls).toHaveLength(0);
+    },
+  );
+
+  test("never puts a factor id that is not a uuid into a path", async () => {
+    const { admin, calls } = adminWith(provider([factor("../../users")]));
+
+    await expect(admin.removeAuthenticators(randomUUID())).rejects.toBeInstanceOf(
+      IdentityAdminError,
+    );
+    expect(calls.filter((call) => call.init.method === "DELETE")).toHaveLength(0);
+  });
+
+  test.each([
+    ["a list that is an error", () => new Response("{}", { status: 500 })],
+    ["a list that is not JSON", () => new Response("<html>", { status: 200 })],
+    ["a list that is not a list", () => new Response('{"factors":1}', { status: 200 })],
+  ])("%s is a failure that does not name the key", async (_label, respond) => {
+    const { admin } = adminWith(respond);
+
+    const error = await admin.removeAuthenticators(randomUUID()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect(String((error as Error).message)).not.toContain(SECRET);
+  });
+
+  test("a refused deletion is a failure, and the ones after it are not tried", async () => {
+    const { admin, calls } = adminWith(provider([factor(randomUUID()), factor(randomUUID())], 500));
+
+    const error = await admin.removeAuthenticators(randomUUID()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect((error as IdentityAdminError).status).toBe(500);
+    expect(calls.filter((call) => call.init.method === "DELETE")).toHaveLength(1);
+  });
+
+  test("a list far longer than a person's factors is refused", async () => {
+    const { admin } = adminWith(
+      () => new Response(JSON.stringify([{ pad: "x".repeat(70_000) }]), { status: 200 }),
+    );
+
+    await expect(admin.removeAuthenticators(randomUUID())).rejects.toBeInstanceOf(
+      IdentityAdminError,
+    );
+  });
+
+  test("an unreachable provider is a failure too", async () => {
+    const { admin } = adminWith(() => {
+      throw new TypeError("fetch failed");
+    });
+
+    await expect(admin.removeAuthenticators(randomUUID())).rejects.toBeInstanceOf(
+      IdentityAdminError,
+    );
+  });
+});

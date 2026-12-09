@@ -17,11 +17,15 @@ import {
   deleteTeamMember,
   getExport,
   getMe,
+  getRecoveryCodeStatus,
   listPayments,
   patchTeamRole,
+  postAuthenticatorRecovery,
   postErasure,
   postInvitation,
   postMerchant,
+  postPayment,
+  postRecoveryCodes,
   postRefund,
   UnauthorizedError,
 } from "../lib/api/client";
@@ -630,6 +634,194 @@ describe("changes made through the API", () => {
     );
 
     expect(await answerInvitation(INVITATION, "accept")).toEqual({
+      ok: false,
+      status: 0,
+      code: "network",
+    });
+  });
+});
+
+describe("the recovery codes calls", () => {
+  const CODES = Array.from({ length: 10 }, (_, index) => `ABCD-EFGH-JKLM-NP${index}Q`);
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for a new set as the person, naming nobody and no merchant, and gives the codes back", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ data: { codes: CODES } }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await postRecoveryCodes();
+
+    expect(result).toEqual({ ok: true, codes: CODES });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.test/v1/me/recovery-codes");
+    expect(init.method).toBe("POST");
+    expect(init.body).toBeUndefined();
+    expect(new Headers(init.headers).get("x-merchant-id")).toBeNull();
+    expect(init.cache).toBe("no-store");
+  });
+
+  it("keeps only the status and the code of a refusal", async () => {
+    respondWith({ error: { code: "step_up_required", message: "words" } }, 403);
+
+    expect(await postRecoveryCodes()).toEqual({
+      ok: false,
+      status: 403,
+      code: "step_up_required",
+    });
+  });
+
+  it.each([
+    ["no codes", { data: {} }],
+    ["codes that are not text", { data: { codes: [1, 2] } }],
+    ["text that is not a code", { data: { codes: ["<script>"] } }],
+    ["an empty list", { data: { codes: [] } }],
+    ["not an envelope", null],
+  ])("does not hand out %s as a success", async (_label, body) => {
+    respondWith(body, 201);
+
+    const result = await postRecoveryCodes();
+
+    expect(result).toEqual({ ok: false, status: 0, code: "unreadable" });
+  });
+
+  it("treats a 401 as the sign-in's to handle", async () => {
+    respondWith({ error: { code: "unauthenticated", message: "x" } }, 401);
+
+    await expect(postRecoveryCodes()).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("reports a network failure as status 0", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    expect(await postRecoveryCodes()).toEqual({ ok: false, status: 0, code: "network" });
+  });
+
+  it("spends a code by sending it, and only it", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await postAuthenticatorRecovery("ABCD-EFGH-JKLM-NPQR", "fresh-token");
+
+    expect(result).toEqual({ ok: true });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    // The token it was given, not the one in the session's cookies.
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer fresh-token");
+    expect(url).toBe("http://api.test/v1/me/authenticator-recovery");
+    expect(JSON.parse(String(init.body))).toEqual({ code: "ABCD-EFGH-JKLM-NPQR" });
+  });
+
+  it("reads how many codes are left, and when they were made", async () => {
+    respondWith({ data: { remaining: 7, created_at: "2026-12-09T10:00:00.000Z" } });
+
+    expect(await getRecoveryCodeStatus()).toEqual({
+      remaining: 7,
+      created_at: "2026-12-09T10:00:00.000Z",
+    });
+  });
+
+  it("refuses a date that is not a date, which would break the page that shows it", async () => {
+    respondWith({ data: { remaining: 7, created_at: "yesterday" } });
+
+    await expect(getRecoveryCodeStatus()).rejects.toThrow();
+  });
+
+  it("reads no codes as none", async () => {
+    respondWith({ data: { remaining: 0, created_at: null } });
+
+    expect(await getRecoveryCodeStatus()).toEqual({ remaining: 0, created_at: null });
+  });
+});
+
+describe("creating a payment", () => {
+  const PAYMENT = "44444444-4444-4444-8444-444444444444";
+  const KEY = "11111111-1111-4111-8111-111111111111";
+  const input = { amountMinor: 1050, currency: "EUR", description: "Order 42" };
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("asks the API for the merchant, with the key, and gives back the payment's id", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response(JSON.stringify({ data: { id: PAYMENT } }), { status: 201 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await postPayment(MERCHANT_ID, input, KEY);
+
+    expect(result).toEqual({ ok: true, paymentId: PAYMENT });
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("http://api.test/v1/payments");
+    expect(init.method).toBe("POST");
+    const headers = new Headers(init.headers);
+    expect(headers.get("x-merchant-id")).toBe(MERCHANT_ID);
+    expect(headers.get("idempotency-key")).toBe(KEY);
+    expect(headers.get("authorization")).toBe("Bearer test-token");
+    expect(init.cache).toBe("no-store");
+    // It gives up after a while, instead of waiting for ever for a provider that does not answer.
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(JSON.parse(String(init.body))).toEqual({
+      amount_minor: 1050,
+      currency: "EUR",
+      description: "Order 42",
+    });
+  });
+
+  it("keeps only the status and the code of a refusal", async () => {
+    respondWith({ error: { code: "provider_rejected", message: "words" } }, 422);
+
+    expect(await postPayment(MERCHANT_ID, input, KEY)).toEqual({
+      ok: false,
+      status: 422,
+      code: "provider_rejected",
+    });
+  });
+
+  it.each([
+    ["no id", { data: {} }],
+    ["an id that is not one", { data: { id: "../../x" } }],
+    ["no envelope", null],
+  ])("a success with %s is not taken for one: the payment may exist", async (_l, body) => {
+    respondWith(body, 201);
+
+    expect(await postPayment(MERCHANT_ID, input, KEY)).toEqual({
+      ok: false,
+      status: 0,
+      code: "unreadable",
+    });
+  });
+
+  it("treats a 401 as the sign-in's to handle", async () => {
+    respondWith({ error: { code: "unauthenticated", message: "x" } }, 401);
+
+    await expect(postPayment(MERCHANT_ID, input, KEY)).rejects.toBeInstanceOf(UnauthorizedError);
+  });
+
+  it("reports an answer that never came as status 0", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("fetch failed");
+      }),
+    );
+
+    expect(await postPayment(MERCHANT_ID, input, KEY)).toEqual({
       ok: false,
       status: 0,
       code: "network",

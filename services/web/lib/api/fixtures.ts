@@ -343,6 +343,8 @@ export const sampleMyInvitations: MyInvitation[] = [
   },
 ];
 
+export const sampleRecoveryCodeStatus = { remaining: 10, created_at: minutesAgo(60 * 24 * 3) };
+
 export const sampleAudit: AuditEntry[] = [
   {
     id: "412",
