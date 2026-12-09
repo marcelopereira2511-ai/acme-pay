@@ -549,6 +549,15 @@ export function answerInvitation(id: string, verb: "accept" | "decline"): Promis
   return mutate({ method: "POST", path: `/me/invitations/${encodeURIComponent(id)}/${verb}` });
 }
 
+/** Sends a failed webhook of the merchant back to the worker. The API decides whether the caller may. */
+export function postWebhookRetry(merchantId: string, eventId: string): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: `/webhooks/inbox/${encodeURIComponent(eventId)}/retry`,
+    merchantId,
+  });
+}
+
 /** Gives a member of the team another role. The API decides whether the caller may. */
 export function patchTeamRole(merchantId: string, userId: string, role: Role): Promise<TeamResult> {
   return mutate({

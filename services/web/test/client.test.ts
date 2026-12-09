@@ -27,6 +27,7 @@ import {
   postPayment,
   postRecoveryCodes,
   postRefund,
+  postWebhookRetry,
   UnauthorizedError,
 } from "../lib/api/client";
 import { samplePayments } from "../lib/api/fixtures";
@@ -585,6 +586,27 @@ describe("changes made through the API", () => {
     expect(calls[0]?.init.body).toBe(JSON.stringify({ email: "p@example.com", role: "analyst" }));
     expect(calls[1]?.url).toBe(`http://api.test/v1/invitations/${INVITATION}`);
     expect(calls[1]?.init.method).toBe("DELETE");
+  });
+
+  it("sending a failed webhook back posts to its own path, for the merchant, without a body", async () => {
+    const calls = capture(200);
+
+    const result = await postWebhookRetry(MERCHANT_ID, "42");
+
+    expect(result).toEqual({ ok: true });
+    expect(calls[0]?.url).toBe("http://api.test/v1/webhooks/inbox/42/retry");
+    expect(calls[0]?.init.method).toBe("POST");
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
+    expect(calls[0]?.init.body).toBeUndefined();
+  });
+
+  it("encodes the webhook id too", async () => {
+    const calls = capture(200);
+
+    await postWebhookRetry(MERCHANT_ID, "../../team?x=1");
+
+    expect(calls[0]?.url).toBe("http://api.test/v1/webhooks/inbox/..%2F..%2Fteam%3Fx%3D1/retry");
   });
 
   it("encodes what it puts in a path, so an id cannot change the path", async () => {

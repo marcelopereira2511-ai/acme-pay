@@ -548,7 +548,9 @@ describe("who can see and touch the inbox", () => {
       `INSERT INTO webhook_inbox (provider_event_id, event_type, payload, provider_created_at)
        VALUES ('evt_planted', 'checkout.session.completed', '{}', now())`,
     ],
-    ["requeue an event", "UPDATE webhook_inbox SET status = 'received'"],
+    // Sending a failed event back is allowed since ADR 0039 (webhook-retry.test.ts); what a person
+    // cannot do is rewrite how often it was tried.
+    ["rewind an event's attempts", "UPDATE webhook_inbox SET attempts = 0"],
     ["read the outbox", "SELECT * FROM outbox_events"],
     ["mark the outbox published", "UPDATE outbox_events SET published_at = now()"],
   ])("the API's role cannot %s", async (_case, sql) => {
@@ -714,6 +716,17 @@ describe("the webhook inbox read API", () => {
     expect(second.data).toHaveLength(1);
     expect(seen.size).toBe(3);
     expect(second.next_cursor).toBeNull();
+  });
+
+  test.each([
+    ["letters", "abc"],
+    ["a sign", "-1"],
+    ["nothing", ""],
+    ["a number past bigint", "99999999999999999999"],
+  ])("a cursor of %s is a bad request, not a server error", async (_case, cursor) => {
+    const answer = await inbox(developer, `?cursor=${cursor}`);
+
+    expect(answer.statusCode).toBe(400);
   });
 
   test("an analyst may read the inbox; another merchant sees none of it", async () => {
