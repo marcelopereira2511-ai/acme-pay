@@ -34,6 +34,7 @@ export function testApiDeps(overrides: Partial<ApiDependencies> = {}): ApiDepend
     stepUpMaxAgeSeconds: 300,
     provider: unusedProvider,
     publicWebUrl: "https://dashboard.example.com",
+    webhooks: { signingKey: "unit-test-webhook-signing-key-0123456789", allowInsecureLocal: false },
     ...overrides,
   };
 }

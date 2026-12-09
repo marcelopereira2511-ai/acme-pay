@@ -110,6 +110,7 @@ describe("the API's settings for the agents service", () => {
     AUTH_JWKS_URL: "https://abc.supabase.co/auth/v1/.well-known/jwks.json",
     STRIPE_SECRET_KEY: "sk_test_abc123",
     PUBLIC_WEB_URL: "http://localhost:3000",
+    WEBHOOK_SIGNING_KEY: "local-webhook-signing-key-not-a-secret-0123456789",
   };
 
   test("is optional, and on the laptop needs a token with it", () => {
@@ -120,7 +121,12 @@ describe("the API's settings for the agents service", () => {
   });
 
   test("in the cloud is https and uses the API's identity, never a token", () => {
-    const cloud = { ...base, RUNTIME: "cloud", REDIS_URL: "rediss://r:6380" };
+    const cloud = {
+      ...base,
+      RUNTIME: "cloud",
+      REDIS_URL: "rediss://r:6380",
+      WEBHOOK_SIGNING_KEY: Buffer.alloc(32, 5).toString("base64"),
+    };
     expect(() => loadApiConfig({ ...cloud, AGENTS_URL: "http://agents.run.app" })).toThrow(
       "AGENTS_URL",
     );

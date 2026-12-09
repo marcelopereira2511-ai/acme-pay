@@ -1,6 +1,6 @@
 # 0041. Outbound webhooks
 
-- Status: accepted; built so far: the delivery core (PR 76) and, on its own branch and not yet merged, the tables, the fan-out trigger, the worker task and the retention (migration 0018); the routes, the signing key in the API and the screens follow and amend this record as they land
+- Status: accepted; built so far: the delivery core (PR 76), the tables, the fan-out trigger, the worker task and the retention (migration 0018, PR 77) and the routes (this record, third part); the screens follow and amend it as they land
 - Date: 2026-12-09
 
 ## Context
@@ -40,6 +40,14 @@ This record decides the whole feature; the first pull request is the part that c
 
 **Delivery is at least once.** The row is locked, the request is made and the outcome is committed in one transaction: two workers never send the same delivery at once, but a worker that dies after the receiver answered and before the commit leaves the delivery pending, and it is sent again with the same `webhook-id`. A receiver tells a repeat by that id, as the providers' own documentation asks. Exactly once would need the receiver's cooperation, and no sender can promise it.
 
+**Built in the third part (`api/routes/webhook-endpoints.ts`).** Eight routes under `/v1`, all for `webhook_endpoints:manage` (owner and admin): list, create, change (the address and `enabled`), rotate the secret, delete, the history of an endpoint, a test send and a resend. Creating, changing, rotating and deleting ask for a recent second factor and are refused for the demo merchant; a test send and a resend, which send nothing the merchant did not already register, do not ask for the second factor (as sending a failed event back does not, ADR 0039), and are limited to a few a minute.
+
+- **The address is checked when it is registered** with the same function the sender runs at every delivery, and stored as the URL parser normalises it, so what is stored is what will be read. A refusal is a 422 with a fixed sentence for the reason and **never the address**, so the answer cannot be used to learn anything about it. On a development machine (`RUNTIME=local`) plain http and the machine itself are accepted, and only there: the API's setting is the runtime, not a flag a request can carry.
+- **The secret is shown twice in the life of an endpoint, never more**: in the answer that creates it and in the answer that rotates it. The list does not carry it (it is derived and not stored), and the audit log holds the version, never the secret. Rotating is raising the version by one, and two rotations at the same moment queue on the row and make two versions. The signing key is the API's configuration too (32 bytes of base64 in the cloud, not the local one), in Compose and Terraform.
+- **The audit log holds the host and never the path.** A path or a query is often where a merchant puts a secret, and the log is kept five years and read by every owner and admin. Entries: `webhook_endpoint.created`, `.updated` (what changed, and the new host), `.secret_rotated`, `.deleted`, `.tested` and `webhook_delivery.resent`, each in the transaction of the change.
+- **The history** is a page of deliveries newest first (a cursor over time and id, as the audit log and the payments), without the body: the merchant's own server received it. Another merchant's endpoint is a 404 on every route.
+- **What the database answers is mapped, not passed on**: the sixth endpoint is a 409 `endpoint_limit`, a test send or a resend for an endpoint that already has a hundred deliveries waiting is a 409 `too_many_pending`, and a delete that outlasts the statement's time because the worker holds a delivery of it (the cascade waits for the row) is a 503 `endpoint_busy` with nothing removed.
+
 ## Alternatives rejected
 
 - **A library that filters requests by address** (`request-filtering-agent`, `ssrf-req-filter` and the like). They would put a dependency the project cannot read in the one place that must be right, under the two-week rule on new releases (ADR 0020); the checking is about forty lines over a Node built-in, and each rule has a test that fails without it.
@@ -50,6 +58,8 @@ This record decides the whole feature; the first pull request is the part that c
 - **Sending from the API's request.** It would put the SSRF-prone code in the internet-facing service and in a request a person waits for. The worker has no inbound path from the internet.
 - **Widening the status column to accept what a receiver can answer.** A status above 599 is not HTTP, and a wider column would make a merchant's server decide what our table accepts; the failure is still recorded, as `http_status`, without the number.
 - **One transaction for the whole run.** Every delivery's outcome would wait for the slowest receiver and a failure would undo the others. One transaction a delivery, with a lock on its row, is the unit that cannot be sent twice at once.
+- **Showing the secret again on request.** It would need it stored, or the key to be reachable by a route that a stolen token can call. A lost secret is rotated, which is the same act as losing it should be.
+- **Refusing nothing about the address and relying on the sender.** The sender would refuse it at every delivery, and the merchant would find out from a history full of failures. Telling them when they type it is the same check, once.
 - **Letting a merchant choose which events.** Everything the outbox publishes about the merchant is sent. A filter is a column and a screen for a need nobody has shown.
 
 ## Consequences

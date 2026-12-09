@@ -22,13 +22,13 @@ This configuration was applied once, by the owner, on 2026-12-04 (steps 1 to 8 b
 
 ## What each service reads
 
-| Service    | Secrets                                                                               | Settings                                                                        |
-| ---------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `api`      | `database-url-app`, `redis-url-api`, `stripe-secret-key`, `auth-admin-key` (optional) | `AUTH_ISSUER`, `AUTH_JWKS_URL`, `PUBLIC_WEB_URL`, `RUNTIME`, `TRUST_PROXY_HOPS` |
-| `webhooks` | `database-url-webhook`, `redis-url-webhooks`, `stripe-webhook-secret`                 | `RUNTIME`, `TRUST_PROXY_HOPS`                                                   |
-| `worker`   | `database-url-system`, `stripe-secret-key`, `webhook-signing-key`                     | `PUBSUB_*`, `TASK_OIDC_AUDIENCE`, `TASK_OIDC_EMAIL`, `RUNTIME`                  |
-| `web`      | `altcha-hmac-secret`, `redis-url-web`                                                 | `API_URL`, `NEXT_PUBLIC_SUPABASE_*`, `RUNTIME`                                  |
-| `migrate`  | `database-url-migrator`, `database-password-app`, `-webhook`, `-system`, `-evals`     |                                                                                 |
+| Service    | Secrets                                                                                                      | Settings                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `api`      | `database-url-app`, `redis-url-api`, `stripe-secret-key`, `webhook-signing-key`, `auth-admin-key` (optional) | `AUTH_ISSUER`, `AUTH_JWKS_URL`, `PUBLIC_WEB_URL`, `RUNTIME`, `TRUST_PROXY_HOPS` |
+| `webhooks` | `database-url-webhook`, `redis-url-webhooks`, `stripe-webhook-secret`                                        | `RUNTIME`, `TRUST_PROXY_HOPS`                                                   |
+| `worker`   | `database-url-system`, `stripe-secret-key`, `webhook-signing-key`                                            | `PUBSUB_*`, `TASK_OIDC_AUDIENCE`, `TASK_OIDC_EMAIL`, `RUNTIME`                  |
+| `web`      | `altcha-hmac-secret`, `redis-url-web`                                                                        | `API_URL`, `NEXT_PUBLIC_SUPABASE_*`, `RUNTIME`                                  |
+| `migrate`  | `database-url-migrator`, `database-password-app`, `-webhook`, `-system`, `-evals`                            |                                                                                 |
 
 With `RUNTIME=cloud` the services refuse what is only acceptable on a laptop: plain `redis://`, a keys address over http, a shared task token, the Pub/Sub emulator, and the public local proof-of-work secret.
 

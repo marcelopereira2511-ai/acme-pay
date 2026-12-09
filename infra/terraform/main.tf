@@ -30,6 +30,8 @@ locals {
           DATABASE_URL      = "database-url-app"
           REDIS_URL         = "redis-url-api"
           STRIPE_SECRET_KEY = "stripe-secret-key"
+          # The key an endpoint's signing secret is derived from, shown once when it is made (ADR 0041).
+          WEBHOOK_SIGNING_KEY = "webhook-signing-key"
         },
         var.auth_admin_key_enabled ? { AUTH_ADMIN_KEY = "auth-admin-key" } : {},
       )

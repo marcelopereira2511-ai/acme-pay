@@ -57,6 +57,14 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     // Each send-back makes the worker ask the provider again; a person fixing a cause by hand does
     // not need more than a few a minute.
     "POST /v1/webhooks/inbox/:id/retry": 10,
+    // An address that receives a merchant's payment events, and its secret: a person changes these
+    // by hand, a few at a time. A test send and a resend make a request to a stranger's server.
+    "POST /v1/webhook-endpoints": 10,
+    "PATCH /v1/webhook-endpoints/:id": 20,
+    "POST /v1/webhook-endpoints/:id/rotate-secret": 10,
+    "DELETE /v1/webhook-endpoints/:id": 10,
+    "POST /v1/webhook-endpoints/:id/test": 10,
+    "POST /v1/webhook-deliveries/:id/resend": 20,
   },
 };
 

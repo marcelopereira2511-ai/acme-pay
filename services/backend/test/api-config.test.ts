@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { loadApiConfig } from "../src/api/config.ts";
+import { webhookSettingsOf } from "../src/api/dependencies.ts";
+import { LOCAL_WEBHOOK_SIGNING_KEY } from "../src/shared/service-config.ts";
 
 const SECRET = "sb_secret_unit_test_key_0123456789";
 
@@ -11,6 +13,7 @@ const baseEnv = {
   AUTH_JWKS_URL: "https://abc.supabase.co/auth/v1/.well-known/jwks.json",
   STRIPE_SECRET_KEY: "sk_test_abc123",
   PUBLIC_WEB_URL: "http://localhost:3000",
+  WEBHOOK_SIGNING_KEY: LOCAL_WEBHOOK_SIGNING_KEY,
 };
 
 describe("the API's admin key for the identity provider", () => {
@@ -116,11 +119,14 @@ describe("the API's admin key for the identity provider", () => {
   });
 });
 
+const CLOUD_SIGNING_KEY = Buffer.alloc(32, 9).toString("base64");
+
 describe("the API in the cloud", () => {
   const cloud = {
     ...baseEnv,
     RUNTIME: "cloud",
     REDIS_URL: "rediss://default:pw@redis.example:6380",
+    WEBHOOK_SIGNING_KEY: CLOUD_SIGNING_KEY,
   };
 
   test("starts with TLS to Redis and the keys over https", () => {
@@ -138,5 +144,43 @@ describe("the API in the cloud", () => {
     expect(() =>
       loadApiConfig({ ...cloud, AUTH_JWKS_URL: "http://abc.supabase.co/auth/v1/jwks" }),
     ).toThrow("AUTH_JWKS_URL");
+  });
+});
+
+describe("the key outbound webhook secrets are derived from, for the API", () => {
+  const cloud = {
+    ...baseEnv,
+    RUNTIME: "cloud",
+    REDIS_URL: "rediss://default:pw@redis.example:6380",
+  };
+
+  test("is required", () => {
+    const { WEBHOOK_SIGNING_KEY: _unset, ...withoutKey } = baseEnv;
+
+    expect(() => loadApiConfig(withoutKey)).toThrow("WEBHOOK_SIGNING_KEY");
+  });
+
+  test.each([
+    ["the local key every checkout has", LOCAL_WEBHOOK_SIGNING_KEY],
+    ["a key that is not base64 of 32 bytes", "x".repeat(40)],
+    ["base64 of fewer than 32 bytes", Buffer.alloc(31, 9).toString("base64").padEnd(44, "A")],
+  ])("is refused in the cloud: %s", (_label, key) => {
+    expect(() => loadApiConfig({ ...cloud, WEBHOOK_SIGNING_KEY: key })).toThrow(
+      "WEBHOOK_SIGNING_KEY",
+    );
+  });
+
+  test("lets an address on the machine itself only where the runtime is a laptop", () => {
+    const local = loadApiConfig(baseEnv);
+    const inTheCloud = loadApiConfig({ ...cloud, WEBHOOK_SIGNING_KEY: CLOUD_SIGNING_KEY });
+
+    expect(webhookSettingsOf(local)).toEqual({
+      signingKey: LOCAL_WEBHOOK_SIGNING_KEY,
+      allowInsecureLocal: true,
+    });
+    expect(webhookSettingsOf(inTheCloud)).toEqual({
+      signingKey: CLOUD_SIGNING_KEY,
+      allowInsecureLocal: false,
+    });
   });
 });

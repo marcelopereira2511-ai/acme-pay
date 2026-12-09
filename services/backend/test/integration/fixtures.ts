@@ -373,6 +373,8 @@ async function build(
     provider,
     ...(options.withoutIdentityAdmin === true ? {} : { identityAdmin }),
     publicWebUrl: "https://dashboard.example.com",
+    // The receivers of these tests are on the machine itself, over plain http.
+    webhooks: { signingKey: WEBHOOK_SIGNING_KEY, allowInsecureLocal: true },
     pool: appPool,
     verifyToken: testVerifier,
     now,

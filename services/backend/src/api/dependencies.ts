@@ -36,6 +36,26 @@ export interface ApiDependencies {
   readonly exportMaxRows?: number;
   /** The support assistant. Unset when no agents service is configured. */
   readonly supportAgent?: SupportAgent;
+  /** Outbound webhooks (ADR 0041): what an endpoint's secret is derived from, and where it may point. */
+  readonly webhooks: WebhookSettings;
+}
+
+export interface WebhookSettings {
+  /** The key every endpoint's signing secret is derived from. */
+  readonly signingKey: string;
+  /** A development machine: plain http, and the machine itself, are accepted as an address. */
+  readonly allowInsecureLocal: boolean;
+}
+
+/** The cloud accepts only addresses on the public internet; a laptop also its own machine. */
+export function webhookSettingsOf(config: {
+  readonly RUNTIME: "local" | "cloud";
+  readonly WEBHOOK_SIGNING_KEY: string;
+}): WebhookSettings {
+  return {
+    signingKey: config.WEBHOOK_SIGNING_KEY,
+    allowInsecureLocal: config.RUNTIME === "local",
+  };
 }
 
 function supportAgentFor(config: ApiConfig): SupportAgent | undefined {
@@ -89,6 +109,7 @@ export function createApiDependencies(
           }),
         }),
     publicWebUrl: config.PUBLIC_WEB_URL.replace(/\/+$/, ""),
+    webhooks: webhookSettingsOf(config),
     ...(supportAgent === undefined ? {} : { supportAgent }),
   };
 }
