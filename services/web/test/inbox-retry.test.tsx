@@ -95,7 +95,7 @@ describe("sending a failed event back", () => {
     fireEvent.click(screen.getByRole("button", { name: /^retry/i }));
 
     await waitFor(() => expect(actions.retryWebhook).toHaveBeenCalledTimes(1));
-    expect(actions.retryWebhook).toHaveBeenCalledWith(MERCHANT, "7", expect.anything());
+    expect(actions.retryWebhook).toHaveBeenCalledWith(MERCHANT, "7");
   });
 
   it("cannot be sent twice while the first is out, and keeps the focus meanwhile", async () => {
@@ -119,70 +119,53 @@ describe("sending a failed event back", () => {
     expect(actions.retryWebhook).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a refusal under the button and says it to a screen reader", async () => {
-    actions.retryWebhook.mockResolvedValue({ error: "You are not allowed to retry this event." });
+  it("shows a refusal under the button, and says it once", async () => {
+    actions.retryWebhook.mockResolvedValue({ error: "Too many attempts. Wait a minute." });
     renderTable("owner");
 
     fireEvent.click(screen.getByRole("button", { name: /^retry/i }));
 
-    expect((await screen.findByRole("alert")).textContent).toMatch(/not allowed/i);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/wait a minute/i);
+    expect(liveRegion().textContent).toBe("");
   });
 
-  it("says a refusal in the live region too, which outlives the row that lost its button", async () => {
-    actions.retryWebhook.mockResolvedValue({ error: "This event is no longer failed." });
+  // The answer can reach the page together with the refreshed tree, so that the button is gone
+  // before its own code runs again: what it does afterwards must not need the button to be there.
+  function buttonGoesBeforeTheAnswer(answer: object) {
     const view = render(
       <InboxStatus>
         <InboxTable events={[FAILED]} merchantId={MERCHANT} viewerRole="owner" />
       </InboxStatus>,
     );
+    actions.retryWebhook.mockImplementation(async () => {
+      view.rerender(
+        <InboxStatus>
+          <InboxTable
+            events={[{ ...FAILED, status: "received" }]}
+            merchantId={MERCHANT}
+            viewerRole="owner"
+          />
+        </InboxStatus>,
+      );
+      return answer;
+    });
+  }
 
-    fireEvent.click(screen.getByRole("button", { name: /^retry/i }));
-    await screen.findByRole("alert");
-    // The refresh that follows a stale answer takes the button, and its message, away.
-    view.rerender(
-      <InboxStatus>
-        <InboxTable
-          events={[{ ...FAILED, status: "received" }]}
-          merchantId={MERCHANT}
-          viewerRole="owner"
-        />
-      </InboxStatus>,
-    );
-
-    expect(screen.queryByRole("alert")).toBeNull();
-    expect(liveRegion().textContent).toMatch(/no longer failed/i);
-  });
-
-  it("says it was done in the live region, which outlives the row", async () => {
-    actions.retryWebhook.mockResolvedValue({ done: true });
-    renderTable("owner");
+  it("says it was done and gives the focus to the table, even when the button is already gone", async () => {
+    buttonGoesBeforeTheAnswer({ done: true });
 
     fireEvent.click(screen.getByRole("button", { name: /^retry/i }));
 
     await waitFor(() => expect(liveRegion().textContent).toMatch(/evt_1Abcde.*sent back/i));
+    expect(document.activeElement?.id).toBe(INBOX_TABLE_ID);
   });
 
-  it("gives the focus to the table when the row's button is gone", async () => {
-    actions.retryWebhook.mockResolvedValue({ done: true });
-    const view = render(
-      <InboxStatus>
-        <InboxTable events={[FAILED]} merchantId={MERCHANT} viewerRole="owner" />
-      </InboxStatus>,
-    );
+  it("says a stale answer too, when the button is already gone", async () => {
+    buttonGoesBeforeTheAnswer({ error: "This event is no longer failed.", stale: true });
 
     fireEvent.click(screen.getByRole("button", { name: /^retry/i }));
-    await waitFor(() => expect(liveRegion().textContent).not.toBe(""));
-    // The page refresh takes the button away with the failed status.
-    view.rerender(
-      <InboxStatus>
-        <InboxTable
-          events={[{ ...FAILED, status: "received" }]}
-          merchantId={MERCHANT}
-          viewerRole="owner"
-        />
-      </InboxStatus>,
-    );
 
-    await waitFor(() => expect(document.activeElement?.id).toBe(INBOX_TABLE_ID));
+    await waitFor(() => expect(liveRegion().textContent).toMatch(/no longer failed/i));
+    expect(document.activeElement?.id).toBe(INBOX_TABLE_ID);
   });
 });

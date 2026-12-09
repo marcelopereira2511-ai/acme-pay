@@ -432,7 +432,7 @@ export const sampleEvalRuns: EvalRun[] = [
 /** Findings of the review queue: one open, one acknowledged. */
 export const sampleReviews: Review[] = [
   {
-    payment_id: "pay-failed",
+    payment_id: "5b1c0d2e-7a41-4c3b-9f10-2d6e8a4b7c01",
     amount_minor: 4900,
     currency: "EUR",
     found_at: minutesAgo(180),
@@ -441,7 +441,7 @@ export const sampleReviews: Review[] = [
     note: null,
   },
   {
-    payment_id: "pay-paid-refunded",
+    payment_id: "9e3a7f55-1c2d-4b86-a0e4-6f1d3c8b2a02",
     amount_minor: 12000,
     currency: "EUR",
     found_at: minutesAgo(4000),

@@ -43,7 +43,6 @@ describe("acknowledgeReview", () => {
     const state = await acknowledgeReview(
       MERCHANT,
       PAYMENT,
-      {},
       form({ note: "  Refunded by hand.  " }),
     );
 
@@ -56,7 +55,6 @@ describe("acknowledgeReview", () => {
     const state = await acknowledgeReview(
       "99999999-9999-4999-8999-999999999999",
       PAYMENT,
-      {},
       form({ note: "x" }),
     );
 
@@ -72,16 +70,10 @@ describe("acknowledgeReview", () => {
     ["a note with a line break", PAYMENT, "one\ntwo"],
     ["a note with a hidden character", PAYMENT, "one\u200Btwo"],
   ])("refuses %s before it asks the API anything", async (_label, paymentId, note) => {
-    const state = await acknowledgeReview(MERCHANT, paymentId, {}, form({ note }));
+    const state = await acknowledgeReview(MERCHANT, paymentId, form({ note }));
 
     expect(state.error).toBeDefined();
     expect(api.postReviewAcknowledge).not.toHaveBeenCalled();
-  });
-
-  it("keeps what was typed when the note is refused, so it is not typed again", async () => {
-    const state = await acknowledgeReview(MERCHANT, PAYMENT, {}, form({ note: "one\ntwo" }));
-
-    expect(state.note).toBe("one\ntwo");
   });
 
   it.each([
@@ -93,9 +85,10 @@ describe("acknowledgeReview", () => {
     async (status, code, message) => {
       api.postReviewAcknowledge.mockResolvedValue({ ok: false, status, code });
 
-      const state = await acknowledgeReview(MERCHANT, PAYMENT, {}, form({ note: "x" }));
+      const state = await acknowledgeReview(MERCHANT, PAYMENT, form({ note: "x" }));
 
       expect(state.error).toMatch(message);
+      expect(state.stale).toBe(true);
       expect(cache.revalidatePath).toHaveBeenCalledWith("/reviews");
     },
   );
@@ -109,19 +102,32 @@ describe("acknowledgeReview", () => {
     async (status, code) => {
       api.postReviewAcknowledge.mockResolvedValue({ ok: false, status, code });
 
-      const state = await acknowledgeReview(MERCHANT, PAYMENT, {}, form({ note: "x" }));
+      const state = await acknowledgeReview(MERCHANT, PAYMENT, form({ note: "x" }));
 
       expect(state.error).toBeDefined();
-      expect(state.note).toBe("x");
+      expect(state.stale).toBeUndefined();
       expect(cache.revalidatePath).not.toHaveBeenCalled();
     },
   );
 
+  it("sends a missing or stale second factor to the code screen and back to the queue", async () => {
+    api.postReviewAcknowledge.mockResolvedValue({
+      ok: false,
+      status: 403,
+      code: "step_up_required",
+    });
+
+    await expect(acknowledgeReview(MERCHANT, PAYMENT, form({ note: "x" }))).rejects.toMatchObject({
+      to: expect.stringContaining("/step-up"),
+    });
+    expect(navigation.redirect.mock.calls[0]?.[0]).toContain(encodeURIComponent("/reviews"));
+  });
+
   it("sends a lost session to the sign-in, and does not swallow the redirect", async () => {
     api.postReviewAcknowledge.mockRejectedValue(new api.UnauthorizedError());
 
-    await expect(
-      acknowledgeReview(MERCHANT, PAYMENT, {}, form({ note: "x" })),
-    ).rejects.toMatchObject({ to: "/login" });
+    await expect(acknowledgeReview(MERCHANT, PAYMENT, form({ note: "x" }))).rejects.toMatchObject({
+      to: "/login",
+    });
   });
 });

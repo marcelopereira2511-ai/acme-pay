@@ -107,7 +107,7 @@ describe("acknowledging", () => {
     fireEvent.click(screen.getByRole("button", { name: /^acknowledge/i }));
 
     await waitFor(() => expect(actions.acknowledgeReview).toHaveBeenCalledTimes(1));
-    const [merchant, payment, , data] = actions.acknowledgeReview.mock.calls[0] ?? [];
+    const [merchant, payment, data] = actions.acknowledgeReview.mock.calls[0] ?? [];
     expect([merchant, payment]).toEqual([MERCHANT, OPEN.payment_id]);
     expect((data as FormData).get("note")).toBe("Refunded by hand.");
   });
@@ -140,11 +140,8 @@ describe("acknowledging", () => {
     expect(actions.acknowledgeReview).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the note when it is refused, and says why under the field and in the live region", async () => {
-    actions.acknowledgeReview.mockResolvedValue({
-      error: "Too many attempts. Wait a minute.",
-      note: "Seen.",
-    });
+  it("keeps the note when it is refused, and says why under the field", async () => {
+    actions.acknowledgeReview.mockResolvedValue({ error: "Too many attempts. Wait a minute." });
     renderTable("owner");
     await type("Seen.");
 
@@ -154,40 +151,62 @@ describe("acknowledging", () => {
     expect((screen.getByRole("textbox", { name: /note/i }) as HTMLTextAreaElement).value).toBe(
       "Seen.",
     );
-    await waitFor(() => expect(liveRegion().textContent).toMatch(/wait a minute/i));
+    // Said once: the form stays, and its alert is what a screen reader reads.
+    expect(liveRegion().textContent).toBe("");
   });
 
-  it("says it was done, in the live region, which outlives the row's form", async () => {
-    actions.acknowledgeReview.mockResolvedValue({ done: true });
+  it("refuses a note with a line break before it asks anything, and keeps it", async () => {
     renderTable("owner");
-    await type("Seen.");
+    await type("one\ntwo");
 
     fireEvent.click(screen.getByRole("button", { name: /^acknowledge/i }));
 
-    await waitFor(() => expect(liveRegion().textContent).toMatch(/acknowledged/i));
+    expect(actions.acknowledgeReview).not.toHaveBeenCalled();
+    expect((await screen.findByRole("alert")).textContent).toMatch(/note/i);
+    expect((screen.getByRole("textbox", { name: /note/i }) as HTMLTextAreaElement).value).toBe(
+      "one\ntwo",
+    );
   });
 
-  it("gives the focus to the table when the form is gone", async () => {
-    actions.acknowledgeReview.mockResolvedValue({ done: true });
+  // The answer can reach the page together with the refreshed tree, so that the form is gone before
+  // its own code runs again: what it does afterwards must not need the form to be there.
+  function formGoesBeforeTheAnswer(answer: object) {
     const view = render(
       <ReviewsStatus>
         <ReviewsTable reviews={[OPEN]} merchantId={MERCHANT} viewerRole="owner" />
       </ReviewsStatus>,
     );
+    actions.acknowledgeReview.mockImplementation(async () => {
+      view.rerender(
+        <ReviewsStatus>
+          <ReviewsTable
+            reviews={[{ ...OPEN, acknowledged_at: "2026-12-09T12:00:00.000Z", note: "Seen." }]}
+            merchantId={MERCHANT}
+            viewerRole="owner"
+          />
+        </ReviewsStatus>,
+      );
+      return answer;
+    });
+  }
+
+  it("says it was done and gives the focus to the table, even when the form is already gone", async () => {
+    formGoesBeforeTheAnswer({ done: true });
     await type("Seen.");
 
     fireEvent.click(screen.getByRole("button", { name: /^acknowledge/i }));
-    await waitFor(() => expect(liveRegion().textContent).not.toBe(""));
-    view.rerender(
-      <ReviewsStatus>
-        <ReviewsTable
-          reviews={[{ ...OPEN, acknowledged_at: "2026-12-09T12:00:00.000Z", note: "Seen." }]}
-          merchantId={MERCHANT}
-          viewerRole="owner"
-        />
-      </ReviewsStatus>,
-    );
 
-    await waitFor(() => expect(document.activeElement?.id).toBe(REVIEWS_TABLE_ID));
+    await waitFor(() => expect(liveRegion().textContent).toMatch(/acknowledged/i));
+    expect(document.activeElement?.id).toBe(REVIEWS_TABLE_ID);
+  });
+
+  it("says a stale answer too, and gives the focus to the table, when the form is already gone", async () => {
+    formGoesBeforeTheAnswer({ error: "Someone acknowledged this finding already.", stale: true });
+    await type("Seen.");
+
+    fireEvent.click(screen.getByRole("button", { name: /^acknowledge/i }));
+
+    await waitFor(() => expect(liveRegion().textContent).toMatch(/already/i));
+    expect(document.activeElement?.id).toBe(REVIEWS_TABLE_ID);
   });
 });

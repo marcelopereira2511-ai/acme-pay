@@ -1,5 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { assertRecentSecondFactor } from "../../auth/step-up.ts";
 import { HttpError, notFound } from "../../shared/errors.ts";
 import { hasControlCharacter } from "../../shared/text.ts";
 import { parseInput } from "../../shared/validation.ts";
@@ -20,7 +21,10 @@ const acknowledgeSchema = z.strictObject({
     .min(1)
     .max(MAX_NOTE_LENGTH)
     // A NUL is a 500 at the database, and the others hide or spoof what the dashboard shows.
-    .refine((text) => !hasControlCharacter(text), "a control character"),
+    .refine((text) => !hasControlCharacter(text), "a control character")
+    // Printable characters that show nothing (U+2800, U+3164) pass the check above and the trim:
+    // a note has to have something a person can read.
+    .refine((text) => /[\p{L}\p{N}]/u.test(text), "no letter or digit"),
 });
 
 interface ReviewRow {
@@ -72,6 +76,9 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ApiDependencies
     const { paymentId } = parseInput(paramsSchema, request.params);
     const { note } = parseInput(acknowledgeSchema, request.body);
     return withMerchantContext(deps.pool, request, "reviews:acknowledge", async (context) => {
+      // An acknowledgement is final and stops the alert about money for that payment, so it asks for
+      // a recent second factor as a refund does (ADR 0006).
+      assertRecentSecondFactor(context.identity, deps.now(), deps.stepUpMaxAgeSeconds);
       // One statement decides: only an open finding of this merchant matches, and of two people
       // asking at once the second waits for the first's row lock and then finds it acknowledged.
       // The time is stamped by the database (migration 0017), and nothing else can be written.
@@ -100,7 +107,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: ApiDependencies
           context.merchantId,
           context.identity.userId,
           paymentId,
-          JSON.stringify({ note_length: note.length }),
+          JSON.stringify({ note_length: Array.from(note).length }),
           context.traceId,
         ],
       );

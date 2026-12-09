@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { setMerchantScope, withTransaction } from "../../src/db/tenant.ts";
 import { ALERT_MESSAGES } from "../../src/shared/alert-messages.ts";
-import { reconcile } from "../../src/worker/reconcile.ts";
+import { reconcile, recordFinding } from "../../src/worker/reconcile.ts";
 import {
   createEventsEnvironment,
   type EventsEnvironment,
@@ -108,11 +108,23 @@ async function listReviews(user: TestUser) {
   };
 }
 
-async function acknowledge(user: TestUser, paymentId: string, payload: unknown) {
+const SECOND_MS = 1000;
+
+/** A session whose second factor was verified `secondsAgo` seconds ago (a minute, by default). */
+function steppedUp(user: TestUser, secondsAgo = 60) {
+  return user.headers({ aal: "aal2", totpAt: new Date(Date.now() - secondsAgo * SECOND_MS) });
+}
+
+async function acknowledge(
+  user: TestUser,
+  paymentId: string,
+  payload: unknown,
+  headers?: Promise<{ authorization: string }>,
+) {
   const response = await env.app.inject({
     method: "POST",
     url: `/v1/reviews/${paymentId}/acknowledge`,
-    headers: await user.headers(),
+    headers: await (headers ?? steppedUp(user)),
     payload: payload as object,
   });
   return { status: response.statusCode, json: () => response.json() };
@@ -185,6 +197,46 @@ describe("reconciliation keeps what it finds", () => {
     expect(after?.last_seen_at).toEqual(before?.last_seen_at);
     // Not looked at, which is not the same as looked at and refused: that would be an error here.
     expect(summary.errors).toBe(0);
+  });
+});
+
+describe("when the finding cannot be kept", () => {
+  test("the alert is still logged, and the failure is counted, never silent", async () => {
+    // A worker started before the migration, a grant mistake, a transient error: the alert is the
+    // signal that money arrived unbooked, and it must not depend on the table.
+    const shop = await createShop();
+    const paymentId = await failedButPaid(shop);
+    await env.admin.query(`
+      CREATE FUNCTION test_refuse_review() RETURNS trigger LANGUAGE plpgsql
+      AS $$ BEGIN RAISE EXCEPTION 'review refused by the test'; END $$`);
+    await env.admin.query(`
+      CREATE TRIGGER test_refuse_review BEFORE INSERT ON payment_reviews
+      FOR EACH ROW EXECUTE FUNCTION test_refuse_review()`);
+    let result: Awaited<ReturnType<typeof reconcileAndListReported>>;
+    try {
+      result = await reconcileAndListReported();
+    } finally {
+      await env.admin.query("DROP TRIGGER test_refuse_review ON payment_reviews");
+      await env.admin.query("DROP FUNCTION test_refuse_review()");
+    }
+
+    expect(result.reported).toContain(paymentId);
+    expect(result.summary.errors).toBeGreaterThanOrEqual(1);
+    expect(await reviewRow(paymentId)).toBeUndefined();
+  });
+
+  test("a finding acknowledged while the worker was about to refresh it is left alone, without an error", async () => {
+    const shop = await createShop();
+    const paymentId = await failedButPaid(shop);
+    await reconcileAndListReported();
+    await acknowledge(shop.owner, paymentId, { note: "Done." });
+    const before = await reviewRow(paymentId);
+
+    await expect(
+      recordFinding(env.systemPool, { id: paymentId, merchant_id: shop.merchant.id }),
+    ).resolves.toBeUndefined();
+
+    expect(await reviewRow(paymentId)).toEqual(before);
   });
 });
 
@@ -282,6 +334,7 @@ describe("acknowledging a finding", () => {
     ["a note over 500 characters", { note: "x".repeat(501) }],
     ["a note with a control character", { note: "Seen\u0000" }],
     ["a note with a line break", { note: "Seen\nRefunded" }],
+    ["a note of an invisible character only", { note: "⠀⠀" }],
     ["a note that is not text", { note: 5 }],
     ["a field that does not exist", { note: "Seen", acknowledged_at: "1970-01-01" }],
   ])("%s is refused and nothing is written", async (_case, payload) => {
@@ -292,6 +345,23 @@ describe("acknowledging a finding", () => {
     const answer = await acknowledge(shop.owner, paymentId, payload);
 
     expect(answer.status).toBe(400);
+    expect((await reviewRow(paymentId))?.acknowledged_at).toBeNull();
+  });
+
+  test.each([
+    ["no second factor at all", undefined],
+    ["a second factor too old", 600],
+  ])("%s is refused with step_up_required, and nothing is written", async (_case, age) => {
+    const shop = await createShop();
+    const paymentId = await failedButPaid(shop);
+    await reconcileAndListReported();
+    const headers =
+      age === undefined ? shop.owner.headers({ aal: "aal1" }) : steppedUp(shop.owner, age);
+
+    const answer = await acknowledge(shop.owner, paymentId, { note: "Seen." }, headers);
+
+    expect(answer.status).toBe(403);
+    expect(answer.json().error.code).toBe("step_up_required");
     expect((await reviewRow(paymentId))?.acknowledged_at).toBeNull();
   });
 
@@ -462,6 +532,22 @@ describe("what the database allows", () => {
     expect(result.rowCount).toBe(0);
   });
 
+  test("the last-seen mark is the database's too, whatever the worker writes", async () => {
+    const { shop, paymentId } = await reviewed();
+
+    await asRole(env.systemPool, shop.merchant.id, (client) =>
+      client.query("UPDATE payment_reviews SET last_seen_at = '1970-01-01' WHERE payment_id = $1", [
+        paymentId,
+      ]),
+    );
+
+    const row = await env.admin.query<{ recent: boolean }>(
+      "SELECT last_seen_at > now() - interval '1 minute' AS recent FROM payment_reviews WHERE payment_id = $1",
+      [paymentId],
+    );
+    expect(row.rows[0]?.recent).toBe(true);
+  });
+
   test("the time of the acknowledgement is the database's, whatever the caller does", async () => {
     const { shop, paymentId } = await reviewed();
 
@@ -547,6 +633,14 @@ describe("what the database allows", () => {
         [failed, stranger.merchant.id],
       ),
     ).rejects.toMatchObject({ code: "23503" });
+  });
+
+  test("a note of spaces is refused by the table too", async () => {
+    const { paymentId } = await reviewed();
+
+    await expect(
+      env.admin.query("UPDATE payment_reviews SET note = '   ' WHERE payment_id = $1", [paymentId]),
+    ).rejects.toMatchObject({ code: "23514" });
   });
 
   test("a note with no acknowledgement, or the reverse, is refused by the table", async () => {

@@ -34,6 +34,5 @@
 .savedNote {
   margin: 0;
   max-width: 48ch;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

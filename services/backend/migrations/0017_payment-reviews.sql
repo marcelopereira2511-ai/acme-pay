@@ -11,10 +11,13 @@
 --   * A person acknowledges it with a note. The API role may write the note and nothing else, only on
 --     its own merchant's row and only while it is not acknowledged; the time of the acknowledgement
 --     is the database's (a trigger), so it cannot be chosen, and an acknowledged row cannot change
---     again, whoever asks. Nobody deletes: the finding is part of the payment's accounting history.
---   * The note is free text a person typed. It is limited in length and, in the route, to printable
---     characters; it is kept as long as the payment is, and the table holds no user id (who
---     acknowledged is in the audit log, which an erasure already handles).
+--     again, whoever asks. No service role deletes: the finding is part of the payment's accounting
+--     history (the table's owner could, as for every table).
+--   * The note is free text a person typed. The table limits its length and refuses one that starts
+--     or ends with a space; the route also requires printable characters and at least one letter
+--     or digit. It is kept as long as the payment is, and the table holds no user id: who
+--     acknowledged is in the audit log (kept five years, so after that the note has no recorded
+--     author; an erasure cuts the audit entry's link to the person, it does not remove the entry).
 --   * The worker reads the rows' marks but not the note.
 CREATE TABLE payment_reviews (
   payment_id      uuid PRIMARY KEY,
@@ -23,7 +26,7 @@ CREATE TABLE payment_reviews (
   found_at        timestamptz NOT NULL DEFAULT now(),
   last_seen_at    timestamptz NOT NULL DEFAULT now(),
   acknowledged_at timestamptz,
-  note            text CHECK (char_length(note) BETWEEN 1 AND 500),
+  note            text CHECK (char_length(note) BETWEEN 1 AND 500 AND note = btrim(note)),
   -- A review that points at a payment of another merchant cannot exist.
   FOREIGN KEY (payment_id, merchant_id) REFERENCES payments (id, merchant_id),
   -- Acknowledged means there is a note, and a note means it was acknowledged.
@@ -32,8 +35,12 @@ CREATE TABLE payment_reviews (
 
 CREATE INDEX payment_reviews_merchant_idx ON payment_reviews (merchant_id, found_at DESC, payment_id DESC);
 
--- The time of an acknowledgement is the database's: writing a note is what acknowledges, and the
--- time is stamped here whatever the statement said. An acknowledged row is final.
+-- The time of an acknowledgement and the last-seen mark are the database's: writing a note is what
+-- acknowledges, and the time is stamped here whatever the statement said; any other update is the
+-- worker seeing the finding again, and stamps the mark. The clock, not the transaction's start
+-- (`now()`), so a transaction that opened before the worker committed cannot acknowledge "before"
+-- the finding was last seen. An acknowledged row is final (for the table's owner as well, but a
+-- trigger is not a lock: the owner can still delete, disable the trigger or change a policy).
 CREATE FUNCTION payment_reviews_acknowledge() RETURNS trigger
   LANGUAGE plpgsql
   AS $$
@@ -43,7 +50,9 @@ BEGIN
       USING ERRCODE = 'check_violation';
   END IF;
   IF NEW.note IS NOT NULL THEN
-    NEW.acknowledged_at := now();
+    NEW.acknowledged_at := clock_timestamp();
+  ELSE
+    NEW.last_seen_at := clock_timestamp();
   END IF;
   RETURN NEW;
 END

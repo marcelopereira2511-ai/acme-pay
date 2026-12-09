@@ -33,7 +33,7 @@ beforeEach(() => {
 
 describe("retryWebhook", () => {
   it("sends the event back for the merchant in the session and asks the page to show it", async () => {
-    const state = await retryWebhook(MERCHANT, "42", {});
+    const state = await retryWebhook(MERCHANT, "42");
 
     expect(state).toEqual({ done: true });
     expect(api.postWebhookRetry).toHaveBeenCalledWith(MERCHANT, "42");
@@ -41,7 +41,7 @@ describe("retryWebhook", () => {
   });
 
   it("refuses to act for a merchant the session has moved away from, before asking the API", async () => {
-    const state = await retryWebhook("99999999-9999-4999-8999-999999999999", "42", {});
+    const state = await retryWebhook("99999999-9999-4999-8999-999999999999", "42");
 
     expect(state.error).toMatch(/different merchant/i);
     expect(api.postWebhookRetry).not.toHaveBeenCalled();
@@ -54,7 +54,7 @@ describe("retryWebhook", () => {
     ["a sign", "-1"],
     ["a number too long to be an id", "12345678901234567890"],
   ])("refuses an id made of %s before it asks the API anything", async (_label, id) => {
-    const state = await retryWebhook(MERCHANT, id, {});
+    const state = await retryWebhook(MERCHANT, id);
 
     expect(state.error).toMatch(/could not be read/i);
     expect(api.postWebhookRetry).not.toHaveBeenCalled();
@@ -69,7 +69,7 @@ describe("retryWebhook", () => {
     async (status, code, message) => {
       api.postWebhookRetry.mockResolvedValue({ ok: false, status, code });
 
-      const state = await retryWebhook(MERCHANT, "42", {});
+      const state = await retryWebhook(MERCHANT, "42");
 
       expect(state.error).toMatch(message);
       expect(cache.revalidatePath).toHaveBeenCalledWith("/inbox");
@@ -85,7 +85,7 @@ describe("retryWebhook", () => {
     async (status, code) => {
       api.postWebhookRetry.mockResolvedValue({ ok: false, status, code });
 
-      const state = await retryWebhook(MERCHANT, "42", {});
+      const state = await retryWebhook(MERCHANT, "42");
 
       expect(state.error).toBeDefined();
       expect(cache.revalidatePath).not.toHaveBeenCalled();
@@ -95,12 +95,12 @@ describe("retryWebhook", () => {
   it("sends a lost session to the sign-in, and does not swallow the redirect", async () => {
     api.postWebhookRetry.mockRejectedValue(new api.UnauthorizedError());
 
-    await expect(retryWebhook(MERCHANT, "42", {})).rejects.toMatchObject({ to: "/login" });
+    await expect(retryWebhook(MERCHANT, "42")).rejects.toMatchObject({ to: "/login" });
   });
 
   it("lets any other error through: it is a bug, not a message", async () => {
     api.postWebhookRetry.mockRejectedValue(new Error("boom"));
 
-    await expect(retryWebhook(MERCHANT, "42", {})).rejects.toThrow("boom");
+    await expect(retryWebhook(MERCHANT, "42")).rejects.toThrow("boom");
   });
 });

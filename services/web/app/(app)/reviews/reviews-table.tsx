@@ -17,6 +17,24 @@ type Props = {
   viewerRole: Role;
 };
 
+function NoteCell({
+  review,
+  merchantId,
+  canAcknowledge,
+}: {
+  review: Review;
+  merchantId: string;
+  canAcknowledge: boolean;
+}) {
+  if (review.acknowledged_at !== null) {
+    return <p className={styles.savedNote}>{review.note}</p>;
+  }
+  if (canAcknowledge) {
+    return <AcknowledgeForm merchantId={merchantId} paymentId={review.payment_id} />;
+  }
+  return <span className={table.muted}>—</span>;
+}
+
 function When({ iso, now }: { iso: string; now: number }) {
   return (
     <time dateTime={iso} title={formatDateTime(iso)}>
@@ -72,13 +90,11 @@ export function ReviewsTable({ reviews, merchantId, viewerRole }: Props) {
                   <When iso={review.last_seen_at} now={now} />
                 </td>
                 <td>
-                  {done ? (
-                    <p className={styles.savedNote}>{review.note}</p>
-                  ) : canAcknowledge ? (
-                    <AcknowledgeForm merchantId={merchantId} paymentId={review.payment_id} />
-                  ) : (
-                    <span className={table.muted}>—</span>
-                  )}
+                  <NoteCell
+                    review={review}
+                    merchantId={merchantId}
+                    canAcknowledge={canAcknowledge}
+                  />
                 </td>
               </tr>
             );

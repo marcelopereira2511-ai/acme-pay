@@ -246,15 +246,22 @@ async function checkRefunds(
  * Keeps the finding: one review a payment, found once and seen again on every run until a person
  * acknowledges it. Written inside the payment's merchant, as everything the worker writes is.
  */
-async function recordFinding(pool: pg.Pool, payment: Scoped): Promise<void> {
-  await inMerchant(pool, payment.merchant_id, (client) =>
-    client.query(
+export async function recordFinding(pool: pg.Pool, payment: Scoped): Promise<void> {
+  await inMerchant(pool, payment.merchant_id, async (client) => {
+    await client.query(
       `INSERT INTO payment_reviews (payment_id, merchant_id, reason)
        VALUES ($1, $2, 'failed_but_paid')
-       ON CONFLICT (payment_id) DO UPDATE SET last_seen_at = now()`,
+       ON CONFLICT (payment_id) DO NOTHING`,
       [payment.id, payment.merchant_id],
-    ),
-  );
+    );
+    // The database stamps the mark. Two statements and not an upsert, because an upsert onto a
+    // finding that a person acknowledged a moment ago is refused as an error, and this one simply
+    // matches nothing: the finding is theirs now.
+    await client.query(
+      "UPDATE payment_reviews SET last_seen_at = now() WHERE payment_id = $1 AND acknowledged_at IS NULL",
+      [payment.id],
+    );
+  });
 }
 
 /**
@@ -296,11 +303,21 @@ async function recheckAsyncFailures(
       const reported = await provider.getPayment(payment.provider_payment_id);
       if (reported.status === "paid") {
         summary.failed_but_paid += 1;
-        await recordFinding(pool, payment);
+        // The alert first: it is the signal that money arrived unbooked, and it must not depend on
+        // the table that keeps the finding (not migrated yet, a grant mistake, a transient error).
         log(
           { payment_id: payment.id, merchant_id: payment.merchant_id },
           ALERT_MESSAGES.failedButPaid,
         );
+        try {
+          await recordFinding(pool, payment);
+        } catch (error) {
+          summary.errors += 1;
+          log(
+            { payment_id: payment.id, error: describeError(error) },
+            "review could not be recorded",
+          );
+        }
       }
     } catch (error) {
       summary.errors += 1;
