@@ -68,14 +68,17 @@ describe("downloadCsv", () => {
     expect(api.getCsvExport).toHaveBeenCalledWith(MERCHANT, "payments", {});
   });
 
-  it.each(["developer", "support"])("does not ask the API for a %s, whose role cannot", async (role) => {
-    session.role = role;
+  it.each(["developer", "support"])(
+    "does not ask the API for a %s, whose role cannot",
+    async (role) => {
+      session.role = role;
 
-    const outcome = await downloadCsv("payments", {}, NOW);
+      const outcome = await downloadCsv("payments", {}, NOW);
 
-    expect(outcome).toEqual({ kind: "forbidden" });
-    expect(api.getCsvExport).not.toHaveBeenCalled();
-  });
+      expect(outcome).toEqual({ kind: "forbidden" });
+      expect(api.getCsvExport).not.toHaveBeenCalled();
+    },
+  );
 
   it("says when the file is too large, which the person can fix by narrowing", async () => {
     api.getCsvExport.mockResolvedValue({ ok: false, status: 422, code: "export_too_large" });

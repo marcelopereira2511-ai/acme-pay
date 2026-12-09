@@ -35,7 +35,10 @@ describe("GET /exports/:kind", () => {
     );
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
-    expect(await response.text()).toBe("﻿id\r\n");
+    // The bytes, not response.text(), which would drop the byte order mark the file starts with.
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(new TextDecoder().decode(bytes.slice(3))).toBe(`id${String.fromCharCode(13, 10)}`);
   });
 
   it("passes the kind and the address's own filters on, and nothing else", async () => {
@@ -73,16 +76,19 @@ describe("GET /exports/:kind", () => {
     ["too_large", "export=too_large"],
     ["failed", "export=failed"],
     ["forbidden", "export=forbidden"],
-  ])("sends %s back to the payments page with a notice, by a relative address", async (kind, query) => {
-    exporter.downloadCsv.mockResolvedValue({ kind });
+  ])(
+    "sends %s back to the payments page with a notice, by a relative address",
+    async (kind, query) => {
+      exporter.downloadCsv.mockResolvedValue({ kind });
 
-    const response = await GET(request(), params("payments"));
+      const response = await GET(request(), params("payments"));
 
-    expect(response.status).toBe(303);
-    expect(response.headers.get("location")).toBe(`/payments?${query}`);
-    expect(response.headers.get("location")).not.toContain("0.0.0.0");
-    expect(response.headers.get("cache-control")).toBe("no-store");
-  });
+      expect(response.status).toBe(303);
+      expect(response.headers.get("location")).toBe(`/payments?${query}`);
+      expect(response.headers.get("location")).not.toContain("0.0.0.0");
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    },
+  );
 
   it("sends an expired session to sign-in", async () => {
     exporter.downloadCsv.mockResolvedValue({ kind: "login" });

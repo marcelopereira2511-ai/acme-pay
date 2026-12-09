@@ -29,7 +29,7 @@ import { parseInput } from "../../shared/validation.ts";
 import { withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
 import { idempotencyKey } from "../idempotency.ts";
-import { createKeysetCursor, isRealMoment } from "../keyset-cursor.ts";
+import { createKeysetCursor } from "../keyset-cursor.ts";
 
 const DEFAULT_PAGE_SIZE = 25;
 const MAX_PAGE_SIZE = 100;

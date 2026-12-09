@@ -24,7 +24,7 @@ describe("a CSV cell", () => {
 
   describe("text a spreadsheet would run as a formula", () => {
     test.each([
-      ["an equals sign", "=HYPERLINK(\"http://evil\",\"x\")"],
+      ["an equals sign", '=HYPERLINK("http://evil","x")'],
       ["a plus", "+1+1"],
       ["a minus", "-2+3"],
       ["an at sign", "@SUM(A1)"],
@@ -50,7 +50,7 @@ describe("a CSV cell", () => {
     });
 
     test("an apostrophe and a comma together are quoted once", () => {
-      expect(csvCell("=A1,B1")).toBe("\"'=A1,B1\"");
+      expect(csvCell("=A1,B1")).toBe('"\'=A1,B1"');
     });
   });
 

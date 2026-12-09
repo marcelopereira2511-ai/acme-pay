@@ -202,7 +202,12 @@ describe("the payments file", () => {
     await makePayment(shop, "Tea");
     const paid = await createPaidPayment(env, shop.owner);
 
-    for (const query of ["?status=paid", "?q=coffee", "?status=open,paid", "?q=nothing-like-this"]) {
+    for (const query of [
+      "?status=paid",
+      "?q=coffee",
+      "?status=open,paid",
+      "?q=nothing-like-this",
+    ]) {
       const exported = records((await download(shop.owner, "payments", query)).body)
         .map((row) => row.id)
         .sort();
@@ -267,7 +272,7 @@ describe("the payments file", () => {
 
     const descriptions = rows.map((row) => row.description).sort();
     expect(descriptions).toEqual([
-      "'=HYPERLINK(\"http://evil.example\",\"pay\")",
+      '\'=HYPERLINK("http://evil.example","pay")',
       'Say "hi", then go',
     ]);
     // No cell of the whole file begins as a formula would.

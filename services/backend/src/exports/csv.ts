@@ -32,10 +32,7 @@ export function csvCell(value: CsvValue): string {
  * page), the header, and each row ending in CRLF. A row of another width than the header's is a
  * defect that would shift every column after it, so it is refused.
  */
-export function toCsv(
-  header: readonly string[],
-  rows: readonly (readonly CsvValue[])[],
-): string {
+export function toCsv(header: readonly string[], rows: readonly (readonly CsvValue[])[]): string {
   const lines = [header, ...rows].map((cells, index) => {
     if (cells.length !== header.length) {
       throw new Error(`row ${index} has ${cells.length} cells, the header has ${header.length}`);
