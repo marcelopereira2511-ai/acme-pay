@@ -5,7 +5,7 @@ vi.mock("server-only", () => ({}));
 const exporter = vi.hoisted(() => ({ downloadCsv: vi.fn() }));
 vi.mock("../lib/csv-export", () => exporter);
 
-import { GET } from "../app/(app)/exports/[kind]/route";
+import { dynamic, GET } from "../app/(app)/exports/[kind]/route";
 
 // The address the server was started on, which in a container is 0.0.0.0: a redirect built from it
 // would send the person there.
@@ -20,7 +20,7 @@ beforeEach(() => {
   exporter.downloadCsv.mockResolvedValue({
     kind: "file",
     filename: "acme-pay-payments-2026-12-09.csv",
-    body: "﻿id\r\n",
+    body: "\uFEFFid\r\n",
   });
 });
 
@@ -72,23 +72,58 @@ describe("GET /exports/:kind", () => {
     expect(exporter.downloadCsv).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["too_large", "export=too_large"],
-    ["failed", "export=failed"],
-    ["forbidden", "export=forbidden"],
-  ])(
+  it.each(["too_large", "failed", "forbidden"])(
     "sends %s back to the payments page with a notice, by a relative address",
-    async (kind, query) => {
+    async (kind) => {
       exporter.downloadCsv.mockResolvedValue({ kind });
 
       const response = await GET(request(), params("payments"));
 
       expect(response.status).toBe(303);
-      expect(response.headers.get("location")).toBe(`/payments?${query}`);
+      expect(response.headers.get("location")).toBe(`/payments?export=${kind}`);
       expect(response.headers.get("location")).not.toContain("0.0.0.0");
       expect(response.headers.get("cache-control")).toBe("no-store");
     },
   );
+
+  it("takes the person back to the list they were on, with the filters they had, since the notice says to narrow them", async () => {
+    exporter.downloadCsv.mockResolvedValue({ kind: "too_large" });
+
+    const response = await GET(
+      request("?q=coffee&status=paid&status=open&from=2026-11-02&junk=x"),
+      params("payments"),
+    );
+
+    const location = new URL(response.headers.get("location") ?? "", "http://x");
+    expect(location.pathname).toBe("/payments");
+    expect(location.searchParams.get("export")).toBe("too_large");
+    expect(location.searchParams.get("q")).toBe("coffee");
+    // In the order the list shows them, each once: what the list's own reader gives back.
+    expect(location.searchParams.getAll("status")).toEqual(["open", "paid"]);
+    expect(location.searchParams.get("from")).toBe("2026-11-02");
+    // What the list does not know is not carried back.
+    expect(location.searchParams.has("junk")).toBe(false);
+  });
+
+  it("passes every key of the address on and leaves the choosing to the list's own reader", async () => {
+    await GET(request("?q=coffee&junk=x"), params("payments"));
+
+    expect(exporter.downloadCsv).toHaveBeenCalledWith("payments", { q: "coffee", junk: "x" });
+  });
+
+  it.each([
+    ["no Fetch Metadata at all, as from an old browser", {}],
+    ["a request from the same site", { "sec-fetch-site": "same-site" }],
+    ["a request from the same origin", { "sec-fetch-site": "same-origin" }],
+  ])("allows %s, as documented", async (_label, headers) => {
+    const response = await GET(request("", headers), params("payments"));
+
+    expect(response.status).toBe(200);
+  });
+
+  it("is never prerendered or shared between people", () => {
+    expect(dynamic).toBe("force-dynamic");
+  });
 
   it("sends an expired session to sign-in", async () => {
     exporter.downloadCsv.mockResolvedValue({ kind: "login" });

@@ -21,6 +21,9 @@ export const AUDIT_ACTIONS: readonly { readonly value: string; readonly label: s
   { value: "team.invitation_created", label: "Invitation sent" },
   { value: "team.invitation_revoked", label: "Invitation revoked" },
   { value: "team.member_added", label: "Member joined" },
+  { value: "export.payments", label: "Payments exported" },
+  { value: "export.ledger", label: "Ledger exported" },
+  { value: "export.reconciliation", label: "Reconciliation exported" },
 ];
 
 /** An action in words; one this page does not know is shown as it was written, never hidden. */

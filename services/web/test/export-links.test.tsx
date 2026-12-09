@@ -20,26 +20,28 @@ describe("ExportLinks", () => {
   it("offers the three files, in a region of their own", () => {
     render(<ExportLinks filters={NONE} />);
 
-    expect(screen.getByRole("navigation", { name: "Export as CSV" })).toBeDefined();
-    expect(hrefOf("Payments")).toBe("/exports/payments");
-    expect(hrefOf("Reconciliation")).toBe("/exports/reconciliation");
-    expect(hrefOf("Ledger")).toBe("/exports/ledger");
+    expect(screen.getByRole("group", { name: /^Export\./ })).toBeDefined();
+    expect(hrefOf("Payments CSV")).toBe("/exports/payments");
+    expect(hrefOf("Reconciliation CSV")).toBe("/exports/reconciliation");
+    expect(hrefOf("Ledger CSV")).toBe("/exports/ledger");
   });
 
   it("carries the list's filters to the payments and the reconciliation, the dates alone to the ledger", () => {
     render(<ExportLinks filters={FILTERED} />);
 
-    expect(hrefOf("Payments")).toBe("/exports/payments?q=coffee&status=paid&from=2026-11-02");
-    expect(hrefOf("Reconciliation")).toBe(
+    expect(hrefOf("Payments CSV")).toBe("/exports/payments?q=coffee&status=paid&from=2026-11-02");
+    expect(hrefOf("Reconciliation CSV")).toBe(
       "/exports/reconciliation?q=coffee&status=paid&from=2026-11-02",
     );
-    expect(hrefOf("Ledger")).toBe("/exports/ledger?from=2026-11-02");
+    expect(hrefOf("Ledger CSV")).toBe("/exports/ledger?from=2026-11-02");
   });
 
-  it("says the filters apply, so nobody downloads the whole list believing it filtered", () => {
+  it("says which files use the filters and which only the dates, so nobody downloads the whole ledger believing it filtered", () => {
     render(<ExportLinks filters={FILTERED} />);
 
-    expect(screen.getByText(/current filters/i)).toBeDefined();
+    const label = screen.getByText(/current filters/i).textContent ?? "";
+    expect(label).toMatch(/payments and the reconciliation/i);
+    expect(label).toMatch(/ledger, only the dates/i);
   });
 
   it("is a plain link and not a download: a refusal comes back as a page, which a download would save as a file", () => {

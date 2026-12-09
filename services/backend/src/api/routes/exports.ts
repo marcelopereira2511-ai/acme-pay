@@ -37,7 +37,11 @@ function iso(date: Date): string {
   return date.toISOString();
 }
 
-/** What the audit entry says was asked for: only the filters that were set, and how many rows came out. */
+/**
+ * What the audit entry says was asked for: how many rows came out, and only the filters that were
+ * set. A search is recorded by its length and never its text: it is often a customer's name or
+ * address, and the audit log is kept five years.
+ */
 function auditDetail(
   rows: number,
   filters: {
@@ -50,7 +54,7 @@ function auditDetail(
   return {
     rows,
     ...(filters.status === undefined ? {} : { status: filters.status.join(",") }),
-    ...(filters.q === undefined ? {} : { q: filters.q }),
+    ...(filters.q === undefined ? {} : { search_length: filters.q.length }),
     ...(filters.created_from === undefined ? {} : { created_from: filters.created_from }),
     ...(filters.created_before === undefined ? {} : { created_before: filters.created_before }),
   };
@@ -77,7 +81,7 @@ async function buildPayments(
      FROM payments
      WHERE ${clause.sql}
      ORDER BY created_at DESC, id DESC
-     LIMIT $5`,
+     LIMIT $${clause.values.length + 1}`,
     [...clause.values, limit + 1],
   );
   return {
@@ -117,6 +121,7 @@ interface LedgerExportRow {
 
 async function buildLedger(
   client: pg.PoolClient,
+  merchantId: string,
   range: { created_from?: string | undefined; created_before?: string | undefined },
   limit: number,
 ): Promise<Built> {
@@ -129,11 +134,12 @@ async function buildLedger(
      FROM ledger_entries
      JOIN ledger_transactions ON ledger_transactions.id = ledger_entries.transaction_id
      JOIN ledger_accounts ON ledger_accounts.id = ledger_entries.account_id
-     WHERE ($1::timestamptz IS NULL OR ledger_entries.created_at >= $1::timestamptz)
-       AND ($2::timestamptz IS NULL OR ledger_entries.created_at < $2::timestamptz)
+     WHERE ledger_entries.merchant_id = $1
+       AND ($2::timestamptz IS NULL OR ledger_entries.created_at >= $2::timestamptz)
+       AND ($3::timestamptz IS NULL OR ledger_entries.created_at < $3::timestamptz)
      ORDER BY ledger_entries.id
-     LIMIT $3`,
-    [range.created_from ?? null, range.created_before ?? null, limit + 1],
+     LIMIT $4`,
+    [merchantId, range.created_from ?? null, range.created_before ?? null, limit + 1],
   );
   return {
     header: [
@@ -190,7 +196,10 @@ const LEDGER_SUM = `
       AND entries.direction = $DIRECTION
   ), 0)::int`;
 
-function ledgerSum(kind: string, direction: string): string {
+function ledgerSum(
+  kind: "payment_captured" | "payment_refunded",
+  direction: "credit" | "debit",
+): string {
   return LEDGER_SUM.replace("$KIND", `'${kind}'`).replace("$DIRECTION", `'${direction}'`);
 }
 
@@ -226,7 +235,7 @@ async function buildReconciliation(
      FROM payments
      WHERE ${clause.sql}
      ORDER BY payments.created_at DESC, payments.id DESC
-     LIMIT $5`,
+     LIMIT $${clause.values.length + 1}`,
     [...clause.values, limit + 1],
   );
   return {
@@ -271,6 +280,7 @@ async function exportFile(
   filters: Parameters<typeof auditDetail>[1],
   build: (limit: number) => Promise<Built>,
 ): Promise<string> {
+  // The builders read one row more than the limit, to tell "exactly the limit" from "over it".
   const built = await build(maxRows);
   if (built.rows.length > maxRows) {
     throw tooLarge();
@@ -322,7 +332,7 @@ export function registerExportRoutes(app: FastifyInstance, deps: ApiDependencies
     const range = parseInput(momentRangeSchema, request.query);
     const file = await withMerchantContext(deps.pool, request, "exports:read", (context) =>
       exportFile(context, "ledger", maxRows, range, (limit) =>
-        buildLedger(context.client, range, limit),
+        buildLedger(context.client, context.merchantId, range, limit),
       ),
     );
     return sendCsv(reply, "ledger", deps.now(), file);

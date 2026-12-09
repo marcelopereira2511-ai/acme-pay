@@ -100,6 +100,26 @@ describe("reading a CSV export", () => {
     );
   });
 
+  it("a connection that drops while the body is read is an answer that never came, not a crash", async () => {
+    const broken = new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError("terminated"));
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () => new Response(broken, { status: 200, headers: { "content-type": "text/csv" } }),
+      ),
+    );
+
+    expect(await getCsvExport(MERCHANT_ID, "payments", {})).toEqual({
+      ok: false,
+      status: 0,
+      code: "network",
+    });
+  });
+
   it("reports an answer that never came as status 0", async () => {
     vi.stubGlobal(
       "fetch",

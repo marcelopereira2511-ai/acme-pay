@@ -14,6 +14,7 @@ import {
   type SearchParams,
 } from "../../../lib/payment-filters";
 import { ExportLinks } from "./export-links";
+import filterStyles from "./filters.module.css";
 import { NewPaymentDialog } from "./new-payment-dialog";
 import { PaymentsFilterForm } from "./payments-filter-form";
 import { PaymentsTable } from "./payments-table";
@@ -50,7 +51,7 @@ export default async function PaymentsPage({
         }
       />
       {notice !== undefined && (
-        <p role="status" style={{ margin: "0 0 var(--space-4)" }}>
+        <p role="alert" className={filterStyles.notice}>
           {notice}
         </p>
       )}

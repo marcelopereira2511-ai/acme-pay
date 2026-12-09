@@ -41,6 +41,9 @@ describe("the audit filter form", () => {
       "Invitation sent",
       "Invitation revoked",
       "Member joined",
+      "Payments exported",
+      "Ledger exported",
+      "Reconciliation exported",
     ]);
   });
 

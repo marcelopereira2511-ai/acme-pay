@@ -3,10 +3,12 @@ import type { PaymentFilters } from "../../../lib/payment-filters";
 import styles from "./filters.module.css";
 
 const LABELS: Readonly<Record<ExportKind, string>> = {
-  payments: "Payments",
-  reconciliation: "Reconciliation",
-  ledger: "Ledger",
+  payments: "Payments CSV",
+  reconciliation: "Reconciliation CSV",
+  ledger: "Ledger CSV",
 };
+
+const LABEL_ID = "export-label";
 
 /**
  * Links to the CSV files (ADR 0038). They are plain links and not downloads: a file that cannot be
@@ -15,8 +17,11 @@ const LABELS: Readonly<Record<ExportKind, string>> = {
  */
 export function ExportLinks({ filters }: { filters: PaymentFilters }) {
   return (
-    <nav className={styles.exports} aria-label="Export as CSV">
-      <span className={styles.exportsLabel}>Export as CSV, with the current filters:</span>
+    <div className={styles.exports} role="group" aria-labelledby={LABEL_ID}>
+      <span id={LABEL_ID} className={styles.exportsLabel}>
+        Export. The payments and the reconciliation use the current filters; the ledger, only the
+        dates:
+      </span>
       <ul className={styles.exportsList}>
         {EXPORT_KINDS.map((kind) => (
           <li key={kind}>
@@ -24,6 +29,6 @@ export function ExportLinks({ filters }: { filters: PaymentFilters }) {
           </li>
         ))}
       </ul>
-    </nav>
+    </div>
   );
 }

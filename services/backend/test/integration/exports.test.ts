@@ -83,7 +83,7 @@ function parseCsv(text: string): string[][] {
   let row: string[] = [];
   let cell = "";
   let quoted = false;
-  const body = text.replace(/^﻿/, "");
+  const body = text.replace(/^\uFEFF/, "");
   for (let index = 0; index < body.length; index += 1) {
     const char = body[index];
     if (quoted) {
@@ -170,7 +170,7 @@ describe("the file", () => {
     );
     expect(response.headers["x-content-type-options"]).toBe("nosniff");
     expect(response.headers["cache-control"]).toContain("no-store");
-    expect(response.body.startsWith("﻿")).toBe(true);
+    expect(response.body.startsWith("\uFEFF")).toBe(true);
     expect(response.body.endsWith("\r\n")).toBe(true);
   });
 
@@ -317,7 +317,9 @@ describe("the payments file", () => {
     const entries = await auditEntries(shop.merchant.id, "export.payments");
     expect(entries).toHaveLength(1);
     expect(entries[0]?.actor_user_id).toBe(shop.admin.id);
-    expect(entries[0]?.detail).toMatchObject({ rows: 1, q: "coffee", status: "open" });
+    expect(entries[0]?.detail).toMatchObject({ rows: 1, search_length: 6, status: "open" });
+    // The length of what was searched for, never what it was: a search is often a customer's name.
+    expect(JSON.stringify(entries[0]?.detail)).not.toContain("coffee");
   });
 
   test("a refused export leaves no entry", async () => {
@@ -468,6 +470,137 @@ describe("the reconciliation file", () => {
     expect(records(response.body)).toHaveLength(1);
     expect(
       (await auditEntries(shop.merchant.id, "export.reconciliation"))[0]?.detail,
-    ).toMatchObject({ rows: 1, q: "coffee" });
+    ).toMatchObject({ rows: 1, search_length: 6 });
+  });
+});
+
+describe("what the review of the exports found", () => {
+  test("a file over the limit leaves no audit entry either", async () => {
+    const shop = await createShop();
+    for (let n = 0; n <= MAX_ROWS; n += 1) {
+      await makePayment(shop, `Order ${n}`);
+    }
+
+    const response = await download(shop.owner, "payments");
+
+    expect(response.status).toBe(422);
+    expect(await auditEntries(shop.merchant.id, "export.payments")).toHaveLength(0);
+  });
+
+  test("the ledger's range ends before its upper bound, and the lower bound is inclusive", async () => {
+    const shop = await createShop();
+    await createPaidPayment(env, shop.owner);
+    const written = await env.admin.query<{ created_at: Date }>(
+      `SELECT min(created_at) AS created_at FROM ledger_entries WHERE merchant_id = $1`,
+      [shop.merchant.id],
+    );
+    const at = written.rows[0]?.created_at.toISOString() ?? "";
+
+    const atTheMoment = await download(shop.owner, "ledger", `?created_from=${at}`);
+    const upToTheMoment = await download(shop.owner, "ledger", `?created_before=${at}`);
+
+    expect(records(atTheMoment.body)).toHaveLength(2);
+    expect(records(upToTheMoment.body)).toHaveLength(0);
+  });
+
+  test("the reconciliation holds this merchant's payments only", async () => {
+    const [shop, other] = [await createShop(), await createShop()];
+    const mine = await createPaidPayment(env, shop.owner);
+    await createPaidPayment(env, other.owner);
+
+    const rows = records((await download(shop.owner, "reconciliation")).body);
+
+    expect(rows.map((row) => row.payment_id)).toEqual([mine.id]);
+  });
+
+  test("the payments file holds what the list shows for a range of dates, too", async () => {
+    const shop = await createShop();
+    await adminInMerchant(
+      env,
+      shop.merchant.id,
+      `INSERT INTO payments (merchant_id, amount_minor, currency, description, status, created_at)
+       VALUES ($1, 1000, 'EUR', 'Old', 'created', '2026-01-01T10:00:00Z')`,
+      [shop.merchant.id],
+    );
+    await makePayment(shop, "Recent");
+    const query = "?created_before=2026-02-01T00:00:00Z";
+
+    const exported = records((await download(shop.owner, "payments", query)).body).map(
+      (row) => row.id,
+    );
+    const listed = (
+      await env.app.inject({
+        method: "GET",
+        url: `/v1/payments${query}&limit=100`,
+        headers: await shop.owner.headers(),
+      })
+    )
+      .json()
+      .data.map((payment: { id: string }) => payment.id);
+
+    expect(exported).toHaveLength(1);
+    expect(exported).toEqual(listed);
+  });
+
+  test("says no for a paid payment the ledger never captured", async () => {
+    const shop = await createShop();
+    // As the owner of the database, with the table's own triggers off for this one transaction: a
+    // payment marked paid with no capture, which the database refuses to commit in any other way.
+    await env.admin.query("BEGIN");
+    try {
+      await env.admin.query("SELECT set_config('app.merchant_id', $1, true)", [shop.merchant.id]);
+      await env.admin.query("ALTER TABLE payments DISABLE TRIGGER USER");
+      await env.admin.query(
+        `INSERT INTO payments (merchant_id, amount_minor, currency, description, status,
+                               provider_payment_id)
+         VALUES ($1, 700, 'EUR', 'No capture', 'paid', $2)`,
+        [shop.merchant.id, `cs_test_${randomUUID()}`],
+      );
+      await env.admin.query("ALTER TABLE payments ENABLE TRIGGER USER");
+      await env.admin.query("COMMIT");
+    } catch (error) {
+      await env.admin.query("ROLLBACK");
+      throw error;
+    }
+
+    const rows = records((await download(shop.owner, "reconciliation")).body);
+
+    expect(rows[0]).toMatchObject({ status: "paid", ledger_captured_minor: "0", reconciled: "no" });
+  });
+
+  test("a failed payment that somehow has a capture does not reconcile", async () => {
+    const shop = await createShop();
+    const paid = await createPaidPayment(env, shop.owner);
+    await env.admin.query("BEGIN");
+    try {
+      await env.admin.query("SELECT set_config('app.merchant_id', $1, true)", [shop.merchant.id]);
+      await env.admin.query("ALTER TABLE payments DISABLE TRIGGER USER");
+      await env.admin.query("UPDATE payments SET status = 'failed' WHERE id = $1", [paid.id]);
+      await env.admin.query("ALTER TABLE payments ENABLE TRIGGER USER");
+      await env.admin.query("COMMIT");
+    } catch (error) {
+      await env.admin.query("ROLLBACK");
+      throw error;
+    }
+
+    const rows = records((await download(shop.owner, "reconciliation")).body);
+
+    expect(rows[0]).toMatchObject({
+      status: "failed",
+      ledger_captured_minor: "1050",
+      reconciled: "no",
+    });
+  });
+
+  test("the indexes the exports need are there", async () => {
+    const result = await env.admin.query<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes
+       WHERE indexname IN ('ledger_transactions_payment_idx', 'ledger_entries_merchant_idx')`,
+    );
+
+    expect(result.rows.map((row) => row.indexname).sort()).toEqual([
+      "ledger_entries_merchant_idx",
+      "ledger_transactions_payment_idx",
+    ]);
   });
 });

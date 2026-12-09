@@ -646,9 +646,14 @@ export async function getCsvExport(
     return { ok: false, status: HTTP_BAD_GATEWAY, code: "bad_response" };
   }
   // Not response.text(), which drops a byte order mark: the file starts with one on purpose, so a
-  // spreadsheet reads it as UTF-8, and it must reach the person's disk.
-  const bytes = await response.arrayBuffer();
-  return { ok: true, body: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
+  // spreadsheet reads it as UTF-8, and it must reach the person's disk. The timeout covers the
+  // body too, so a connection that drops half way is an answer that never came, not a crash.
+  try {
+    const bytes = await response.arrayBuffer();
+    return { ok: true, body: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
 }
 
 const DEFAULT_PAGE_SIZE = 25;

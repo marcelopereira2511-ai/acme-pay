@@ -31,6 +31,10 @@ describe("a CSV cell", () => {
       ["a tab", "\t=1+1"],
       ["a carriage return", "\r=1+1"],
       ["spaces first", "   =1+1"],
+      ["a full-width equals sign", `${String.fromCharCode(0xff1d)}1+1`],
+      ["a full-width plus", `${String.fromCharCode(0xff0b)}1`],
+      ["a full-width minus", `${String.fromCharCode(0xff0d)}1`],
+      ["a full-width at sign", `${String.fromCharCode(0xff20)}SUM(A1)`],
     ])("%s is defused with a leading apostrophe", (_label, value) => {
       const cell = csvCell(value);
 

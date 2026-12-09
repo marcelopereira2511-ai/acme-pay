@@ -1,5 +1,6 @@
 import { downloadCsv } from "../../../../lib/csv-export";
 import { EXPORT_KINDS, type ExportKind } from "../../../../lib/export-rules";
+import { filtersToSearch, parsePaymentFilters } from "../../../../lib/payment-filters";
 
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
@@ -10,25 +11,23 @@ const PLAIN = "text/plain; charset=utf-8";
 // Per person and per moment: never prerendered, never shared between people.
 export const dynamic = "force-dynamic";
 
-/** What the address of the list may carry on to the file: the list's own filters, nothing else. */
-const FILTER_KEYS = ["q", "status", "from", "to"] as const;
-
 function isKind(value: string): value is ExportKind {
   // includes on a list, not a lookup on an object: "constructor" is not a kind.
   return (EXPORT_KINDS as readonly string[]).includes(value);
 }
 
-function filtersOf(url: URL): Record<string, string | string[]> {
-  const filters: Record<string, string | string[]> = {};
-  for (const key of FILTER_KEYS) {
+/**
+ * The address's query as the list's own reader takes it: one value, or a list for a key that is
+ * repeated. Every key goes through and the reader keeps the ones it knows, so a filter added to the
+ * list reaches the file without this having to be told.
+ */
+function queryOf(url: URL): Record<string, string | string[]> {
+  const query: Record<string, string | string[]> = {};
+  for (const key of new Set(url.searchParams.keys())) {
     const values = url.searchParams.getAll(key);
-    if (values.length === 1 && values[0] !== undefined) {
-      filters[key] = values[0];
-    } else if (values.length > 1) {
-      filters[key] = values;
-    }
+    query[key] = values.length === 1 && values[0] !== undefined ? values[0] : values;
   }
-  return filters;
+  return query;
 }
 
 /**
@@ -40,6 +39,12 @@ function redirectTo(path: string): Response {
     status: HTTP_SEE_OTHER,
     headers: { location: path, "cache-control": NO_STORE },
   });
+}
+
+function backToList(notice: string, query: Record<string, string | string[]>): string {
+  const params = new URLSearchParams(filtersToSearch(parsePaymentFilters(query), undefined));
+  params.set("export", notice);
+  return `/payments?${params.toString()}`;
 }
 
 /**
@@ -66,7 +71,8 @@ export async function GET(
       headers: { "content-type": PLAIN, "cache-control": NO_STORE },
     });
   }
-  const outcome = await downloadCsv(kind, filtersOf(new URL(request.url)));
+  const query = queryOf(new URL(request.url));
+  const outcome = await downloadCsv(kind, query);
   switch (outcome.kind) {
     case "file":
       return new Response(outcome.body, {
@@ -82,6 +88,7 @@ export async function GET(
     case "too_large":
     case "failed":
     case "forbidden":
-      return redirectTo(`/payments?export=${outcome.kind}`);
+      // Back to the list the person was on, with the filters they had: the notice says to narrow them.
+      return redirectTo(backToList(outcome.kind, query));
   }
 }

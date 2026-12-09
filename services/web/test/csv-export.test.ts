@@ -24,7 +24,7 @@ const NOW = new Date("2026-12-09T10:00:00Z");
 beforeEach(() => {
   vi.clearAllMocks();
   session.role = "analyst";
-  api.getCsvExport.mockResolvedValue({ ok: true, body: "﻿id\r\n" });
+  api.getCsvExport.mockResolvedValue({ ok: true, body: "\uFEFFid\r\n" });
 });
 
 describe("downloadCsv", () => {
@@ -34,7 +34,7 @@ describe("downloadCsv", () => {
     expect(outcome).toEqual({
       kind: "file",
       filename: "acme-pay-payments-2026-12-09.csv",
-      body: "﻿id\r\n",
+      body: "\uFEFFid\r\n",
     });
     expect(api.getCsvExport).toHaveBeenCalledWith(MERCHANT, "payments", {});
   });

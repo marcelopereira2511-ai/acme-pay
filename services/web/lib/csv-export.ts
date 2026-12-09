@@ -17,18 +17,6 @@ const DAY_LENGTH = 10;
 const HTTP_FORBIDDEN = 403;
 const HTTP_UNPROCESSABLE = 422;
 
-/** What the ledger takes of the list's filters: its dates, as the API reads them. */
-function ledgerQuery(all: Record<string, string>): Record<string, string> {
-  const query: Record<string, string> = {};
-  for (const key of ["created_from", "created_before"]) {
-    const value = all[key];
-    if (value !== undefined) {
-      query[key] = value;
-    }
-  }
-  return query;
-}
-
 /**
  * A merchant's CSV file as the API made it, to be saved. The merchant is the session's, the filters
  * come from the address and are read as the list reads them (what is not valid is dropped, never
@@ -44,8 +32,13 @@ export async function downloadCsv(
   if (!canExport(merchant.role)) {
     return { kind: "forbidden" };
   }
-  const all = filtersToApiQuery(parsePaymentFilters(params));
-  const query = kind === "ledger" ? ledgerQuery(all) : all;
+  const filters = parsePaymentFilters(params);
+  // The ledger has no search and no statuses of its own, only the dates, converted as the list's are.
+  const query = filtersToApiQuery(
+    kind === "ledger"
+      ? { q: undefined, statuses: [], from: filters.from, to: filters.to }
+      : filters,
+  );
 
   let result: Awaited<ReturnType<typeof getCsvExport>>;
   try {
