@@ -214,6 +214,8 @@ export interface EnvironmentOptions {
   exportMaxRows?: number;
   /** The support assistant the API talks to. Unset: none is configured. */
   supportAgent?: SupportAgent;
+  /** Whether an address of the machine itself may be a webhook address, as on a laptop. Default: yes. */
+  allowInsecureLocalWebhooks?: boolean;
 }
 
 interface Databases {
@@ -374,7 +376,10 @@ async function build(
     ...(options.withoutIdentityAdmin === true ? {} : { identityAdmin }),
     publicWebUrl: "https://dashboard.example.com",
     // The receivers of these tests are on the machine itself, over plain http.
-    webhooks: { signingKey: WEBHOOK_SIGNING_KEY, allowInsecureLocal: true },
+    webhooks: {
+      signingKey: WEBHOOK_SIGNING_KEY,
+      allowInsecureLocal: options.allowInsecureLocalWebhooks ?? true,
+    },
     pool: appPool,
     verifyToken: testVerifier,
     now,

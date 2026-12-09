@@ -1,3 +1,4 @@
+import type { LightMyRequestResponse } from "fastify";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { deriveSigningSecret } from "../../src/deliveries/signing.ts";
 import {
@@ -742,6 +743,154 @@ describe("a test send and a resend", () => {
     const response = await env.app.inject({
       method: "POST",
       url: `/v1/webhook-endpoints/${merchantEndpoint.rows[0]?.id}/test`,
+      headers: await demo.owner.headers(),
+    });
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe("demo_read_only");
+  });
+});
+
+describe("an address that is long only once it is normalised", () => {
+  test("is a 422 on create and on change, never a 500", async () => {
+    const shop = await createShop();
+    const made = (await create(shop.owner)).body.data as EndpointBody;
+    const long = `https://hooks.example.com/${"é".repeat(1000)}`;
+
+    const creating = await create(shop.owner, long);
+    const changing = await env.app.inject({
+      method: "PATCH",
+      url: `/v1/webhook-endpoints/${made.id}`,
+      headers: await steppedUp(shop.owner),
+      payload: { url: long },
+    });
+
+    expect(creating.status).toBe(422);
+    expect(creating.body.error?.code).toBe("invalid_endpoint_url");
+    expect(changing.statusCode).toBe(422);
+  });
+});
+
+describe("what the runtime decides about an address on the machine itself", () => {
+  const LOOPBACK = ["https://127.0.0.1/hook", "http://localhost:9/hook", "https://localhost/hook"];
+
+  test("on a laptop an address of the machine is accepted, and a private network still is not", async () => {
+    const shop = await createShop();
+
+    const loopback = await create(shop.owner, "http://127.0.0.1:9999/hook");
+    const privateNetwork = await create(shop.owner, "http://10.0.0.1/hook");
+
+    expect(loopback.status).toBe(201);
+    expect(privateNetwork.status).toBe(422);
+  });
+
+  test.each(LOOPBACK)("in the cloud %s is refused, on create and on change", async (address) => {
+    const cloud = await createEventsEnvironment({ allowInsecureLocalWebhooks: false });
+    try {
+      const merchant = await cloud.createMerchant();
+      const owner = await cloud.createUser();
+      await cloud.addMember(merchant, owner, "owner");
+      const headers = await owner.headers({
+        aal: "aal2",
+        totpAt: new Date(Date.now() - 60 * SECOND_MS),
+      });
+      const made = await cloud.app.inject({
+        method: "POST",
+        url: "/v1/webhook-endpoints",
+        headers,
+        payload: { url: "https://hooks.example.com/ok" },
+      });
+
+      const creating = await cloud.app.inject({
+        method: "POST",
+        url: "/v1/webhook-endpoints",
+        headers,
+        payload: { url: address },
+      });
+      const changing = await cloud.app.inject({
+        method: "PATCH",
+        url: `/v1/webhook-endpoints/${made.json().data.id}`,
+        headers,
+        payload: { url: address },
+      });
+
+      expect([creating.statusCode, changing.statusCode]).toEqual([422, 422]);
+      expect(creating.json().error.code).toBe("invalid_endpoint_url");
+    } finally {
+      await cloud.close();
+    }
+  });
+});
+
+describe("every change is refused without a recent factor and for the demo merchant", () => {
+  type Call = (id: string, headers: Record<string, string>) => Promise<LightMyRequestResponse>;
+  const CHANGES: readonly (readonly [string, Call])[] = [
+    [
+      "a change of the address",
+      (id, headers) =>
+        env.app.inject({
+          method: "PATCH",
+          url: `/v1/webhook-endpoints/${id}`,
+          headers,
+          payload: { enabled: false },
+        }),
+    ],
+    [
+      "a rotation",
+      (id, headers) =>
+        env.app.inject({ method: "POST", url: `/v1/webhook-endpoints/${id}/rotate-secret`, headers }),
+    ],
+    [
+      "a deletion",
+      (id, headers) =>
+        env.app.inject({ method: "DELETE", url: `/v1/webhook-endpoints/${id}`, headers }),
+    ],
+  ];
+
+  test.each(CHANGES)("%s with a factor verified an hour ago is refused", async (_label, call) => {
+    const shop = await createShop();
+    const made = (await create(shop.owner)).body.data as EndpointBody;
+
+    const response = await call(made.id, await steppedUp(shop.owner, 3600));
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe("step_up_required");
+    expect((await list(shop.owner)).data).toHaveLength(1);
+    expect((await list(shop.owner)).data[0]).toMatchObject({ enabled: true, secret_version: 1 });
+  });
+
+  test.each(CHANGES)("%s for the demo merchant is refused", async (_label, call) => {
+    const demo = await createShop({ isDemo: true });
+    const row = await env.admin.query<{ id: string }>(
+      "INSERT INTO webhook_endpoints (merchant_id, url) VALUES ($1, 'https://hooks.example.com/d') RETURNING id",
+      [demo.merchant.id],
+    );
+
+    const response = await call(row.rows[0]?.id as string, await steppedUp(demo.owner));
+
+    expect(response.statusCode).toBe(403);
+    expect(response.json().error.code).toBe("demo_read_only");
+    expect((await list(demo.owner)).data).toHaveLength(1);
+  });
+
+  test("a resend for the demo merchant is refused", async () => {
+    const demo = await createShop({ isDemo: true });
+    const row = await env.admin.query<{ id: string }>(
+      "INSERT INTO webhook_endpoints (merchant_id, url) VALUES ($1, 'https://hooks.example.com/d') RETURNING id",
+      [demo.merchant.id],
+    );
+    const endpoint = row.rows[0]?.id as string;
+    await addDeliveries(endpoint, demo.merchant, 1);
+    const delivery = (
+      await env.admin.query<{ id: string }>(
+        "SELECT id FROM webhook_deliveries WHERE endpoint_id = $1",
+        [endpoint],
+      )
+    ).rows[0]?.id as string;
+
+    const response = await env.app.inject({
+      method: "POST",
+      url: `/v1/webhook-deliveries/${delivery}/resend`,
       headers: await demo.owner.headers(),
     });
 
