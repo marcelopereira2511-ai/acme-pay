@@ -63,7 +63,7 @@ function every(intervalSeconds: number, tasks: readonly string[]): void {
   void run();
 }
 
-every(env.QUEUE_INTERVAL_SECONDS, ["inbox", "outbox"]);
+every(env.QUEUE_INTERVAL_SECONDS, ["inbox", "outbox", "deliveries"]);
 every(env.RECONCILE_INTERVAL_SECONDS, ["reconcile"]);
 every(env.RETENTION_INTERVAL_SECONDS, ["retention"]);
 log("info", "scheduler started", {

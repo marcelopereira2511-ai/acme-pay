@@ -5,6 +5,8 @@ import {
   minSafeRefundReconcileSeconds,
   providerEnv,
   requireStripeInCloud,
+  requireWebhookSigningKeyInCloud,
+  webhookSigningEnv,
 } from "../shared/service-config.ts";
 
 const MIN_TOKEN_LENGTH = 24;
@@ -17,6 +19,10 @@ const DEFAULT_RETENTION_BATCH = 1000;
 const DEFAULT_MAX_ATTEMPTS = 8;
 const MAX_MAX_ATTEMPTS = 20;
 const DEFAULT_RETRY_BASE_SECONDS = 30;
+const DEFAULT_WEBHOOK_RETRY_BASE_SECONDS = 60;
+const MIN_DELIVERY_TIMEOUT_MS = 500;
+const MAX_DELIVERY_TIMEOUT_MS = 30_000;
+const DEFAULT_DELIVERY_TIMEOUT_MS = 10_000;
 const DEFAULT_PAYMENT_STALE_SECONDS = 120;
 // The provider keeps a checkout page open for 30 minutes; ten more for margin.
 const MIN_ORPHAN_AFTER_SECONDS = 1800;
@@ -36,6 +42,7 @@ const workerEnvSchema = baseEnvSchema
   .extend({
     ...databaseEnv,
     ...providerEnv,
+    ...webhookSigningEnv,
     /**
      * Shared secret every task request must carry, on the laptop. The worker's
      * routes change payments, so they are never open. In the cloud the
@@ -71,6 +78,20 @@ const workerEnvSchema = baseEnvSchema
       .max(MAX_MAX_ATTEMPTS)
       .default(DEFAULT_MAX_ATTEMPTS),
     RETRY_BASE_SECONDS: seconds(1, DEFAULT_RETRY_BASE_SECONDS),
+    /** How long one webhook delivery may take, lookup included. */
+    WEBHOOK_DELIVERY_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(MIN_DELIVERY_TIMEOUT_MS)
+      .max(MAX_DELIVERY_TIMEOUT_MS)
+      .default(DEFAULT_DELIVERY_TIMEOUT_MS),
+    WEBHOOK_MAX_ATTEMPTS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_MAX_ATTEMPTS)
+      .default(DEFAULT_MAX_ATTEMPTS),
+    WEBHOOK_RETRY_BASE_SECONDS: seconds(1, DEFAULT_WEBHOOK_RETRY_BASE_SECONDS),
     RECONCILE_PAYMENT_STALE_SECONDS: seconds(1, DEFAULT_PAYMENT_STALE_SECONDS),
     RECONCILE_ORPHAN_AFTER_SECONDS: seconds(MIN_ORPHAN_AFTER_SECONDS, DEFAULT_ORPHAN_AFTER_SECONDS),
     RECONCILE_REFUND_AFTER_SECONDS: seconds(MIN_REFUND_AFTER_SECONDS, DEFAULT_REFUND_AFTER_SECONDS),
@@ -94,6 +115,7 @@ const workerEnvSchema = baseEnvSchema
       });
     }
     requireStripeInCloud(env, ctx);
+    requireWebhookSigningKeyInCloud(env, ctx);
     if (env.RUNTIME === "cloud") {
       // The cloud has neither a local scheduler nor an emulator.
       if (env.WORKER_TASK_TOKEN !== undefined) {

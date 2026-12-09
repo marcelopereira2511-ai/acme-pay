@@ -279,6 +279,7 @@ describe("the retention job", () => {
       idempotency_keys: 2,
       webhook_inbox: 1,
       outbox_events: 1,
+      webhook_deliveries: 0,
       audit_log: 1,
       unlinked_proofs: 1,
       erased_accounts: 1,
@@ -378,6 +379,9 @@ describe("the periods in the job and in the database's policies", () => {
     );
     expect(policy("outbox_events_system_delete")).toContain(
       `'${RETENTION.outboxPublishedDays} days'::interval`,
+    );
+    expect(policy("webhook_deliveries_system_delete")).toContain(
+      `'${RETENTION.webhookDeliveryDays} days'::interval`,
     );
     expect(policy("audit_log_system_delete")).toContain(
       `'${RETENTION.auditYears} years'::interval`,

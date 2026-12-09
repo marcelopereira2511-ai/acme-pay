@@ -4,6 +4,7 @@ import type { PaymentProvider } from "../payments/provider.ts";
 import type { Config } from "../shared/config.ts";
 import { unauthenticated } from "../shared/errors.ts";
 import { buildServer } from "../shared/server.ts";
+import { type DeliveryOptions, deliverWebhooks } from "./deliveries.ts";
 import { type InboxOptions, processInbox } from "./inbox.ts";
 import { type EventPublisher, type OutboxOptions, publishOutbox } from "./outbox.ts";
 import { type ReconcileOptions, reconcile } from "./reconcile.ts";
@@ -23,6 +24,7 @@ export interface WorkerDependencies {
   readonly authenticateTask: TaskAuthenticator;
   readonly inbox: InboxOptions;
   readonly outbox: OutboxOptions;
+  readonly deliveries: DeliveryOptions;
   readonly reconcile: ReconcileOptions;
   readonly retention: RetentionOptions;
 }
@@ -54,6 +56,10 @@ export function buildWorkerServer(config: Config, deps: WorkerDependencies): Fas
 
       tasks.post("/outbox", async () => ({
         data: await publishOutbox(deps.pool, deps.publisher, deps.outbox),
+      }));
+
+      tasks.post("/deliveries", async () => ({
+        data: await deliverWebhooks(deps.pool, deps.deliveries),
       }));
 
       tasks.post("/reconcile", async (request) => ({

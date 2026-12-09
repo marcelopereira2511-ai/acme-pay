@@ -19,6 +19,7 @@ import { loadConfig } from "../../src/shared/config.ts";
 import { buildSimulatorServer } from "../../src/simulator/server.ts";
 import type { Delivery } from "../../src/simulator/webhooks.ts";
 import { buildWebhooksServer } from "../../src/webhooks/server.ts";
+import type { DeliverySummary } from "../../src/worker/deliveries.ts";
 import type { InboxSummary } from "../../src/worker/inbox.ts";
 import type { OutboxEvent, OutboxSummary } from "../../src/worker/outbox.ts";
 import type { ReconcileSummary } from "../../src/worker/reconcile.ts";
@@ -39,6 +40,9 @@ export const WEBHOOK_SECRET = "whsec_integration_test_secret";
 /** Rows the worker built here deletes from a table in one batch. */
 export const RETENTION_TEST_LIMIT = 100;
 export const TASK_TOKEN = "integration-test-task-token-0123456789";
+export const WEBHOOK_SIGNING_KEY = "integration-test-webhook-signing-key-0123456789";
+/** After this many failed attempts a webhook delivery is set aside. */
+export const DELIVERY_MAX_ATTEMPTS = 3;
 /** After this many failed attempts the inbox sets an event aside. */
 export const INBOX_MAX_ATTEMPTS = 3;
 /** Ages the worker is built with. Tests age rows past them instead of waiting. */
@@ -197,6 +201,7 @@ export interface EventsEnvironment extends TestEnvironment {
   runOutbox: () => Promise<OutboxSummary>;
   runReconcile: () => Promise<ReconcileSummary>;
   runRetention: () => Promise<RetentionSummary>;
+  runDeliveries: () => Promise<DeliverySummary>;
 }
 
 export interface EnvironmentOptions {
@@ -452,6 +457,14 @@ async function build(
     // No waiting between attempts: a failed event is due again at once.
     inbox: { limit: 100, maxAttempts: INBOX_MAX_ATTEMPTS, retryBaseSeconds: 0 },
     outbox: { limit: 100, retryBaseSeconds: 0 },
+    // The receivers of these tests are on the machine itself, over plain http.
+    deliveries: {
+      limit: 100,
+      maxAttempts: DELIVERY_MAX_ATTEMPTS,
+      retryBaseSeconds: 0,
+      signingKey: WEBHOOK_SIGNING_KEY,
+      sender: { timeoutMs: 2000, allowInsecureLocal: true },
+    },
     retention: { limit: RETENTION_TEST_LIMIT },
     reconcile: {
       limit: 100,
@@ -489,6 +502,7 @@ async function build(
     runOutbox: () => runTask<OutboxSummary>("outbox"),
     runReconcile: () => runTask<ReconcileSummary>("reconcile"),
     runRetention: () => runTask<RetentionSummary>("retention"),
+    runDeliveries: () => runTask<DeliverySummary>("deliveries"),
     close: async () => {
       await worker.close();
       // Closing the receiver also ends the webhook pool.

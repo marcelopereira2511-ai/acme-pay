@@ -190,10 +190,13 @@ describe("Pub/Sub publisher against Google Cloud", () => {
   });
 });
 
+const CLOUD_SIGNING_KEY = Buffer.alloc(32, 7).toString("base64");
+
 describe("worker configuration in the cloud", () => {
   const common = {
     DATABASE_URL: "postgres://acme_system:x@10.0.0.3/acme_pay",
     STRIPE_SECRET_KEY: "sk_test_local",
+    WEBHOOK_SIGNING_KEY: CLOUD_SIGNING_KEY,
     PUBSUB_PROJECT_ID: "acme-pay-demo",
   };
   const cloud = {
@@ -262,6 +265,7 @@ describe("the cloud cannot be switched off by a lost setting", () => {
   const cloud = {
     DATABASE_URL: "postgres://acme_system:x@10.0.0.3/acme_pay",
     STRIPE_SECRET_KEY: "sk_test_local",
+    WEBHOOK_SIGNING_KEY: CLOUD_SIGNING_KEY,
     PUBSUB_PROJECT_ID: "acme-pay-demo",
     TASK_OIDC_AUDIENCE: AUDIENCE,
     TASK_OIDC_EMAIL: SCHEDULER,

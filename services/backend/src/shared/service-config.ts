@@ -142,3 +142,38 @@ export function minSafeRefundReconcileSeconds(timeoutMs: number, maxRetries: num
     REFUND_RECONCILE_MARGIN_SECONDS
   );
 }
+
+const MIN_SIGNING_KEY_LENGTH = 32;
+const SIGNING_KEY_BYTES = 32;
+/** The key Compose gives every service on a development machine. Public: never accepted in the cloud. */
+export const LOCAL_WEBHOOK_SIGNING_KEY = "local-webhook-signing-key-not-a-secret-0123456789";
+
+/**
+ * The key every outbound webhook endpoint's signing secret is derived from (ADR 0041), held by the
+ * services that make or send them: the API shows a secret once, the worker signs with it.
+ */
+export const webhookSigningEnv = {
+  WEBHOOK_SIGNING_KEY: z.string().min(MIN_SIGNING_KEY_LENGTH),
+};
+
+/** In the cloud the key is a real secret: 32 bytes of base64, and not the one every checkout has. */
+export function requireWebhookSigningKeyInCloud(
+  env: { RUNTIME: "local" | "cloud"; WEBHOOK_SIGNING_KEY: string },
+  context: z.RefinementCtx,
+): void {
+  if (env.RUNTIME !== "cloud") {
+    return;
+  }
+  const bytes = Buffer.from(env.WEBHOOK_SIGNING_KEY, "base64");
+  if (
+    env.WEBHOOK_SIGNING_KEY === LOCAL_WEBHOOK_SIGNING_KEY ||
+    bytes.length < SIGNING_KEY_BYTES ||
+    bytes.toString("base64") !== env.WEBHOOK_SIGNING_KEY
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["WEBHOOK_SIGNING_KEY"],
+      message: `in the cloud the webhook signing key must be ${SIGNING_KEY_BYTES} bytes of base64 and not the local one`,
+    });
+  }
+}
