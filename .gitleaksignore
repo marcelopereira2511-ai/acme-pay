@@ -12,3 +12,9 @@
 # error's detail must not reach the log, and the test needs a value to look for. Not a
 # credential. Renamed in the next commit so it no longer has this shape.
 857025eafb9d3f2dfec3fbc300f9d4a0696ae28c:services/backend/test/log-error.test.ts:generic-api-key:10
+
+# The published test vector of Standard Webhooks (the reference implementation's example: a key,
+# a message id, a timestamp and the signature they give), used to check that our signature is
+# the standard's and not only self-consistent. It is in the standard's public documentation. Not a
+# credential.
+4ef453e931aca7f4e079607931d5e3b843054cd5:services/backend/test/signing.test.ts:generic-api-key:84
