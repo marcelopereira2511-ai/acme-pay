@@ -121,6 +121,35 @@ export const reviewSchema = z.object({
 });
 export type Review = z.infer<typeof reviewSchema>;
 
+// An address that receives a merchant's events, signed (ADR 0041). The secret is not here: it is
+// shown when the endpoint is made or its secret rotated, and never read again.
+export const webhookEndpointSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  enabled: z.boolean(),
+  secret_version: z.number().int(),
+  created_at: z.string(),
+});
+export type WebhookEndpoint = z.infer<typeof webhookEndpointSchema>;
+
+export const DELIVERY_STATUSES = ["pending", "delivered", "failed"] as const;
+
+// One delivery of an event to an endpoint: what came of it, in words from a fixed vocabulary, and
+// never what the receiver said.
+export const webhookDeliverySchema = z.object({
+  id: z.string(),
+  event_type: z.string(),
+  status: z.enum(DELIVERY_STATUSES),
+  attempts: z.number().int(),
+  last_status: z.number().int().nullable(),
+  last_failure: z.string().nullable(),
+  next_attempt_at: z.string(),
+  created_at: z.string(),
+  delivered_at: z.string().nullable(),
+  resent_from: z.string().nullable(),
+});
+export type WebhookDelivery = z.infer<typeof webhookDeliverySchema>;
+
 // Agent evaluations. The agents service is a later phase; the dashboard screen
 // and this shape exist now, fed by seed data until the agents run.
 export const evalRunSchema = z.object({

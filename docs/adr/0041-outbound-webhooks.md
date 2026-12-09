@@ -1,6 +1,6 @@
 # 0041. Outbound webhooks
 
-- Status: accepted; built so far: the delivery core (PR 76), the tables, the fan-out trigger, the worker task and the retention (migration 0018, PR 77) and the routes (this record, third part); the screens follow and amend it as they land
+- Status: accepted and built: the delivery core (PR 76), the tables, the fan-out trigger, the worker task and the retention (migration 0018, PR 77), the routes (PR 78) and the screens (this record, fourth part)
 - Date: 2026-12-09
 
 ## Context
@@ -48,6 +48,14 @@ This record decides the whole feature; the first pull request is the part that c
 - **The history** is a page of deliveries newest first (a cursor over time and id, as the audit log and the payments), without the body: the merchant's own server received it. Another merchant's endpoint is a 404 on every route.
 - **What the database answers is mapped, not passed on**: the sixth endpoint is a 409 `endpoint_limit`, a test send or a resend for an endpoint that already has a hundred deliveries waiting is a 409 `too_many_pending`, and a delete that outlasts the statement's time because the worker holds a delivery of it (the cascade waits for the row) is a 503 `endpoint_busy` with nothing removed.
 
+**Built in the fourth part (`services/web/app/(app)/endpoints`).** A page for owners and admins, `Endpoints` in the navigation for those two roles (and a 404 for anyone else, as the API would refuse), with the list, a form to add an address, and for each endpoint a history page.
+
+- **The secret lives in the page's memory.** It comes back in the answer that makes or rotates an endpoint and goes into a component's state; there it is shown, takes the focus, can be copied, and goes when the person says they have it or leaves the page. It is never put in the address bar, a cookie, local storage or the page's HTML, never in a log, and the server action's error answers never carry one. A refresh loses it, which is the point: a lost secret is rotated. The list stays a server component: a provider holds the secret, and the form and the rows hand it theirs.
+- **Changes that cannot be taken back ask in place.** Rotating (the old secret stops working at once) and removing (the history goes with it) turn the button into a question with two answers, the focus on the confirming one, Escape and Cancel putting the focus back. Adding, rotating, removing and turning off ask for a recent second factor, as the API does: a missing or old one sends the person to enter a code and back to the page.
+- **The address is shown to those who may manage it, and nowhere else**: the list shows the whole address (it is theirs), and every sentence the page says about an endpoint uses its host, because a path is often a secret. The audit log's new entries have labels and a line each, the host and the version and never a path.
+- **The history says one word per failure and the receiver's status, never what it answered**, and a word it does not know is shown as a plain "Failed". A delivery that is done can be sent again, as a copy; one that is still waiting cannot.
+- **The same patterns as the review queue**: an async transition and a ref against a double click, `aria-disabled` and not `disabled`, a live region that outlives the row, the table taking the focus when the row is gone, the typed address kept when it is refused.
+
 ## Alternatives rejected
 
 - **A library that filters requests by address** (`request-filtering-agent`, `ssrf-req-filter` and the like). They would put a dependency the project cannot read in the one place that must be right, under the two-week rule on new releases (ADR 0020); the checking is about forty lines over a Node built-in, and each rule has a test that fails without it.
@@ -58,6 +66,8 @@ This record decides the whole feature; the first pull request is the part that c
 - **Sending from the API's request.** It would put the SSRF-prone code in the internet-facing service and in a request a person waits for. The worker has no inbound path from the internet.
 - **Widening the status column to accept what a receiver can answer.** A status above 599 is not HTTP, and a wider column would make a merchant's server decide what our table accepts; the failure is still recorded, as `http_status`, without the number.
 - **One transaction for the whole run.** Every delivery's outcome would wait for the slowest receiver and a failure would undo the others. One transaction a delivery, with a lock on its row, is the unit that cannot be sent twice at once.
+- **A dialog for rotating and removing.** A focus-trapping dialog for a two-answer question is more machinery than the question, and the button that opened it is a row that may be gone when it closes. The inline question keeps the focus where the person is.
+- **Keeping the secret in the page for the session, or in a cookie, so it survives a refresh.** It would make the secret readable after the moment that was meant to be the only one, to anything that can read the page's memory, a cookie or the history.
 - **Showing the secret again on request.** It would need it stored, or the key to be reachable by a route that a stolen token can call. A lost secret is rotated, which is the same act as losing it should be.
 - **Refusing nothing about the address and relying on the sender.** The sender would refuse it at every delivery, and the merchant would find out from a history full of failures. Telling them when they type it is the same check, once.
 - **Letting a merchant choose which events.** Everything the outbox publishes about the merchant is sent. A filter is a column and a screen for a need nobody has shown.

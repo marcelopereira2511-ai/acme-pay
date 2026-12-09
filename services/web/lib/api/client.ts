@@ -6,6 +6,8 @@ import { filtersToApiQuery, type PaymentFilters } from "../payment-filters";
 import { createClient } from "../supabase/server";
 import {
   sampleAudit,
+  sampleDeliveries,
+  sampleEndpoints,
   sampleEvalRuns,
   sampleInbox,
   sampleMerchant,
@@ -40,6 +42,10 @@ import {
   reviewSchema,
   type TeamMember,
   teamMemberSchema,
+  type WebhookDelivery,
+  type WebhookEndpoint,
+  webhookDeliverySchema,
+  webhookEndpointSchema,
 } from "./types";
 
 const membershipSchema = z.object({
@@ -348,10 +354,8 @@ interface Mutation {
  * A change made through the API as the signed-in person. Only the status and the error's code
  * come back: what the API wrote is never shown, and a 401 is the sign-in's to handle.
  */
-async function mutate(request: Mutation): Promise<AccountResult> {
-  if (usePreviewFixtures) {
-    return { ok: false, status: 0, code: "preview_unavailable" };
-  }
+/** The request, or `network` if it never got an answer. A 401 is the sign-in's to handle. */
+async function exchange(request: Mutation): Promise<Response | "network"> {
   const token = request.token ?? (await accessToken());
   let response: Response;
   try {
@@ -367,16 +371,74 @@ async function mutate(request: Mutation): Promise<AccountResult> {
       signal: AbortSignal.timeout(MUTATION_TIMEOUT_MS),
     });
   } catch {
-    return { ok: false, status: 0, code: "network" };
+    return "network";
   }
   if (response.status === HTTP_UNAUTHORIZED) {
     throw await unauthorizedFrom(response);
+  }
+  return response;
+}
+
+async function mutate(request: Mutation): Promise<AccountResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const response = await exchange(request);
+  if (response === "network") {
+    return { ok: false, status: 0, code: "network" };
   }
   if (response.ok) {
     return { ok: true };
   }
   const body: unknown = await response.json().catch(() => null);
   return { ok: false, status: response.status, code: errorCodeOf(body) };
+}
+
+/** What the API said to a request that makes or rotates an endpoint's secret. */
+export type SecretResult =
+  | {
+      readonly ok: true;
+      readonly endpointId: string;
+      readonly secret: string;
+      readonly secretVersion: number;
+    }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+// What the API makes: a secret in the form the standard's libraries read. Anything else is not one to show.
+const secretAnswerSchema = z.object({
+  data: z.object({
+    id: z.uuid(),
+    secret: z.string().regex(/^whsec_[A-Za-z0-9+/]{43}=$/),
+    secret_version: z.number().int().min(1),
+  }),
+});
+
+/**
+ * A change that answers with a secret, shown once and kept nowhere here. An answer that is not an
+ * endpoint with a secret is not handed on as one: the change may have been made and not read, and
+ * rotating again makes a new one.
+ */
+async function mutateForSecret(request: Mutation): Promise<SecretResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const response = await exchange(request);
+  if (response === "network") {
+    return { ok: false, status: 0, code: "network" };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    return { ok: false, status: response.status, code: errorCodeOf(body) };
+  }
+  const parsed = secretAnswerSchema.safeParse(body);
+  return parsed.success
+    ? {
+        ok: true,
+        endpointId: parsed.data.data.id,
+        secret: parsed.data.data.secret,
+        secretVersion: parsed.data.data.secret_version,
+      }
+    : { ok: false, status: 0, code: "unreadable" };
 }
 
 /** Makes a merchant for the signed-in person. The API decides everything but the name. */
@@ -571,6 +633,67 @@ export function postWebhookRetry(merchantId: string, eventId: string): Promise<A
   return mutate({
     method: "POST",
     path: `/webhooks/inbox/${encodeURIComponent(eventId)}/retry`,
+    merchantId,
+  });
+}
+
+/** Registers an address that receives the merchant's events. The API checks the address and decides who may. */
+export function postWebhookEndpoint(merchantId: string, url: string): Promise<SecretResult> {
+  return mutateForSecret({ method: "POST", path: "/webhook-endpoints", body: { url }, merchantId });
+}
+
+/** Turns an endpoint on or off, or changes its address. */
+export function patchWebhookEndpoint(
+  merchantId: string,
+  endpointId: string,
+  change: { readonly enabled?: boolean; readonly url?: string },
+): Promise<AccountResult> {
+  return mutate({
+    method: "PATCH",
+    path: `/webhook-endpoints/${encodeURIComponent(endpointId)}`,
+    body: change,
+    merchantId,
+  });
+}
+
+/** Makes a new secret for an endpoint; the old one stops working at once. */
+export function postEndpointRotation(
+  merchantId: string,
+  endpointId: string,
+): Promise<SecretResult> {
+  return mutateForSecret({
+    method: "POST",
+    path: `/webhook-endpoints/${encodeURIComponent(endpointId)}/rotate-secret`,
+    merchantId,
+  });
+}
+
+/** Removes an endpoint and its history. */
+export function deleteWebhookEndpoint(
+  merchantId: string,
+  endpointId: string,
+): Promise<AccountResult> {
+  return mutate({
+    method: "DELETE",
+    path: `/webhook-endpoints/${encodeURIComponent(endpointId)}`,
+    merchantId,
+  });
+}
+
+/** Queues a test delivery to an endpoint. */
+export function postEndpointTest(merchantId: string, endpointId: string): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: `/webhook-endpoints/${encodeURIComponent(endpointId)}/test`,
+    merchantId,
+  });
+}
+
+/** Queues a copy of a delivery to be sent again. */
+export function postDeliveryResend(merchantId: string, deliveryId: string): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: `/webhook-deliveries/${encodeURIComponent(deliveryId)}/resend`,
     merchantId,
   });
 }
@@ -849,6 +972,36 @@ export async function listReviews(merchantId: string): Promise<Review[]> {
     return sampleReviews;
   }
   return apiGet("/reviews", z.array(reviewSchema), { merchantId });
+}
+
+/** The merchant's webhook endpoints, oldest first. The secret is not in the list. */
+export async function listWebhookEndpoints(merchantId: string): Promise<WebhookEndpoint[]> {
+  if (usePreviewFixtures) {
+    return sampleEndpoints;
+  }
+  return apiGet("/webhook-endpoints", z.array(webhookEndpointSchema), { merchantId });
+}
+
+const deliveryPageSchema = z.object({
+  data: z.array(webhookDeliverySchema),
+  next_cursor: z.string().nullable(),
+});
+
+/** One page of an endpoint's deliveries, newest first. */
+export async function listEndpointDeliveries(
+  merchantId: string,
+  endpointId: string,
+  cursor?: string,
+): Promise<Page<WebhookDelivery>> {
+  if (usePreviewFixtures) {
+    return { data: sampleDeliveries, nextCursor: null };
+  }
+  return fetchPage(
+    `/webhook-endpoints/${encodeURIComponent(endpointId)}/deliveries`,
+    deliveryPageSchema,
+    merchantId,
+    cursor,
+  );
 }
 
 /** The merchant's pending invitations, newest first. */

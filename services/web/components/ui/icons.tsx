@@ -134,3 +134,12 @@ export const ShieldIcon = (p: IconProps) => (
     <path d="m9.5 12 2 2 3.5-4" />
   </Base>
 );
+
+export const PlugIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M9 3v5" />
+    <path d="M15 3v5" />
+    <path d="M6 8h12v3a6 6 0 0 1-12 0V8Z" />
+    <path d="M12 17v4" />
+  </Base>
+);
