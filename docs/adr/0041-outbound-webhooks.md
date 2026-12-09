@@ -1,6 +1,6 @@
 # 0041. Outbound webhooks
 
-- Status: accepted; the delivery core is built (this decision's first part), the tables, the worker, the routes and the screens follow in later pull requests and amend this record as they land
+- Status: accepted; built so far: the delivery core (PR 76) and, on its own branch and not yet merged, the tables, the fan-out trigger, the worker task and the retention (migration 0018); the routes, the signing key in the API and the screens follow and amend this record as they land
 - Date: 2026-12-09
 
 ## Context
@@ -22,6 +22,8 @@ This record decides the whole feature; the first pull request is the part that c
 - **Delivery** is a worker task like the others: due deliveries are taken with `FOR UPDATE SKIP LOCKED`, sent, and recorded with the attempt, the status, the failure word and the next attempt by backoff; after a fixed number of attempts one is set aside as failed. Each one keeps the body that was sent.
 - **Who may.** Owner and admin make, change, rotate and delete endpoints, each with a recent second factor (an address that receives a merchant's payment events is a way to take them, so it is as consequential as a role change), at most five endpoints a merchant. Reading the history is for the same roles. A test send and a resend are rows the database function writes for the caller (the API role has no right to insert deliveries), and the worker sends them: **every outbound request is made by the worker**, through the one sender.
 - **In the cloud** the sender refuses plain http and loopback; on a development machine `RUNTIME=local` lets the stack deliver to a receiver beside it, and only to the machine itself.
+
+**Built in the second part (migration 0018, `worker/deliveries.ts`).** `webhook_endpoints` (address, `enabled`, `secret_version`; at most five a merchant, enforced by a trigger that takes a lock per merchant), `webhook_deliveries` (the exact body, the status, the attempts, the status code and one failure word of the last attempt; one delivery per event and endpoint) and a trigger on the outbox that writes the deliveries in the same transaction. The API role makes, changes and removes its merchant's endpoints (the address, `enabled` and `secret_version` are the only columns it may write) and reads the deliveries; the worker role reads every endpoint's address and records the outcome of an attempt in six columns of a delivery; neither can insert a delivery, which only the trigger and two functions (`send_test_webhook`, `resend_webhook_delivery`, executable by the API role, each scoped to the caller's merchant, each refusing with a code of its own) do. The worker task `POST /tasks/deliveries` takes due deliveries with `FOR UPDATE SKIP LOCKED`, signs and sends each through the one sender, keeps the same delivery id (the `webhook-id`) across attempts, backs off, and sets one aside after `WEBHOOK_MAX_ATTEMPTS` or at once if its endpoint was turned off. What is stored about a failure is one of seven words, and a refused address and a failed connection are the same word (`unreachable`). Finished deliveries are deleted 30 days after they were made (a policy, the constant in `retention.ts` and the drift test).
 
 ## Alternatives rejected
 

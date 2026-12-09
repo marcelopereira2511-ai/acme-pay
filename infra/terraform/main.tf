@@ -59,8 +59,9 @@ locals {
       port   = 8080
       public = false
       secret_env = {
-        DATABASE_URL      = "database-url-system"
-        STRIPE_SECRET_KEY = "stripe-secret-key"
+        DATABASE_URL        = "database-url-system"
+        STRIPE_SECRET_KEY   = "stripe-secret-key"
+        WEBHOOK_SIGNING_KEY = "webhook-signing-key"
       }
       # Tasks are authorised by the scheduler's identity token, checked twice:
       # by Cloud Run (invoker) and by the worker (audience and account).
@@ -174,10 +175,11 @@ locals {
 
   # The worker's routes and how often the scheduler calls each.
   worker_tasks = {
-    inbox     = "* * * * *"
-    outbox    = "* * * * *"
-    reconcile = "*/5 * * * *"
-    retention = "17 * * * *"
+    inbox      = "* * * * *"
+    outbox     = "* * * * *"
+    deliveries = "* * * * *"
+    reconcile  = "*/5 * * * *"
+    retention  = "17 * * * *"
   }
 }
 
