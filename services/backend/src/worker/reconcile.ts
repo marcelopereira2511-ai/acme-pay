@@ -243,12 +243,36 @@ async function checkRefunds(
 }
 
 /**
+ * Keeps the finding: one review a payment, found once and seen again on every run until a person
+ * acknowledges it. Written inside the payment's merchant, as everything the worker writes is.
+ */
+export async function recordFinding(pool: pg.Pool, payment: Scoped): Promise<void> {
+  await inMerchant(pool, payment.merchant_id, async (client) => {
+    await client.query(
+      `INSERT INTO payment_reviews (payment_id, merchant_id, reason)
+       VALUES ($1, $2, 'failed_but_paid')
+       ON CONFLICT (payment_id) DO NOTHING`,
+      [payment.id, payment.merchant_id],
+    );
+    // The database stamps the mark. Two statements and not an upsert, because an upsert onto a
+    // finding that a person acknowledged a moment ago is refused as an error, and this one simply
+    // matches nothing: the finding is theirs now.
+    await client.query(
+      "UPDATE payment_reviews SET last_seen_at = now() WHERE payment_id = $1 AND acknowledged_at IS NULL",
+      [payment.id],
+    );
+  });
+}
+
+/**
  * Payments that failed here recently and have a session at the provider: a
  * failure only a notification announced (a settle-later payment that did not
  * settle). If the provider now says it was paid, the failure was false (a
  * forged or a mistaken event) and money arrived that is not booked. The
  * database will not reopen a failed payment, so this reports it, with a fixed
- * message a log alert can match, and leaves the decision to a person.
+ * message a log alert can match, keeps it as a review for the merchant's
+ * owners and admins (ADR 0040), and leaves the decision to a person. One that
+ * a person has acknowledged is not looked at again.
  */
 async function recheckAsyncFailures(
   pool: pg.Pool,
@@ -262,7 +286,12 @@ async function recheckAsyncFailures(
     `${inTurns(
       `SELECT id, merchant_id, provider_payment_id, updated_at FROM payments
        WHERE status = 'failed' AND provider_payment_id IS NOT NULL
-         AND updated_at > now() - make_interval(secs => $1)`,
+         AND updated_at > now() - make_interval(secs => $1)
+         AND NOT EXISTS (
+           SELECT 1 FROM payment_reviews
+           WHERE payment_reviews.payment_id = payments.id
+             AND payment_reviews.acknowledged_at IS NOT NULL
+         )`,
       "updated_at DESC, id",
     )}
      LIMIT $2`,
@@ -274,10 +303,21 @@ async function recheckAsyncFailures(
       const reported = await provider.getPayment(payment.provider_payment_id);
       if (reported.status === "paid") {
         summary.failed_but_paid += 1;
+        // The alert first: it is the signal that money arrived unbooked, and it must not depend on
+        // the table that keeps the finding (not migrated yet, a grant mistake, a transient error).
         log(
           { payment_id: payment.id, merchant_id: payment.merchant_id },
           ALERT_MESSAGES.failedButPaid,
         );
+        try {
+          await recordFinding(pool, payment);
+        } catch (error) {
+          summary.errors += 1;
+          log(
+            { payment_id: payment.id, error: describeError(error) },
+            "review could not be recorded",
+          );
+        }
       }
     } catch (error) {
       summary.errors += 1;

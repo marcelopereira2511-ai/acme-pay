@@ -5,8 +5,9 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Role } from "../../lib/api/types";
 import { canSeeAudit } from "../../lib/audit";
+import { canSeeReviews } from "../../lib/review-rules";
 import { canReadTeam } from "../../lib/team-rules";
-import { CardIcon, ChartIcon, InboxIcon, ShieldIcon, UsersIcon } from "../ui/icons";
+import { CardIcon, ChartIcon, FlagIcon, InboxIcon, ShieldIcon, UsersIcon } from "../ui/icons";
 import styles from "./Nav.module.css";
 
 interface NavItem {
@@ -20,6 +21,7 @@ interface NavItem {
 const ITEMS: readonly NavItem[] = [
   { href: "/payments", label: "Payments", icon: <CardIcon /> },
   { href: "/inbox", label: "Webhooks", icon: <InboxIcon /> },
+  { href: "/reviews", label: "Review queue", icon: <FlagIcon />, visibleTo: canSeeReviews },
   { href: "/evals", label: "Agent evals", icon: <ChartIcon /> },
   { href: "/team", label: "Team", icon: <UsersIcon />, visibleTo: canReadTeam },
   { href: "/audit", label: "Audit log", icon: <ShieldIcon />, visibleTo: canSeeAudit },

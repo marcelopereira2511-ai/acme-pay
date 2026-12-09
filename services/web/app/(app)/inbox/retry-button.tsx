@@ -1,9 +1,9 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useRef } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useAnnounce } from "../../../components/ui/Announcer";
 import { Button } from "../../../components/ui/Button";
-import { retryWebhook, type WebhookActionState } from "../../../lib/webhook-actions";
+import { retryWebhook } from "../../../lib/webhook-actions";
 import { shortEventId } from "../../../lib/webhook-rules";
 import styles from "./inbox.module.css";
 import { INBOX_TABLE_ID } from "./inbox-status";
@@ -19,45 +19,45 @@ type Props = {
 
 /**
  * Sends one failed event back to the worker. There is no dialog: the worker still asks the provider
- * before it books anything, and each send-back is in the audit log. The button is off while the
- * request is out, so a double click is one request.
+ * before it books anything, and each send-back is in the audit log. The request is an async
+ * transition and what follows is done from its answer, not from a render: the answer can reach the
+ * page together with the refreshed tree, so that this button is gone before it would have seen the
+ * answer. A success and a stale answer are said in a live region, which outlives the row, and the
+ * focus goes to the table; a refusal that leaves the button in place is said once, under it. The
+ * button is busy, not off, while the request is out (an off button drops the keyboard focus), so a
+ * double click is one request.
  */
 export function RetryButton({ merchantId, eventId, providerEventId }: Props) {
   const short = shortEventId(providerEventId);
   const announce = useAnnounce();
-  const handled = useRef<WebhookActionState | null>(null);
-  const sentBack = useRef(false);
-  const [state, action, pending] = useActionState<WebhookActionState>(
-    (previous) => retryWebhook(merchantId, eventId, previous),
-    {},
-  );
+  const sending = useRef(false);
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | undefined>(undefined);
 
-  // Say what happened in the live region, which outlives the row: when the answer is that the page
-  // was out of date (already sent back, deleted) the refresh takes this button away with the status
-  // that offered it, and a message under it would go with it. The same goes for a success.
-  useEffect(() => {
-    if (handled.current === state) {
+  const send = () => {
+    if (sending.current) {
       return;
     }
-    if (state.done === true) {
-      handled.current = state;
-      sentBack.current = true;
-      announce(`Event ${short} sent back to the worker.`);
-    } else if (state.error !== undefined) {
-      handled.current = state;
-      announce(state.error);
-    }
-  }, [state, announce, short]);
-
-  // When the button goes, the focus would drop to the page: the table takes it instead.
-  useEffect(
-    () => () => {
-      if (sentBack.current) {
-        document.getElementById(INBOX_TABLE_ID)?.focus();
+    sending.current = true;
+    startTransition(async () => {
+      try {
+        const result = await retryWebhook(merchantId, eventId);
+        if (result.done === true) {
+          announce(`Event ${short} sent back to the worker.`);
+        } else if (result.stale === true && result.error !== undefined) {
+          announce(result.error);
+        }
+        if (result.done === true || result.stale === true) {
+          // The button is going with the refresh: the table takes the focus.
+          document.getElementById(INBOX_TABLE_ID)?.focus();
+        }
+        // An update after an await is a transition of its own.
+        startTransition(() => setError(result.error));
+      } finally {
+        sending.current = false;
       }
-    },
-    [],
-  );
+    });
+  };
 
   return (
     <div className={styles.retry}>
@@ -65,23 +65,16 @@ export function RetryButton({ merchantId, eventId, providerEventId }: Props) {
         type="button"
         variant="secondary"
         size="sm"
-        // Busy, not disabled: a button that turns off drops the keyboard focus (the guard is below).
+        // Busy, not disabled: a button that turns off drops the keyboard focus (the guard is above).
         aria-disabled={pending}
         aria-label={`${pending ? "Retrying" : "Retry"} event ${short}`}
-        onClick={() => {
-          if (pending) {
-            return;
-          }
-          startTransition(() => {
-            action();
-          });
-        }}
+        onClick={send}
       >
         {pending ? "Retrying…" : "Retry"}
       </Button>
-      {state.error !== undefined && (
+      {error !== undefined && (
         <p className={styles.retryError} role="alert">
-          {state.error}
+          {error}
         </p>
       )}
     </div>

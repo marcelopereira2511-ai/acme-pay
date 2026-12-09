@@ -11,6 +11,8 @@ export interface WebhookActionState {
   readonly error?: string;
   /** The event was sent back and the page is being refreshed. */
   readonly done?: boolean;
+  /** The page was out of date and is being refreshed: the button may be gone when this arrives. */
+  readonly stale?: boolean;
 }
 
 const INBOX_PATH = "/inbox";
@@ -35,7 +37,6 @@ const eventIdSchema = z.string().regex(/^\d{1,19}$/);
 export async function retryWebhook(
   shownMerchantId: string,
   eventId: string,
-  _previous: WebhookActionState,
 ): Promise<WebhookActionState> {
   const id = eventIdSchema.safeParse(eventId);
   if (!id.success) {
@@ -59,10 +60,14 @@ export async function retryWebhook(
     revalidatePath(INBOX_PATH);
     return { done: true };
   }
-  if (STALE_STATUSES.includes(result.status)) {
+  const stale = STALE_STATUSES.includes(result.status);
+  if (stale) {
     // What the page offered is out of date (already sent back, deleted, a role changed): show what
     // is there now, so it does not go on offering what is refused.
     revalidatePath(INBOX_PATH);
   }
-  return { error: webhookRetryMessage(result.status, result.code) };
+  return {
+    error: webhookRetryMessage(result.status, result.code),
+    ...(stale ? { stale: true } : {}),
+  };
 }

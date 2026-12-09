@@ -14,14 +14,30 @@ function names(): string[] {
 }
 
 describe("the main navigation", () => {
-  it.each(["owner", "admin"] as const)("shows Team and Audit log to %s", (role) => {
+  it.each(["owner", "admin"] as const)(
+    "shows the review queue, Team and Audit log to %s",
+    (role) => {
+      render(<Nav role={role} />);
+
+      expect(names()).toEqual([
+        "Payments",
+        "Webhooks",
+        "Review queue",
+        "Agent evals",
+        "Team",
+        "Audit log",
+      ]);
+    },
+  );
+
+  it.each(["analyst"] as const)("shows %s the review queue, and not Team or Audit log", (role) => {
     render(<Nav role={role} />);
 
-    expect(names()).toEqual(["Payments", "Webhooks", "Agent evals", "Team", "Audit log"]);
+    expect(names()).toEqual(["Payments", "Webhooks", "Review queue", "Agent evals"]);
   });
 
-  it.each(["developer", "analyst", "support"] as const)(
-    "does not offer Team or Audit log to %s, whom the API would refuse",
+  it.each(["developer", "support"] as const)(
+    "does not offer the review queue, Team or Audit log to %s, whom the API would refuse",
     (role) => {
       render(<Nav role={role} />);
 

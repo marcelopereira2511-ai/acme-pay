@@ -14,6 +14,7 @@ import {
   samplePayments,
   samplePendingInvitations,
   sampleRecoveryCodeStatus,
+  sampleReviews,
   sampleTeam,
 } from "./fixtures";
 import {
@@ -33,8 +34,10 @@ import {
   paymentSchema,
   pendingInvitationSchema,
   type RefundReason,
+  type Review,
   ROLES,
   type Role,
+  reviewSchema,
   type TeamMember,
   teamMemberSchema,
 } from "./types";
@@ -549,6 +552,20 @@ export function answerInvitation(id: string, verb: "accept" | "decline"): Promis
   return mutate({ method: "POST", path: `/me/invitations/${encodeURIComponent(id)}/${verb}` });
 }
 
+/** Acknowledges a finding of the review queue with a note. The API decides whether the caller may. */
+export function postReviewAcknowledge(
+  merchantId: string,
+  paymentId: string,
+  note: string,
+): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: `/reviews/${encodeURIComponent(paymentId)}/acknowledge`,
+    body: { note },
+    merchantId,
+  });
+}
+
 /** Sends a failed webhook of the merchant back to the worker. The API decides whether the caller may. */
 export function postWebhookRetry(merchantId: string, eventId: string): Promise<AccountResult> {
   return mutate({
@@ -824,6 +841,14 @@ export async function listAudit(
   const extra: Record<string, string> =
     options.action === undefined ? {} : { action: options.action };
   return fetchPage("/audit", auditPageSchema, merchantId, options.cursor, extra);
+}
+
+/** The merchant's review queue: open findings first, then the acknowledged ones. */
+export async function listReviews(merchantId: string): Promise<Review[]> {
+  if (usePreviewFixtures) {
+    return sampleReviews;
+  }
+  return apiGet("/reviews", z.array(reviewSchema), { merchantId });
 }
 
 /** The merchant's pending invitations, newest first. */
