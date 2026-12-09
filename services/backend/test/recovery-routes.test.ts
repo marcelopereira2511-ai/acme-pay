@@ -77,22 +77,21 @@ describe("POST /v1/me/authenticator-recovery, before the database", () => {
     expect(response.json().error.code).toBe("password_required");
   });
 
-  test("says it is unavailable when no admin key is configured, and does not look at the code", async () => {
-    const response = await recover(build());
+  test("says it is unavailable when no admin key is configured, before it looks at the code", async () => {
+    // A code that could never be one: were the code read first, this would be a 403.
+    const response = await recover(build(), { payload: { code: "not a code" } });
 
     expect(response.statusCode).toBe(503);
     expect(response.json().error.code).toBe("recovery_unavailable");
   });
 
   test.each([
-    ["no body", undefined],
+    ["a body with no code", {}],
     ["a code that is not text", { code: 1234 }],
     ["a body that names a person", { code: CODE, user_id: randomUUID() }],
     ["a code of absurd length", { code: "A".repeat(10_000) }],
   ])("refuses %s as a bad request", async (_label, payload) => {
-    const response = await recover(build(adminStub()), {
-      payload: payload ?? {},
-    });
+    const response = await recover(build(adminStub()), { payload });
 
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe("validation_error");

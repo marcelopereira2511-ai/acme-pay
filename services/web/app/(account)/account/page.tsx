@@ -118,6 +118,7 @@ async function recoveryCodesLine(): Promise<string | undefined> {
     if (error instanceof UnauthorizedError) {
       throw error;
     }
+    console.error("recovery codes could not be read:", error instanceof Error ? error.name : "?");
     return undefined;
   }
 }

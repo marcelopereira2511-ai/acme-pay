@@ -6,7 +6,7 @@ import { postAuthenticatorRecovery, postRecoveryCodes, UnauthorizedError } from 
 import { createAttemptLimiter } from "./attempt-limit";
 import { usePreviewFixtures } from "./env";
 import { formField } from "./form-data";
-import { recoveryFailure } from "./recovery-errors";
+import { recoveryFailure, TOO_MANY_ATTEMPTS } from "./recovery-errors";
 import { stepUpUrl } from "./redirect";
 import { createClient } from "./supabase/server";
 
@@ -30,7 +30,9 @@ const MAX_CODE_LENGTH = 64;
 // Longer than any password the identity provider takes; a bound, not a policy.
 const MAX_PASSWORD_LENGTH = 1024;
 const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
 const HTTP_TOO_MANY_REQUESTS = 429;
+const WRONG_PASSWORD_CODE = "invalid_credentials";
 const SECONDS_PER_MINUTE = 60;
 const MS_PER_MINUTE = 60_000;
 const BAD_FIELDS = "Enter your password and one recovery code.";
@@ -100,27 +102,48 @@ async function currentPerson(
   return { id: data.user.id, email: data.user.email };
 }
 
+type Confirmation =
+  | { readonly confirmed: true; readonly accessToken: string }
+  | { readonly confirmed: false; readonly refusal: RecoverState };
+
 /**
- * Confirms the password with the identity provider, which stamps it into the session the API
- * will read, so "a password typed just now" is a fact the API can check and not a claim made here.
- * Gives back what to show, or nothing when the password was right.
+ * Confirms the password with the identity provider, which stamps it into the session it returns,
+ * so "a password typed just now" is a fact the API can check and not a claim made here. Gives back
+ * that session's access token to send on, or what to show.
  */
 async function confirmPassword(
   supabase: Supabase,
   email: string,
   password: string,
-): Promise<RecoverState | undefined> {
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+): Promise<Confirmation> {
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error === null) {
-    return undefined;
+    const accessToken = data.session?.access_token;
+    return accessToken === undefined
+      ? { confirmed: false, refusal: { error: UNAVAILABLE } }
+      : { confirmed: true, accessToken };
   }
-  if (error.status === HTTP_BAD_REQUEST) {
-    return { error: WRONG_PASSWORD, field: "password" };
+  // Other refusals of a 400 (an address not confirmed, say) are not "wrong password".
+  const wrong =
+    error.status === HTTP_BAD_REQUEST &&
+    (error.code === undefined || error.code === WRONG_PASSWORD_CODE);
+  if (wrong) {
+    return { confirmed: false, refusal: { error: WRONG_PASSWORD, field: "password" } };
   }
   if (error.status === HTTP_TOO_MANY_REQUESTS) {
-    return { error: "Too many attempts. Wait a minute and try again." };
+    return { confirmed: false, refusal: { error: TOO_MANY_ATTEMPTS } };
   }
-  return { error: UNAVAILABLE };
+  return { confirmed: false, refusal: { error: UNAVAILABLE } };
+}
+
+/** What to show for a refusal of the API, with the code that was typed given back. */
+function refusalState(status: number, apiCode: string, code: string): RecoverState {
+  const failure = recoveryFailure(status, apiCode);
+  // This route never asks for an authenticator code (the person has lost it), so a request for one
+  // has no screen to go to: the same words as any failure that cannot be explained.
+  const error = failure.kind === "message" ? failure.message : NOT_COMPLETED;
+  const aboutTheCode = status === HTTP_FORBIDDEN && apiCode === "recovery_code_invalid";
+  return { error, code, ...(aboutTheCode ? { field: "code" as const } : {}) };
 }
 
 /**
@@ -137,19 +160,22 @@ export async function recoverAuthenticator(
   if (usePreviewFixtures) {
     return { error: PREVIEW };
   }
+  const rawCode = formField(formData, "code");
   const fields = recoverSchema.safeParse({
     password: formField(formData, "password"),
-    code: formField(formData, "code"),
+    code: rawCode,
   });
   if (!fields.success) {
-    return { error: BAD_FIELDS };
+    // A code that was typed is given back, so a forgotten password does not cost it.
+    const typed = z.string().trim().min(1).max(MAX_CODE_LENGTH).safeParse(rawCode);
+    return { error: BAD_FIELDS, ...(typed.success ? { code: typed.data } : {}) };
   }
   const { password, code } = fields.data;
 
   const supabase = await createClient();
   const person = await currentPerson(supabase);
   if (person.email === undefined) {
-    return { error: NO_ADDRESS };
+    return { error: NO_ADDRESS, code };
   }
   const wait = attempts.waitSeconds(person.id);
   if (wait > 0) {
@@ -157,14 +183,14 @@ export async function recoverAuthenticator(
   }
   attempts.record(person.id);
 
-  const refused = await confirmPassword(supabase, person.email, password);
-  if (refused !== undefined) {
-    return { ...refused, code };
+  const confirmation = await confirmPassword(supabase, person.email, password);
+  if (!confirmation.confirmed) {
+    return { ...confirmation.refusal, code };
   }
 
   let result: Awaited<ReturnType<typeof postAuthenticatorRecovery>>;
   try {
-    result = await postAuthenticatorRecovery(code);
+    result = await postAuthenticatorRecovery(code, confirmation.accessToken);
   } catch (error) {
     if (error instanceof UnauthorizedError) {
       redirect("/login");
@@ -177,12 +203,5 @@ export async function recoverAuthenticator(
     attempts.reset(person.id);
     redirect(AFTER_RECOVERY);
   }
-  const failure = recoveryFailure(result.status, result.code);
-  if (failure.kind === "step_up") {
-    // This route never asks for an authenticator code (the person has lost it), so there is no
-    // screen to send them to: the same words as any failure that cannot be explained.
-    return { error: NOT_COMPLETED, code };
-  }
-  const aboutTheCode = result.status === 403 && result.code === "recovery_code_invalid";
-  return { error: failure.message, code, ...(aboutTheCode ? { field: "code" as const } : {}) };
+  return refusalState(result.status, result.code, code);
 }

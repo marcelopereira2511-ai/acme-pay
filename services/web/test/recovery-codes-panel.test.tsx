@@ -63,6 +63,29 @@ describe("RecoveryCodesPanel", () => {
     expect(await screen.findByText("Copied")).toBeDefined();
   });
 
+  it("moves focus to the warning when the codes appear, so the person is not left on nothing", async () => {
+    actions.createRecoveryCodes.mockResolvedValue({ codes: CODES });
+    render(<RecoveryCodesPanel remaining={0} createdAt={null} welcome={false} />);
+
+    await press("Create recovery codes");
+
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/only time/i));
+  });
+
+  it("says so when the codes could not be copied, instead of seeming to do nothing", async () => {
+    const writeText = vi.fn(async () => {
+      throw new Error("denied");
+    });
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    actions.createRecoveryCodes.mockResolvedValue({ codes: CODES });
+    render(<RecoveryCodesPanel remaining={0} createdAt={null} welcome={false} />);
+    await press("Create recovery codes");
+
+    await press("Copy the codes");
+
+    expect(await screen.findByText(/Could not copy/)).toBeDefined();
+  });
+
   it("announces a refusal", async () => {
     actions.createRecoveryCodes.mockResolvedValue({ error: "Too many attempts. Wait a minute." });
     render(<RecoveryCodesPanel remaining={0} createdAt={null} welcome={false} />);

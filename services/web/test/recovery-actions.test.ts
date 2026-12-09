@@ -59,7 +59,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   env.usePreviewFixtures = false;
   signInAsNewUser();
-  auth.signInWithPassword.mockResolvedValue({ data: { session: {} }, error: null });
+  auth.signInWithPassword.mockResolvedValue({
+    data: { session: { access_token: "fresh-token" } },
+    error: null,
+  });
   api.postRecoveryCodes.mockResolvedValue({ ok: true, codes: [CODE] });
   api.postAuthenticatorRecovery.mockResolvedValue({ ok: true });
 });
@@ -106,7 +109,8 @@ describe("recoverAuthenticator", () => {
       email: "person@example.test",
       password: "correct horse battery",
     });
-    expect(api.postAuthenticatorRecovery).toHaveBeenCalledWith(CODE);
+    // The token the password sign-in returned, not one read back from cookies.
+    expect(api.postAuthenticatorRecovery).toHaveBeenCalledWith(CODE, "fresh-token");
   });
 
   it("confirms the password before it looks at the code, so a wrong password spends nothing", async () => {
@@ -215,6 +219,104 @@ describe("recoverAuthenticator", () => {
 
     expect(state.error).toMatch(/Wait \d+ minutes?/);
     expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("gives the typed code back when only the password was forgotten", async () => {
+    const state = await recoverAuthenticator({}, form({ password: "", code: ` ${CODE} ` }));
+
+    expect(state.error).toBeDefined();
+    expect(state.code).toBe(CODE);
+  });
+
+  it("gives the code back on every refusal after the fields were read", async () => {
+    api.postAuthenticatorRecovery.mockResolvedValue({
+      ok: false,
+      status: 502,
+      code: "identity_provider_unavailable",
+    });
+
+    const state = await recoverAuthenticator({}, form(valid));
+
+    expect(state.code).toBe(CODE);
+    expect(state.field).toBeUndefined();
+  });
+
+  it("a right password with a wrong code still counts as a try", async () => {
+    api.postAuthenticatorRecovery.mockResolvedValue({
+      ok: false,
+      status: 403,
+      code: "recovery_code_invalid",
+    });
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await recoverAuthenticator({}, form(valid));
+    }
+    auth.signInWithPassword.mockClear();
+
+    const state = await recoverAuthenticator({}, form(valid));
+
+    expect(state.error).toMatch(/Wait \d+ minutes?/);
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("forgets the tries after a success", async () => {
+    auth.signInWithPassword.mockResolvedValue({
+      data: { session: null },
+      error: Object.assign(new Error("Invalid login credentials"), { status: 400 }),
+    });
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await recoverAuthenticator({}, form(valid));
+    }
+    auth.signInWithPassword.mockResolvedValue({
+      data: { session: { access_token: "fresh-token" } },
+      error: null,
+    });
+    await destination(() => recoverAuthenticator({}, form(valid)));
+    auth.signInWithPassword.mockResolvedValue({
+      data: { session: null },
+      error: Object.assign(new Error("Invalid login credentials"), { status: 400 }),
+    });
+    auth.signInWithPassword.mockClear();
+
+    const state = await recoverAuthenticator({}, form(valid));
+
+    expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    expect(state.field).toBe("password");
+  });
+
+  it("does not call another refusal with status 400 a wrong password", async () => {
+    auth.signInWithPassword.mockResolvedValue({
+      data: { session: null },
+      error: Object.assign(new Error("not confirmed"), {
+        status: 400,
+        code: "email_not_confirmed",
+      }),
+    });
+
+    const state = await recoverAuthenticator({}, form(valid));
+
+    expect(state.field).toBeUndefined();
+    expect(api.postAuthenticatorRecovery).not.toHaveBeenCalled();
+  });
+
+  it("will not go on without a session from the sign-in to send the code with", async () => {
+    auth.signInWithPassword.mockResolvedValue({ data: { session: null }, error: null });
+
+    const state = await recoverAuthenticator({}, form(valid));
+
+    expect(state.error).toBeDefined();
+    expect(api.postAuthenticatorRecovery).not.toHaveBeenCalled();
+  });
+
+  it("explains a request for an authenticator code with the general sentence, as this route never asks one", async () => {
+    api.postAuthenticatorRecovery.mockResolvedValue({
+      ok: false,
+      status: 403,
+      code: "step_up_required",
+    });
+
+    const state = await recoverAuthenticator({}, form(valid));
+
+    expect(state.error).toMatch(/could not be completed/);
   });
 
   it("is not available in the preview build", async () => {

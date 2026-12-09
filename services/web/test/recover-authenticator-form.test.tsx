@@ -48,6 +48,22 @@ describe("RecoverForm", () => {
     expect(code.getAttribute("spellcheck")).toBe("false");
   });
 
+  it("ties the format hint to the code field, and keeps it when an error is added", async () => {
+    actions.recoverAuthenticator.mockResolvedValue({
+      error: "That recovery code did not work.",
+      field: "code",
+    });
+    render(<RecoverForm />);
+    const code = screen.getByLabelText("Recovery code");
+    const hint = screen.getByText(/Four groups of four/);
+    expect(code.getAttribute("aria-describedby")).toBe(hint.id);
+
+    await submit();
+
+    const alert = await screen.findByRole("alert");
+    expect(code.getAttribute("aria-describedby")).toBe(`${hint.id} ${alert.id}`);
+  });
+
   it("announces a refusal and ties it to the field it is about", async () => {
     actions.recoverAuthenticator.mockResolvedValue({
       error: "That recovery code did not work.",
@@ -61,7 +77,7 @@ describe("RecoverForm", () => {
     const code = screen.getByLabelText("Recovery code");
     expect(alert.textContent).toMatch(/did not work/);
     expect(code.getAttribute("aria-invalid")).toBe("true");
-    expect(code.getAttribute("aria-describedby")).toBe(alert.id);
+    expect(code.getAttribute("aria-describedby")).toContain(alert.id);
     expect(screen.getByLabelText("Password").getAttribute("aria-invalid")).toBe("false");
   });
 

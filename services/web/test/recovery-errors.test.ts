@@ -45,7 +45,16 @@ describe("recoveryFailure", () => {
   it("explains a preview build and falls back to a general sentence", () => {
     expect(messageOf(0, "preview_unavailable")).toMatch(/preview/);
     expect(messageOf(500, "whatever")).toMatch(/could not be completed/);
-    expect(messageOf(0, "network")).toMatch(/could not be completed/);
+    expect(messageOf(404, "x")).toMatch(/could not be completed/);
+  });
+
+  it("says it is not known whether it worked when the answer was lost, and what to do about the codes", () => {
+    for (const code of ["network", "unreadable"]) {
+      const message = messageOf(0, code);
+
+      expect(message).toMatch(/not known whether/);
+      expect(message).toMatch(/new set/);
+    }
   });
 
   it("never shows what the API said: only the status and the code are read", () => {

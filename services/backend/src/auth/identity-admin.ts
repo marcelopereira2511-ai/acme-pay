@@ -166,14 +166,18 @@ export function createIdentityAdmin(options: IdentityAdminOptions): IdentityAdmi
         throw new IdentityAdminError("not a user id");
       }
       const factorsPath = `${base}/admin/users/${userId}/factors`;
-      const listed = await adminCall(send, factorsPath, "GET", credentials, options.timeoutMs);
-      if (listed.status < 200 || listed.status >= 300) {
-        throw new IdentityAdminError(
-          `the identity provider refused to list the factors (${listed.status})`,
-          listed.status,
-        );
-      }
-      const ids = factorIds(listed.text);
+      const listFactors = async (): Promise<string[]> => {
+        const listed = await adminCall(send, factorsPath, "GET", credentials, options.timeoutMs);
+        if (listed.status < 200 || listed.status >= 300) {
+          throw new IdentityAdminError(
+            `the identity provider refused to list the factors (${listed.status})`,
+            listed.status,
+          );
+        }
+        return factorIds(listed.text);
+      };
+
+      const ids = await listFactors();
       for (const id of ids) {
         const removed = await adminCall(
           send,
@@ -182,7 +186,10 @@ export function createIdentityAdmin(options: IdentityAdminOptions): IdentityAdmi
           credentials,
           options.timeoutMs,
         );
-        const gone = removed.status === NOT_FOUND;
+        // A 404 is "already gone" only when the provider says it is the factor that is missing:
+        // a wrong path or a proxy answers 404 too, and calling that a success would tell the
+        // person their authenticator is gone while it is not (as for a deleted user above).
+        const gone = removed.status === NOT_FOUND && saysFactorNotFound(removed.text);
         if (!gone && (removed.status < 200 || removed.status >= 300)) {
           throw new IdentityAdminError(
             `the identity provider refused to remove a factor (${removed.status})`,
@@ -190,9 +197,30 @@ export function createIdentityAdmin(options: IdentityAdminOptions): IdentityAdmi
           );
         }
       }
+      // The calls were never made against the real provider, so what they did is read back:
+      // success is an account with no factor left, not a run of answers that look like success.
+      if (ids.length > 0 && (await listFactors()).length > 0) {
+        throw new IdentityAdminError("a factor was still there after it was removed");
+      }
       return ids.length;
     },
   };
+}
+
+/** The provider says the factor is missing with `mfa_factor_not_found`, or in words. */
+function saysFactorNotFound(text: string): boolean {
+  try {
+    const body: unknown = JSON.parse(text);
+    if (typeof body !== "object" || body === null) {
+      return false;
+    }
+    const { error_code: code, msg } = body as { error_code?: unknown; msg?: unknown };
+    return (
+      code === "mfa_factor_not_found" || (typeof msg === "string" && /factor.*not found/i.test(msg))
+    );
+  } catch {
+    return false;
+  }
 }
 
 type Credentials = Record<string, string>;

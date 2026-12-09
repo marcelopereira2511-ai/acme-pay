@@ -342,7 +342,8 @@ describe("spending a code", () => {
         const waiting = await env.admin.query(
           `SELECT 1 FROM pg_stat_activity
            WHERE wait_event_type = 'Lock' AND datname = current_database()
-             AND query ILIKE '%recovery_codes%'`,
+             AND (query ILIKE '%recovery_codes%'
+                  OR query ILIKE '%hashtextextended($1::text, 1)%')`,
         );
         if ((waiting.rowCount ?? 0) >= 2) {
           return;
@@ -375,6 +376,55 @@ describe("spending a code", () => {
         removedBefore + 1,
       );
     });
+  });
+});
+
+describe("spending and making at the same moment, which once could deadlock", () => {
+  /** Holds the person's codes lock, as a request in the middle of its work would. */
+  async function holdingTheLock<Result>(userId: string, work: () => Promise<Result>) {
+    await env.admin.query("BEGIN");
+    await env.admin.query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 1))", [userId]);
+    const pending = work();
+    try {
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        await env.admin.query("SELECT pg_stat_clear_snapshot()");
+        const waiting = await env.admin.query(
+          `SELECT 1 FROM pg_stat_activity
+           WHERE wait_event = 'advisory' AND datname = current_database()
+             AND query ILIKE '%hashtextextended($1::text, 1)%'`,
+        );
+        if ((waiting.rowCount ?? 0) >= 2) {
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    } finally {
+      await env.admin.query("COMMIT");
+    }
+    return pending;
+  }
+
+  test("two spends of two different codes of one person: one wins, the other is refused, none fails", async () => {
+    const me = await personIn(1);
+    const { codes } = await makeCodes(me);
+
+    const results = await holdingTheLock(me.id, () =>
+      Promise.all([recover(me, codes[0]), recover(me, codes[1])]),
+    );
+
+    expect(results.map((result) => result.status).sort()).toEqual([204, 403]);
+  });
+
+  test("a spend and a new set at the same time both finish, and never with a server error", async () => {
+    const me = await personIn(1);
+    const { codes } = await makeCodes(me);
+
+    const [spent, made] = await holdingTheLock(me.id, () =>
+      Promise.all([recover(me, codes[0]), makeCodes(me)]),
+    );
+
+    expect(made.status).toBe(201);
+    expect([204, 403]).toContain(spent.status);
   });
 });
 

@@ -18,6 +18,8 @@ export default async function RecoveryCodesPage({ searchParams }: Props) {
     if (error instanceof UnauthorizedError) {
       throw error;
     }
+    // Said in the log, not on the page: a contract that drifted must not look like an outage.
+    console.error("recovery codes could not be read:", error instanceof Error ? error.name : "?");
   }
 
   return (

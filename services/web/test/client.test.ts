@@ -712,10 +712,12 @@ describe("the recovery codes calls", () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await postAuthenticatorRecovery("ABCD-EFGH-JKLM-NPQR");
+    const result = await postAuthenticatorRecovery("ABCD-EFGH-JKLM-NPQR", "fresh-token");
 
     expect(result).toEqual({ ok: true });
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    // The token it was given, not the one in the session's cookies.
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer fresh-token");
     expect(url).toBe("http://api.test/v1/me/authenticator-recovery");
     expect(JSON.parse(String(init.body))).toEqual({ code: "ABCD-EFGH-JKLM-NPQR" });
   });
@@ -727,6 +729,12 @@ describe("the recovery codes calls", () => {
       remaining: 7,
       created_at: "2026-12-09T10:00:00.000Z",
     });
+  });
+
+  it("refuses a date that is not a date, which would break the page that shows it", async () => {
+    respondWith({ data: { remaining: 7, created_at: "yesterday" } });
+
+    await expect(getRecoveryCodeStatus()).rejects.toThrow();
   });
 
   it("reads no codes as none", async () => {

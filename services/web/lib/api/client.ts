@@ -337,6 +337,8 @@ interface Mutation {
   readonly body?: unknown;
   /** The merchant the request is for; none for what is about the person alone. */
   readonly merchantId?: string;
+  /** Use this access token instead of reading the session's cookies (see postAuthenticatorRecovery). */
+  readonly token?: string;
 }
 
 /**
@@ -347,7 +349,7 @@ async function mutate(request: Mutation): Promise<AccountResult> {
   if (usePreviewFixtures) {
     return { ok: false, status: 0, code: "preview_unavailable" };
   }
-  const token = await accessToken();
+  const token = request.token ?? (await accessToken());
   let response: Response;
   try {
     response = await fetch(`${apiUrl}/v1${request.path}`, {
@@ -396,7 +398,7 @@ const recoveryCodesSchema = z.object({
 
 const recoveryCodeStatusSchema = z.object({
   remaining: z.number().int().nonnegative(),
-  created_at: z.string().nullable(),
+  created_at: z.iso.datetime().nullable(),
 });
 export type RecoveryCodeStatus = z.infer<typeof recoveryCodeStatusSchema>;
 
@@ -435,9 +437,22 @@ export async function postRecoveryCodes(): Promise<RecoveryCodesResult> {
     : { ok: false, status: 0, code: "unreadable" };
 }
 
-/** Spends a recovery code, which has the person's authenticator removed. The API checks the rest. */
-export function postAuthenticatorRecovery(code: string): Promise<AccountResult> {
-  return mutate({ method: "POST", path: "/me/authenticator-recovery", body: { code } });
+/**
+ * Spends a recovery code, which has the person's authenticator removed. The API checks the rest,
+ * among it that the token carries a password verified a moment ago. The token is the one the
+ * password sign-in has just returned, passed on as it is: reading it back from the session's
+ * cookies would depend on the cookies written a moment earlier in the same request being visible.
+ */
+export function postAuthenticatorRecovery(
+  code: string,
+  accessToken: string,
+): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: "/me/authenticator-recovery",
+    body: { code },
+    token: accessToken,
+  });
 }
 
 /** How many recovery codes the signed-in person has left, and since when. */

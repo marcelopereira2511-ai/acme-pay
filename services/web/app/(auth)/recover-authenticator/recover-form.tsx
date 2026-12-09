@@ -18,6 +18,7 @@ export function RecoverForm() {
   const id = useId();
   const [state, action, pending] = useActionState<RecoverState, FormData>(recoverAuthenticator, {});
   const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
   const hasError = state.error !== undefined;
   const aboutPassword = hasError && state.field === "password";
   const aboutCode = hasError && state.field === "code";
@@ -56,9 +57,11 @@ export function RecoverForm() {
           key={state.code ?? ""}
           defaultValue={state.code ?? ""}
           aria-invalid={aboutCode}
-          aria-describedby={aboutCode ? errorId : undefined}
+          aria-describedby={aboutCode ? `${hintId} ${errorId}` : hintId}
         />
-        <p className={form.hint}>Four groups of four, like ABCD-EFGH-JKLM-NPQR.</p>
+        <p id={hintId} className={form.hint}>
+          Four groups of four, like ABCD-EFGH-JKLM-NPQR.
+        </p>
       </div>
       {hasError && (
         <p id={errorId} className={form.error} role="alert">

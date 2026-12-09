@@ -5,6 +5,9 @@ export type RecoveryFailure =
   /** Something to tell the person, in words written here and never taken from the API. */
   | { readonly kind: "message"; readonly message: string };
 
+/** What a person is told to wait for, here and in the sign-in step that comes before. */
+export const TOO_MANY_ATTEMPTS = "Too many attempts. Wait a minute and try again.";
+
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
 const HTTP_TOO_MANY_REQUESTS = 429;
@@ -38,7 +41,7 @@ export function recoveryFailure(status: number, code: string): RecoveryFailure {
     );
   }
   if (status === HTTP_TOO_MANY_REQUESTS) {
-    return message("Too many attempts. Wait a minute and try again.");
+    return message(TOO_MANY_ATTEMPTS);
   }
   if (status === HTTP_BAD_GATEWAY) {
     return message(
@@ -46,7 +49,13 @@ export function recoveryFailure(status: number, code: string): RecoveryFailure {
     );
   }
   if (status === HTTP_BAD_REQUEST) {
-    return message("Enter the recovery code as it was shown to you, with its four groups.");
+    return message("Enter the recovery code as it was shown to you.");
+  }
+  if (status === 0 && (code === "network" || code === "unreadable")) {
+    // The change may have been made and its answer lost: say what that would mean.
+    return message(
+      "The answer did not arrive, so it is not known whether it worked. Reload the page: if your recovery codes were replaced, make a new set before relying on any older one; if your authenticator was removed, you will be asked to set a new one up.",
+    );
   }
   if (code === "preview_unavailable") {
     return message("This is not available in the preview build.");

@@ -35,7 +35,7 @@ export function assertRecentSecondFactor(
 /**
  * Whether the password was verified a few minutes ago at most, at any assurance level. Losing the
  * authenticator is the one case where a person cannot show the second factor, so what stands in
- * for it (a recovery code, ADR 0036) is asked together with a password typed just now, and not
+ * for it (a recovery code, ADR 0036) is asked together with a password verified a few minutes ago, and not
  * with a session that has been open for hours. The identity provider stamps every password
  * sign-in into the token, and a refresh keeps the stamp, so an old session does not pass.
  */

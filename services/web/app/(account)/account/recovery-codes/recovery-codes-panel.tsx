@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { Button } from "../../../../components/ui/Button";
 import form from "../../../../components/ui/form.module.css";
 import { createRecoveryCodes, type RecoveryCodesState } from "../../../../lib/recovery-actions";
@@ -15,23 +15,31 @@ type Props = {
   welcome: boolean;
 };
 
-const COPIED_MS = 3000;
+const FEEDBACK_MS = 3000;
+const COPIED = "Copied";
+const COPY_FAILED = "Could not copy. Select the codes and copy them by hand.";
 
 function plural(count: number): string {
   return `${count} recovery ${count === 1 ? "code" : "codes"}`;
 }
 
 function CopyCodes({ codes }: { codes: readonly string[] }) {
-  const [copied, setCopied] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // A pending timer must not outlive the button, nor clear a newer message early.
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   async function copy() {
+    let message = COPIED;
     try {
       await navigator.clipboard.writeText(codes.join("\n"));
-      setCopied(true);
-      setTimeout(() => setCopied(false), COPIED_MS);
     } catch {
-      // The codes are on the screen; copying is a convenience.
+      message = COPY_FAILED;
     }
+    clearTimeout(timer.current);
+    setFeedback(message);
+    timer.current = setTimeout(() => setFeedback(""), FEEDBACK_MS);
   }
 
   return (
@@ -40,7 +48,7 @@ function CopyCodes({ codes }: { codes: readonly string[] }) {
         Copy the codes
       </Button>
       <span role="status" className={styles.note}>
-        {copied ? "Copied" : ""}
+        {feedback}
       </span>
     </div>
   );
@@ -56,10 +64,19 @@ export function RecoveryCodesPanel({ remaining, createdAt, welcome }: Props) {
     {},
   );
 
+  // The button that was pressed is gone once the codes are shown: move focus to what they are for.
+  const warning = useRef<HTMLParagraphElement>(null);
+  const shown = state.codes !== undefined;
+  useEffect(() => {
+    if (shown) {
+      warning.current?.focus();
+    }
+  }, [shown]);
+
   if (state.codes !== undefined) {
     return (
       <div className={styles.copy}>
-        <p>
+        <p ref={warning} tabIndex={-1}>
           <strong>This is the only time these codes are shown.</strong> Keep them somewhere safe
           that is not on the phone with your authenticator app: each one works once, and having one
           is how you get back in if you lose the app.

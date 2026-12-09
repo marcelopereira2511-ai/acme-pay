@@ -308,12 +308,27 @@ describe("removing a person's authenticators through the identity provider", () 
     status,
   });
 
-  /** Lists the given factors, and answers every deletion with the given status. */
-  function provider(factors: unknown, deleteStatus = 200): Respond {
-    return (_url, init) =>
-      init.method === "DELETE"
-        ? new Response("{}", { status: deleteStatus })
-        : new Response(JSON.stringify(factors), { status: 200 });
+  const FACTOR_MISSING = JSON.stringify({ error_code: "mfa_factor_not_found", msg: "gone" });
+
+  /**
+   * Lists the given factors until a deletion has been asked for, and then lists none (what the
+   * provider would do), unless `keep` says it keeps them whatever is asked. Every deletion is
+   * answered with the given status and body.
+   */
+  function provider(
+    factors: unknown,
+    deleteStatus = 200,
+    options: { keep?: boolean; deleteBody?: string } = {},
+  ): Respond {
+    let deleted = false;
+    return (_url, init) => {
+      if (init.method === "DELETE") {
+        deleted = true;
+        return new Response(options.deleteBody ?? "{}", { status: deleteStatus });
+      }
+      const shown = deleted && options.keep !== true ? [] : factors;
+      return new Response(JSON.stringify(shown), { status: 200 });
+    };
   }
 
   test("lists the user's factors and deletes each at the issuer's own admin address", async () => {
@@ -330,6 +345,8 @@ describe("removing a person's authenticators through the identity provider", () 
       ["GET", `${ISSUER}/admin/users/${userId}/factors`],
       ["DELETE", `${ISSUER}/admin/users/${userId}/factors/${first}`],
       ["DELETE", `${ISSUER}/admin/users/${userId}/factors/${second}`],
+      // Read back: success is a list with nothing in it.
+      ["GET", `${ISSUER}/admin/users/${userId}/factors`],
     ]);
   });
 
@@ -349,10 +366,34 @@ describe("removing a person's authenticators through the identity provider", () 
     expect(calls).toHaveLength(1);
   });
 
-  test("a factor that is already gone counts as removed, as a deleted user does", async () => {
-    const { admin } = adminWith(provider([factor(randomUUID())], 404));
+  test("a factor that the provider says is already gone counts as removed", async () => {
+    const { admin } = adminWith(
+      provider([factor(randomUUID())], 404, { deleteBody: FACTOR_MISSING }),
+    );
 
     expect(await admin.removeAuthenticators(randomUUID())).toBe(1);
+  });
+
+  test.each([
+    ["no body", ""],
+    ["a page of HTML, as a proxy in front would answer", "<html>not found</html>"],
+    ["another error code", JSON.stringify({ error_code: "user_not_found" })],
+  ])("a 404 with %s is not taken for a factor already gone", async (_label, body) => {
+    const { admin } = adminWith(provider([factor(randomUUID())], 404, { deleteBody: body }));
+
+    const error = await admin.removeAuthenticators(randomUUID()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect((error as IdentityAdminError).status).toBe(404);
+  });
+
+  test("answers that look like success are not success while a factor is still listed", async () => {
+    const { admin } = adminWith(provider([factor(randomUUID())], 200, { keep: true }));
+
+    const error = await admin.removeAuthenticators(randomUUID()).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(IdentityAdminError);
+    expect(String((error as Error).message)).toMatch(/still there/);
   });
 
   test("sends the key as the other admin calls do and refuses a redirect", async () => {

@@ -7,6 +7,9 @@
 -- the hash cannot be searched for), the person's id at the provider, and when a code was spent.
 -- Spending is a claim on the row (`used_at`) that makes two requests with one code impossible; the
 -- route then removes the whole set in the same transaction, since it belonged to the old app.
+-- Not an append-only record: the API's role may delete a spent row (a new set replaces the old) and
+-- could write the same hash again, so "one use" is the route's rule and the update policy's, and a
+-- compromised API could do far worse by choosing whose id it acts as (D5).
 CREATE TABLE recovery_codes (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id    uuid NOT NULL,
@@ -28,8 +31,8 @@ CREATE POLICY recovery_codes_insert ON recovery_codes FOR INSERT TO acme_app
   WITH CHECK (user_id = app_current_user_id());
 
 -- Spending: an unspent code of one's own, and the only change allowed is to mark it spent. A spent
--- code can never be changed again (its USING no longer matches), so "one use each" is the
--- database's rule and not only the route's.
+-- code can never be changed by an UPDATE again (its USING no longer matches), so a second spend of
+-- the same row is refused by the database and not only by the route.
 CREATE POLICY recovery_codes_spend ON recovery_codes FOR UPDATE TO acme_app
   USING (user_id = app_current_user_id() AND used_at IS NULL)
   WITH CHECK (user_id = app_current_user_id() AND used_at IS NOT NULL);
