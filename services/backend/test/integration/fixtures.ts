@@ -99,6 +99,10 @@ export interface FakeIdentityAdmin extends IdentityAdmin {
   assignUser: (email: string, userId: string) => void;
   /** Says an address already has an account, so inviting it is refused. */
   markRegistered: (email: string) => void;
+  /** The user ids whose authenticators it was asked to remove and did, in order. */
+  readonly authenticatorsRemoved: string[];
+  /** Makes the next N removals fail, as if the identity provider were down. */
+  failNextRemoval: (count: number) => void;
 }
 
 function createFakeIdentityAdmin(): FakeIdentityAdmin {
@@ -106,11 +110,25 @@ function createFakeIdentityAdmin(): FakeIdentityAdmin {
   const invited: { email: string; redirectTo: string; userId: string }[] = [];
   const userIds = new Map<string, string>();
   const registered = new Set<string>();
+  const authenticatorsRemoved: string[] = [];
   let failuresLeft = 0;
   let inviteFailuresLeft = 0;
+  let removalFailuresLeft = 0;
   return {
     deleted,
     invited,
+    authenticatorsRemoved,
+    failNextRemoval: (count) => {
+      removalFailuresLeft = count;
+    },
+    removeAuthenticators: async (userId) => {
+      if (removalFailuresLeft > 0) {
+        removalFailuresLeft -= 1;
+        throw new IdentityAdminError("identity provider unavailable");
+      }
+      authenticatorsRemoved.push(userId);
+      return 1;
+    },
     failNext: (count) => {
       failuresLeft = count;
     },

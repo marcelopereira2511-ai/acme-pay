@@ -18,6 +18,8 @@ const SCREENS = [
   { name: "welcome", path: "/welcome" },
   { name: "audit log", path: "/audit" },
   { name: "account", path: "/account" },
+  { name: "recovery codes", path: "/account/recovery-codes" },
+  { name: "recover authenticator", path: "/recover-authenticator" },
   { name: "not found", path: "/payments/no-such-payment" },
 ];
 

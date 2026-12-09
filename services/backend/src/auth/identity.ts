@@ -8,6 +8,7 @@ const ALLOWED_ALGORITHMS = ["ES256", "RS256"];
 const CLOCK_TOLERANCE_SECONDS = 5;
 const MILLISECONDS_PER_SECOND = 1000;
 const SECOND_FACTOR_METHOD = "totp";
+const PASSWORD_METHOD = "password";
 
 export type AssuranceLevel = "aal1" | "aal2";
 
@@ -17,6 +18,11 @@ export interface Identity {
   readonly assuranceLevel: AssuranceLevel;
   /** When the second factor was last verified in this session, if it ever was. */
   readonly secondFactorVerifiedAt: Date | undefined;
+  /**
+   * When the password was last verified in this session, if it ever was. A session that began
+   * with an e-mailed link has none: the link proves the mailbox, not the password.
+   */
+  readonly passwordVerifiedAt: Date | undefined;
 }
 
 export type TokenVerifier = (token: string) => Promise<Identity>;
@@ -37,10 +43,11 @@ const claimsSchema = z.object({
   amr: z.array(z.object({ method: z.string(), timestamp: z.number() })).default([]),
 });
 
-function latestSecondFactor(amr: z.infer<typeof claimsSchema>["amr"]): Date | undefined {
-  const timestamps = amr
-    .filter((entry) => entry.method === SECOND_FACTOR_METHOD)
-    .map((entry) => entry.timestamp);
+function latestVerification(
+  amr: z.infer<typeof claimsSchema>["amr"],
+  method: string,
+): Date | undefined {
+  const timestamps = amr.filter((entry) => entry.method === method).map((entry) => entry.timestamp);
   if (timestamps.length === 0) {
     return undefined;
   }
@@ -61,7 +68,8 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
       return {
         userId: claims.sub,
         assuranceLevel: claims.aal,
-        secondFactorVerifiedAt: latestSecondFactor(claims.amr),
+        secondFactorVerifiedAt: latestVerification(claims.amr, SECOND_FACTOR_METHOD),
+        passwordVerifiedAt: latestVerification(claims.amr, PASSWORD_METHOD),
       };
     } catch {
       // The cause is deliberately dropped: the token may hold an email

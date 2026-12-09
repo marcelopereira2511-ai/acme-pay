@@ -31,3 +31,24 @@ export function assertRecentSecondFactor(
     throw forbidden("step_up_required", "Recent two-factor verification required");
   }
 }
+
+/**
+ * Whether the password was verified a few minutes ago at most, at any assurance level. Losing the
+ * authenticator is the one case where a person cannot show the second factor, so what stands in
+ * for it (a recovery code, ADR 0036) is asked together with a password typed just now, and not
+ * with a session that has been open for hours. The identity provider stamps every password
+ * sign-in into the token, and a refresh keeps the stamp, so an old session does not pass.
+ */
+export function hasRecentPassword(identity: Identity, now: Date, maxAgeSeconds: number): boolean {
+  if (identity.passwordVerifiedAt === undefined) {
+    return false;
+  }
+  const ageMs = now.getTime() - identity.passwordVerifiedAt.getTime();
+  return ageMs >= -FUTURE_TOLERANCE_MS && ageMs <= maxAgeSeconds * MILLISECONDS_PER_SECOND;
+}
+
+export function assertRecentPassword(identity: Identity, now: Date, maxAgeSeconds: number): void {
+  if (!hasRecentPassword(identity, now, maxAgeSeconds)) {
+    throw forbidden("password_required", "Recent password verification required");
+  }
+}

@@ -13,6 +13,7 @@ import {
   samplePaymentDetail,
   samplePayments,
   samplePendingInvitations,
+  sampleRecoveryCodeStatus,
   sampleTeam,
 } from "./fixtures";
 import {
@@ -376,6 +377,75 @@ async function mutate(request: Mutation): Promise<AccountResult> {
 /** Makes a merchant for the signed-in person. The API decides everything but the name. */
 export function postMerchant(name: string): Promise<MerchantResult> {
   return mutate({ method: "POST", path: "/merchants", body: { name } });
+}
+
+/** What the API said to a request for recovery codes. Only the status and the code are kept on a refusal. */
+export type RecoveryCodesResult =
+  | { readonly ok: true; readonly codes: string[] }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+// What the API makes: groups of upper-case letters and digits. Anything else is not a code to show.
+const recoveryCodesSchema = z.object({
+  data: z.object({
+    codes: z
+      .array(z.string().regex(/^[A-Z0-9]{4}(-[A-Z0-9]{4}){3}$/))
+      .min(1)
+      .max(50),
+  }),
+});
+
+const recoveryCodeStatusSchema = z.object({
+  remaining: z.number().int().nonnegative(),
+  created_at: z.string().nullable(),
+});
+export type RecoveryCodeStatus = z.infer<typeof recoveryCodeStatusSchema>;
+
+/**
+ * Asks the API for a new set of recovery codes (ADR 0036). It names nobody and no merchant: the
+ * API reads who from the token, and needs a recent second factor. The codes in the answer are
+ * shown once and kept nowhere here; an answer that is not a list of codes is not handed on as one.
+ */
+export async function postRecoveryCodes(): Promise<RecoveryCodesResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  let response: Response;
+  try {
+    response = await fetch(`${apiUrl}/v1/me/recovery-codes`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(MUTATION_TIMEOUT_MS),
+    });
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw await unauthorizedFrom(response);
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    return { ok: false, status: response.status, code: errorCodeOf(body) };
+  }
+  const parsed = recoveryCodesSchema.safeParse(body);
+  // The codes may have been made and not read: trying again replaces them.
+  return parsed.success
+    ? { ok: true, codes: parsed.data.data.codes }
+    : { ok: false, status: 0, code: "unreadable" };
+}
+
+/** Spends a recovery code, which has the person's authenticator removed. The API checks the rest. */
+export function postAuthenticatorRecovery(code: string): Promise<AccountResult> {
+  return mutate({ method: "POST", path: "/me/authenticator-recovery", body: { code } });
+}
+
+/** How many recovery codes the signed-in person has left, and since when. */
+export async function getRecoveryCodeStatus(): Promise<RecoveryCodeStatus> {
+  if (usePreviewFixtures) {
+    return sampleRecoveryCodeStatus;
+  }
+  return apiGet("/me/recovery-codes", recoveryCodeStatusSchema);
 }
 
 /** Invites an address to the merchant. The API decides whether the caller may, and what the role may be. */
