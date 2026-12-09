@@ -8,8 +8,6 @@ const LABELS: Readonly<Record<ExportKind, string>> = {
   ledger: "Ledger CSV",
 };
 
-const LABEL_ID = "export-label";
-
 /**
  * Links to the CSV files (ADR 0038). They are plain links and not downloads: a file that cannot be
  * made comes back as a page with a notice, which a download attribute would save as a file. The
@@ -17,11 +15,11 @@ const LABEL_ID = "export-label";
  */
 export function ExportLinks({ filters }: { filters: PaymentFilters }) {
   return (
-    <div className={styles.exports} role="group" aria-labelledby={LABEL_ID}>
-      <span id={LABEL_ID} className={styles.exportsLabel}>
+    <fieldset className={styles.exports}>
+      <legend className={styles.exportsLabel}>
         Export. The payments and the reconciliation use the current filters; the ledger, only the
         dates:
-      </span>
+      </legend>
       <ul className={styles.exportsList}>
         {EXPORT_KINDS.map((kind) => (
           <li key={kind}>
@@ -29,6 +27,6 @@ export function ExportLinks({ filters }: { filters: PaymentFilters }) {
           </li>
         ))}
       </ul>
-    </div>
+    </fieldset>
   );
 }
