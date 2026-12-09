@@ -52,6 +52,8 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     // for the provider's sake and for noise, not the only barrier.
     "POST /v1/me/authenticator-recovery": 5,
     "POST /v1/me/recovery-codes": 5,
+    // A person decides each finding by hand, one at a time.
+    "POST /v1/reviews/:paymentId/acknowledge": 10,
   },
 };
 

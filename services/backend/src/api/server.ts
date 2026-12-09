@@ -16,6 +16,7 @@ import { registerPaymentRoutes } from "./routes/payments.ts";
 import { registerRecoveryRoutes } from "./routes/recovery.ts";
 import { registerRefundRoutes } from "./routes/refunds.ts";
 import { registerReportRoutes } from "./routes/reports.ts";
+import { registerReviewRoutes } from "./routes/reviews.ts";
 import { registerSupportRoutes } from "./routes/support.ts";
 import { registerTeamRoutes } from "./routes/team.ts";
 import { registerWebhookRoutes } from "./routes/webhooks.ts";
@@ -79,6 +80,7 @@ export function buildApiServer(config: Config, deps: ApiDependencies): FastifyIn
       registerWebhookRoutes(v1, deps);
       registerAuditRoutes(v1, deps);
       registerExportRoutes(v1, deps);
+      registerReviewRoutes(v1, deps);
       registerSupportRoutes(v1, deps);
       registerReportRoutes(v1, deps);
     },

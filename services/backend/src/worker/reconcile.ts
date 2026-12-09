@@ -243,12 +243,29 @@ async function checkRefunds(
 }
 
 /**
+ * Keeps the finding: one review a payment, found once and seen again on every run until a person
+ * acknowledges it. Written inside the payment's merchant, as everything the worker writes is.
+ */
+async function recordFinding(pool: pg.Pool, payment: Scoped): Promise<void> {
+  await inMerchant(pool, payment.merchant_id, (client) =>
+    client.query(
+      `INSERT INTO payment_reviews (payment_id, merchant_id, reason)
+       VALUES ($1, $2, 'failed_but_paid')
+       ON CONFLICT (payment_id) DO UPDATE SET last_seen_at = now()`,
+      [payment.id, payment.merchant_id],
+    ),
+  );
+}
+
+/**
  * Payments that failed here recently and have a session at the provider: a
  * failure only a notification announced (a settle-later payment that did not
  * settle). If the provider now says it was paid, the failure was false (a
  * forged or a mistaken event) and money arrived that is not booked. The
  * database will not reopen a failed payment, so this reports it, with a fixed
- * message a log alert can match, and leaves the decision to a person.
+ * message a log alert can match, keeps it as a review for the merchant's
+ * owners and admins (ADR 0040), and leaves the decision to a person. One that
+ * a person has acknowledged is not looked at again.
  */
 async function recheckAsyncFailures(
   pool: pg.Pool,
@@ -262,7 +279,12 @@ async function recheckAsyncFailures(
     `${inTurns(
       `SELECT id, merchant_id, provider_payment_id, updated_at FROM payments
        WHERE status = 'failed' AND provider_payment_id IS NOT NULL
-         AND updated_at > now() - make_interval(secs => $1)`,
+         AND updated_at > now() - make_interval(secs => $1)
+         AND NOT EXISTS (
+           SELECT 1 FROM payment_reviews
+           WHERE payment_reviews.payment_id = payments.id
+             AND payment_reviews.acknowledged_at IS NOT NULL
+         )`,
       "updated_at DESC, id",
     )}
      LIMIT $2`,
@@ -274,6 +296,7 @@ async function recheckAsyncFailures(
       const reported = await provider.getPayment(payment.provider_payment_id);
       if (reported.status === "paid") {
         summary.failed_but_paid += 1;
+        await recordFinding(pool, payment);
         log(
           { payment_id: payment.id, merchant_id: payment.merchant_id },
           ALERT_MESSAGES.failedButPaid,
