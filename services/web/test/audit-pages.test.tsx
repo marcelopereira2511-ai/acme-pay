@@ -44,6 +44,7 @@ describe("the audit filter form", () => {
       "Payments exported",
       "Ledger exported",
       "Reconciliation exported",
+      "Webhook sent back",
     ]);
   });
 

@@ -2,18 +2,30 @@ import Link from "next/link";
 import { CopyId } from "../../../components/ui/CopyId";
 import { StatusPill } from "../../../components/ui/StatusPill";
 import table from "../../../components/ui/table.module.css";
-import type { InboxEvent } from "../../../lib/api/types";
+import type { InboxEvent, Role } from "../../../lib/api/types";
 import { formatDateTime, formatRelative, inboxTone, label } from "../../../lib/format";
+import { canRetryWebhook, isRetryable, SHORT_EVENT_ID_LENGTH } from "../../../lib/webhook-rules";
+import { INBOX_TABLE_ID } from "./inbox-status";
+import { RetryButton } from "./retry-button";
 
 /** Turns an event type into a short, readable label (the provider's dotted name). */
 function eventTypeLabel(type: string): string {
   return type.replace(/^checkout\.session\./, "session.").replace(/_/g, " ");
 }
 
-export function InboxTable({ events }: { events: readonly InboxEvent[] }) {
+type Props = {
+  events: readonly InboxEvent[];
+  /** The merchant the page shows, and the role of the person looking at it. */
+  merchantId: string;
+  viewerRole: Role;
+};
+
+export function InboxTable({ events, merchantId, viewerRole }: Props) {
   const now = Date.now();
+  const canRetry = canRetryWebhook(viewerRole);
   return (
-    <div className={table.scroll}>
+    // Focusable by script only: after a send-back the row's button is gone and the focus lands here.
+    <div className={table.scroll} id={INBOX_TABLE_ID} tabIndex={-1}>
       <table className={table.table} aria-label="Webhook events">
         <thead>
           <tr>
@@ -25,13 +37,14 @@ export function InboxTable({ events }: { events: readonly InboxEvent[] }) {
             <th className={table.numeric}>Duplicates</th>
             <th>Payment</th>
             <th className={table.numeric}>Received</th>
+            {canRetry && <th>Actions</th>}
           </tr>
         </thead>
         <tbody>
           {events.map((event) => (
             <tr key={event.id}>
               <td className={table.nowrap}>
-                <CopyId value={event.provider_event_id} truncate={10} />
+                <CopyId value={event.provider_event_id} truncate={SHORT_EVENT_ID_LENGTH} />
               </td>
               <td className={table.nowrap}>{eventTypeLabel(event.event_type)}</td>
               <td>
@@ -64,6 +77,17 @@ export function InboxTable({ events }: { events: readonly InboxEvent[] }) {
                   {formatRelative(event.received_at, now)}
                 </time>
               </td>
+              {canRetry && (
+                <td className={table.nowrap}>
+                  {isRetryable(event.status) && (
+                    <RetryButton
+                      merchantId={merchantId}
+                      eventId={event.id}
+                      providerEventId={event.provider_event_id}
+                    />
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
