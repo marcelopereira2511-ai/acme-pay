@@ -29,6 +29,9 @@ describe("naming an action", () => {
     expect(actionLabel("team.invitation_created")).toBe("Invitation sent");
     expect(actionLabel("team.invitation_revoked")).toBe("Invitation revoked");
     expect(actionLabel("team.member_added")).toBe("Member joined");
+    expect(actionLabel("export.payments")).toBe("Payments exported");
+    expect(actionLabel("export.ledger")).toBe("Ledger exported");
+    expect(actionLabel("export.reconciliation")).toBe("Reconciliation exported");
   });
 
   it("shows an action it does not know as it was written, never hides it", () => {
@@ -45,6 +48,9 @@ describe("naming an action", () => {
       "team.invitation_created",
       "team.invitation_revoked",
       "team.member_added",
+      "export.payments",
+      "export.ledger",
+      "export.reconciliation",
     ]);
   });
 });

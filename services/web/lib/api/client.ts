@@ -598,6 +598,64 @@ export async function getExport(): Promise<ExportResult> {
   return { ok: true, data };
 }
 
+/** What the API said to a request for a CSV file. Only the text, or the status and the code. */
+export type CsvResult =
+  | { readonly ok: true; readonly body: string }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+// A file of up to ten thousand rows, built from the merchant's whole history.
+const CSV_TIMEOUT_MS = 60_000;
+const CSV_CONTENT_TYPE = /^text\/csv\b/i;
+
+/**
+ * Reads one of the merchant's CSV files (ADR 0038). What comes back is checked to be a CSV file
+ * before anyone is handed it as one: a proxy's error page with a 200 must not be saved as "my
+ * payments". The text is kept as the API wrote it.
+ */
+export async function getCsvExport(
+  merchantId: string,
+  kind: string,
+  query: Readonly<Record<string, string>>,
+): Promise<CsvResult> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const token = await accessToken();
+  const search = new URLSearchParams(query).toString();
+  let response: Response;
+  try {
+    response = await fetch(
+      `${apiUrl}/v1/exports/${encodeURIComponent(kind)}.csv${search === "" ? "" : `?${search}`}`,
+      {
+        headers: { authorization: `Bearer ${token}`, "x-merchant-id": merchantId },
+        cache: "no-store",
+        signal: AbortSignal.timeout(CSV_TIMEOUT_MS),
+      },
+    );
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+  if (response.status === HTTP_UNAUTHORIZED) {
+    throw await unauthorizedFrom(response);
+  }
+  if (!response.ok) {
+    const body: unknown = await response.json().catch(() => null);
+    return { ok: false, status: response.status, code: errorCodeOf(body) };
+  }
+  if (!CSV_CONTENT_TYPE.test(response.headers.get("content-type") ?? "")) {
+    return { ok: false, status: HTTP_BAD_GATEWAY, code: "bad_response" };
+  }
+  // Not response.text(), which drops a byte order mark: the file starts with one on purpose, so a
+  // spreadsheet reads it as UTF-8, and it must reach the person's disk. The timeout covers the
+  // body too, so a connection that drops half way is an answer that never came, not a crash.
+  try {
+    const bytes = await response.arrayBuffer();
+    return { ok: true, body: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
+  } catch {
+    return { ok: false, status: 0, code: "network" };
+  }
+}
+
 const DEFAULT_PAGE_SIZE = 25;
 
 function pageQuery(

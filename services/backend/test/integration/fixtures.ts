@@ -205,6 +205,8 @@ export interface EnvironmentOptions {
   /** Size of the API's pool. One forces every request onto the same connection. */
   poolSize?: number;
   now?: () => Date;
+  /** The most rows a CSV export holds. Unset: the default. */
+  exportMaxRows?: number;
   /** The support assistant the API talks to. Unset: none is configured. */
   supportAgent?: SupportAgent;
 }
@@ -372,6 +374,7 @@ async function build(
     stepUpMaxAgeSeconds: STEP_UP_MAX_AGE_SECONDS,
     rateLimits: { userPerMinute: UNLIMITED, sensitive: {} },
     ...(options.supportAgent === undefined ? {} : { supportAgent: options.supportAgent }),
+    ...(options.exportMaxRows === undefined ? {} : { exportMaxRows: options.exportMaxRows }),
   });
 
   const base: TestEnvironment = {

@@ -5,6 +5,7 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { PageHeader } from "../../../components/ui/PageHeader";
 import { listPayments } from "../../../lib/api/client";
 import { requireActive } from "../../../lib/api/session";
+import { canExport, exportNotice } from "../../../lib/export-rules";
 import { canCreatePayment } from "../../../lib/payment-create";
 import {
   filtersToSearch,
@@ -12,6 +13,8 @@ import {
   parsePaymentFilters,
   type SearchParams,
 } from "../../../lib/payment-filters";
+import { ExportLinks } from "./export-links";
+import filterStyles from "./filters.module.css";
 import { NewPaymentDialog } from "./new-payment-dialog";
 import { PaymentsFilterForm } from "./payments-filter-form";
 import { PaymentsTable } from "./payments-table";
@@ -26,6 +29,8 @@ export default async function PaymentsPage({
   const { merchant } = await requireActive();
   const mayCreate = canCreatePayment(merchant.role);
   const params = await searchParams;
+  // What an export that has just ended here has to say: only the route's own words.
+  const notice = exportNotice(typeof params.export === "string" ? params.export : undefined);
   // A cursor that is not a single value is somebody's edit of the address: the first page.
   const cursor = typeof params.cursor === "string" ? params.cursor : undefined;
   const filters = parsePaymentFilters(params);
@@ -45,7 +50,13 @@ export default async function PaymentsPage({
           ) : undefined
         }
       />
+      {notice !== undefined && (
+        <p role="alert" className={filterStyles.notice}>
+          {notice}
+        </p>
+      )}
       <PaymentsFilterForm filters={filters} />
+      {canExport(merchant.role) && <ExportLinks filters={filters} />}
       <Card flush>
         {page.data.length === 0 ? (
           hasFilters(filters) ? (

@@ -37,3 +37,37 @@
   align-items: center;
   gap: var(--space-2);
 }
+
+.exports {
+  display: block;
+  min-width: 0;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.exportsLabel {
+  margin: 0 0 var(--space-2);
+  padding: 0;
+}
+
+.exportsList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notice {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
