@@ -427,3 +427,37 @@ describe("the limits of a run of webhook deliveries", () => {
     });
   });
 });
+
+describe("the limits of a run of e-mails", () => {
+  const worker = {
+    DATABASE_URL: "postgres://acme_system:x@localhost/acme_pay",
+    STRIPE_SECRET_KEY: "sk_test_local",
+    WEBHOOK_SIGNING_KEY: LOCAL_WEBHOOK_SIGNING_KEY,
+    WORKER_TASK_TOKEN: "a-task-token-of-24-characters",
+    PUBSUB_EMULATOR_HOST: "pubsub:8085",
+    PUBSUB_PROJECT_ID: "acme-pay-local",
+  };
+
+  test("have defaults", () => {
+    const config = loadWorkerConfig(worker);
+
+    expect(config).toMatchObject({
+      EMAIL_BATCH_SIZE: 50,
+      EMAIL_RUN_BUDGET_MS: 15_000,
+      EMAIL_MAX_ATTEMPTS: 5,
+      EMAIL_RETRY_BASE_SECONDS: 30,
+    });
+  });
+
+  test.each([
+    ["EMAIL_BATCH_SIZE", "0"],
+    ["EMAIL_BATCH_SIZE", "501"],
+    ["EMAIL_RUN_BUDGET_MS", "999"],
+    ["EMAIL_RUN_BUDGET_MS", "55001"],
+    ["EMAIL_MAX_ATTEMPTS", "0"],
+    ["EMAIL_MAX_ATTEMPTS", "21"],
+    ["EMAIL_RETRY_BASE_SECONDS", "0"],
+  ])("refuse %s=%s", (name, value) => {
+    expect(() => loadWorkerConfig({ ...worker, [name]: value })).toThrow(name);
+  });
+});

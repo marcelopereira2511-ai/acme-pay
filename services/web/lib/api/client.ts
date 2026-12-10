@@ -12,6 +12,7 @@ import {
   sampleInbox,
   sampleMerchant,
   sampleMyInvitations,
+  sampleNotifications,
   samplePaymentDetail,
   samplePayments,
   samplePendingInvitations,
@@ -28,6 +29,8 @@ import {
   inboxEventSchema,
   type MyInvitation,
   myInvitationSchema,
+  type Notification,
+  notificationSchema,
   type Page,
   type Payment,
   type PaymentDetail,
@@ -1002,6 +1005,47 @@ export async function listEndpointDeliveries(
     merchantId,
     cursor,
   );
+}
+
+const notificationPageSchema = z.object({
+  data: z.array(notificationSchema),
+  next_cursor: z.string().nullable(),
+});
+
+/** One page of what the signed-in person was told of for this merchant, newest first. */
+export async function listNotifications(
+  merchantId: string,
+  cursor?: string,
+): Promise<Page<Notification>> {
+  if (usePreviewFixtures) {
+    return { data: sampleNotifications, nextCursor: null };
+  }
+  return fetchPage("/notifications", notificationPageSchema, merchantId, cursor);
+}
+
+const unreadSchema = z.object({ count: z.number().int().min(0) });
+
+/** How many notifications are unread (up to a hundred). */
+export async function getUnreadCount(merchantId: string): Promise<number> {
+  if (usePreviewFixtures) {
+    return sampleNotifications.filter((item) => item.read_at === null).length;
+  }
+  const answer = await apiGet("/notifications/unread", unreadSchema, { merchantId });
+  return answer.count;
+}
+
+/** Marks one notification read. The API says whether it is the person's. */
+export function postNotificationRead(merchantId: string, id: string): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: `/notifications/${encodeURIComponent(id)}/read`,
+    merchantId,
+  });
+}
+
+/** Marks every notification of the person, for this merchant, read. */
+export function postNotificationsReadAll(merchantId: string): Promise<AccountResult> {
+  return mutate({ method: "POST", path: "/notifications/read-all", merchantId });
 }
 
 /** The merchant's pending invitations, newest first. */

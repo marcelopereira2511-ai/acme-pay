@@ -516,7 +516,7 @@ describe("the worker's routes", () => {
     ["a wrong token", { authorization: "Bearer not-the-task-token-000000000000" }],
     ["the token without the Bearer scheme", { authorization: TASK_TOKEN }],
   ])("refuse a request with %s", async (_case, headers) => {
-    for (const task of ["inbox", "outbox", "deliveries", "reconcile", "retention"]) {
+    for (const task of ["inbox", "outbox", "deliveries", "emails", "reconcile", "retention"]) {
       const response = await env.worker.inject({ method: "POST", url: `/tasks/${task}`, headers });
 
       expect(response.statusCode).toBe(401);

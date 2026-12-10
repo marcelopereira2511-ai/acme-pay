@@ -7,10 +7,12 @@ import { Nav } from "./Nav";
 type Props = {
   active: Membership;
   merchants: readonly Membership[];
+  /** How many notifications the person has not read, for the navigation. */
+  unread?: number;
   children: ReactNode;
 };
 
-export function AppShell({ active, merchants, children }: Props) {
+export function AppShell({ active, merchants, unread = 0, children }: Props) {
   return (
     <div className={styles.shell}>
       <a href="#main" className="skip-link">
@@ -23,7 +25,7 @@ export function AppShell({ active, merchants, children }: Props) {
             Test mode
           </span>
         </div>
-        <Nav role={active.role} />
+        <Nav role={active.role} unread={unread} />
         <div className={styles.account}>
           <AccountMenu active={active} merchants={merchants} />
         </div>

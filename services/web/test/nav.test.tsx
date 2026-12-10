@@ -21,6 +21,7 @@ describe("the main navigation", () => {
 
       expect(names()).toEqual([
         "Payments",
+        "Notifications",
         "Webhooks",
         "Endpoints",
         "Review queue",
@@ -36,7 +37,13 @@ describe("the main navigation", () => {
     (role) => {
       render(<Nav role={role} />);
 
-      expect(names()).toEqual(["Payments", "Webhooks", "Review queue", "Agent evals"]);
+      expect(names()).toEqual([
+        "Payments",
+        "Notifications",
+        "Webhooks",
+        "Review queue",
+        "Agent evals",
+      ]);
     },
   );
 
@@ -45,7 +52,33 @@ describe("the main navigation", () => {
     (role) => {
       render(<Nav role={role} />);
 
-      expect(names()).toEqual(["Payments", "Webhooks", "Agent evals"]);
+      expect(names()).toEqual(["Payments", "Notifications", "Webhooks", "Agent evals"]);
     },
   );
+});
+
+// The role is a prop here and not an ARIA role: spread, so the linter does not read it as one.
+function navFor(role: "owner" | "support", unread: number) {
+  return { role, unread };
+}
+
+describe("the count of notifications that are unread", () => {
+  it("shows nothing when there are none", () => {
+    render(<Nav {...navFor("owner", 0)} />);
+
+    expect(screen.getByRole("link", { name: "Notifications" })).toBeTruthy();
+  });
+
+  it("shows the count, said as unread to a screen reader, on the Notifications link only", () => {
+    render(<Nav {...navFor("owner", 3)} />);
+
+    expect(screen.getByRole("link", { name: "Notifications 3 unread" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Payments" })).toBeTruthy();
+  });
+
+  it("stops at 99+", () => {
+    render(<Nav {...navFor("support", 100)} />);
+
+    expect(screen.getByRole("link", { name: "Notifications 99+ unread" })).toBeTruthy();
+  });
 });

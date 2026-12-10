@@ -5,6 +5,7 @@ import type { Config } from "../shared/config.ts";
 import { unauthenticated } from "../shared/errors.ts";
 import { buildServer } from "../shared/server.ts";
 import { type DeliveryOptions, deliverWebhooks } from "./deliveries.ts";
+import { type EmailOptions, sendEmails } from "./emails.ts";
 import { type InboxOptions, processInbox } from "./inbox.ts";
 import { type EventPublisher, type OutboxOptions, publishOutbox } from "./outbox.ts";
 import { type ReconcileOptions, reconcile } from "./reconcile.ts";
@@ -25,6 +26,7 @@ export interface WorkerDependencies {
   readonly inbox: InboxOptions;
   readonly outbox: OutboxOptions;
   readonly deliveries: DeliveryOptions;
+  readonly emails: EmailOptions;
   readonly reconcile: ReconcileOptions;
   readonly retention: RetentionOptions;
 }
@@ -64,6 +66,15 @@ export function buildWorkerServer(config: Config, deps: WorkerDependencies): Fas
         );
         // Counts only: nothing about a delivery's body or address is logged.
         request.log.info(summary, "delivery run");
+        return { data: summary };
+      });
+
+      tasks.post("/emails", async (request) => {
+        const summary = await sendEmails(deps.pool, deps.emails, (detail, message) =>
+          request.log.info(detail, message),
+        );
+        // Counts only: nothing about an e-mail's person is logged.
+        request.log.info(summary, "e-mail run");
         return { data: summary };
       });
 

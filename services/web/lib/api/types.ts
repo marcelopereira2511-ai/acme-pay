@@ -150,6 +150,16 @@ export const webhookDeliverySchema = z.object({
 });
 export type WebhookDelivery = z.infer<typeof webhookDeliverySchema>;
 
+// What a person was told of (ADR 0042): a kind and the id of what it is about, never a sentence.
+export const notificationSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  ref: z.string(),
+  created_at: z.string(),
+  read_at: z.string().nullable(),
+});
+export type Notification = z.infer<typeof notificationSchema>;
+
 // Agent evaluations. The agents service is a later phase; the dashboard screen
 // and this shape exist now, fed by seed data until the agents run.
 export const evalRunSchema = z.object({

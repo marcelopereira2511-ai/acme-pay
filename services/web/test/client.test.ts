@@ -19,7 +19,9 @@ import {
   getExport,
   getMe,
   getRecoveryCodeStatus,
+  getUnreadCount,
   listEndpointDeliveries,
+  listNotifications,
   listPayments,
   listWebhookEndpoints,
   patchTeamRole,
@@ -31,6 +33,8 @@ import {
   postErasure,
   postInvitation,
   postMerchant,
+  postNotificationRead,
+  postNotificationsReadAll,
   postPayment,
   postRecoveryCodes,
   postRefund,
@@ -1038,5 +1042,78 @@ describe("the webhook endpoint calls", () => {
     expect(page.data[0]?.last_failure).toBe("timeout");
     expect(calls[0]?.url).toContain(`/webhook-endpoints/${ENDPOINT}/deliveries?`);
     expect(calls[0]?.url).toContain("cursor=cur");
+  });
+});
+
+describe("the notification calls", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function capture(body: unknown, status = 200) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify(body), { status });
+      }),
+    );
+    return calls;
+  }
+
+  it("reads a page of what the person was told of, for the merchant", async () => {
+    const calls = capture({
+      data: [
+        {
+          id: "104",
+          kind: "review.opened",
+          ref: "x",
+          created_at: "2026-12-09T10:00:00.000Z",
+          read_at: null,
+        },
+      ],
+      next_cursor: "abc",
+    });
+
+    const page = await listNotifications(MERCHANT_ID, "cur");
+
+    expect(page.nextCursor).toBe("abc");
+    expect(page.data[0]?.kind).toBe("review.opened");
+    expect(calls[0]?.url).toContain("/v1/notifications?");
+    expect(calls[0]?.url).toContain("cursor=cur");
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
+  });
+
+  it("reads the count of unread", async () => {
+    capture({ data: { count: 7 } });
+
+    expect(await getUnreadCount(MERCHANT_ID)).toBe(7);
+  });
+
+  it("does not accept a count that is not a number", async () => {
+    capture({ data: { count: "7" } });
+
+    await expect(getUnreadCount(MERCHANT_ID)).rejects.toBeDefined();
+  });
+
+  it("marks one read at its own path, and all at theirs, for the merchant", async () => {
+    const calls = capture({ data: {} });
+
+    await postNotificationRead(MERCHANT_ID, "104");
+    await postNotificationsReadAll(MERCHANT_ID);
+    await postNotificationRead(MERCHANT_ID, "../../team");
+
+    expect(
+      calls.map((call) => `${call.init.method} ${call.url.replace("http://api.test/v1", "")}`),
+    ).toEqual([
+      "POST /notifications/104/read",
+      "POST /notifications/read-all",
+      "POST /notifications/..%2F..%2Fteam/read",
+    ]);
   });
 });

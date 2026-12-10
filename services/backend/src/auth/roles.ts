@@ -15,7 +15,8 @@ export type Permission =
   | "exports:read"
   | "reviews:read"
   | "reviews:acknowledge"
-  | "webhook_endpoints:manage";
+  | "webhook_endpoints:manage"
+  | "notifications:read";
 
 const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
   // Sending money back is a narrower right than taking a payment.
@@ -41,6 +42,8 @@ const PERMISSIONS: Readonly<Record<Permission, readonly Role[]>> = {
   // Where a merchant's payment events are sent, and with what secret, is as consequential as who may
   // refund: it is the owners and admins' to read, change and test.
   "webhook_endpoints:manage": ["owner", "admin"],
+  // What a person is told of is told to them, whatever their role: who is told is decided when it is made.
+  "notifications:read": ROLES,
 };
 
 export function hasPermission(role: Role, permission: Permission): boolean {

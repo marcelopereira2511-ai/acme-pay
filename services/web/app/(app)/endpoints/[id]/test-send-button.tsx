@@ -1,9 +1,9 @@
 "use client";
 
 import { Button } from "../../../../components/ui/Button";
+import { useAction } from "../../../../components/ui/use-action";
 import { sendEndpointTest } from "../../../../lib/webhook-endpoint-actions";
 import styles from "../endpoints.module.css";
-import { useEndpointAction } from "../use-endpoint-action";
 
 type Props = {
   merchantId: string;
@@ -13,7 +13,7 @@ type Props = {
 
 /** Queues a test delivery to the endpoint of this page. */
 export function TestSendButton({ merchantId, endpointId, host }: Props) {
-  const { run, pending, error } = useEndpointAction();
+  const { run, pending, error } = useAction();
   return (
     <div className={styles.cell}>
       <Button

@@ -181,6 +181,7 @@ locals {
     inbox      = "* * * * *"
     outbox     = "* * * * *"
     deliveries = "* * * * *"
+    emails     = "* * * * *"
     reconcile  = "*/5 * * * *"
     retention  = "17 * * * *"
   }

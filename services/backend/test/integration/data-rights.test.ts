@@ -180,6 +180,7 @@ describe("the export", () => {
       actions: false,
       actions_about_you: false,
       refunds_requested: false,
+      notifications: false,
     });
     expect(data.notes.join(" ")).toMatch(/supabase/i);
 

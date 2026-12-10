@@ -35,6 +35,11 @@ const DEFAULT_DELIVERY_CONCURRENCY = 3;
 // A run lasts at most its budget plus one send's timeout, and the cloud's scheduler gives up on a
 // call after 60 s (the laptop's after 30 s: the defaults fit under that too).
 const MAX_DELIVERY_RUN_MS = 55_000;
+const MAX_EMAIL_BATCH = 500;
+const DEFAULT_EMAIL_BATCH = 50;
+const MAX_EMAIL_RUN_BUDGET_MS = 55_000;
+const DEFAULT_EMAIL_RUN_BUDGET_MS = 15_000;
+const DEFAULT_EMAIL_MAX_ATTEMPTS = 5;
 const DEFAULT_PAYMENT_STALE_SECONDS = 120;
 // The provider keeps a checkout page open for 30 minutes; ten more for margin.
 const MIN_ORPHAN_AFTER_SECONDS = 1800;
@@ -125,6 +130,26 @@ const workerEnvSchema = baseEnvSchema
       .max(MAX_MAX_ATTEMPTS)
       .default(DEFAULT_MAX_ATTEMPTS),
     WEBHOOK_RETRY_BASE_SECONDS: seconds(1, DEFAULT_WEBHOOK_RETRY_BASE_SECONDS),
+    /** Most e-mails one run handles, and how long it keeps starting them (no mail provider yet: ADR 0042). */
+    EMAIL_BATCH_SIZE: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_EMAIL_BATCH)
+      .default(DEFAULT_EMAIL_BATCH),
+    EMAIL_RUN_BUDGET_MS: z.coerce
+      .number()
+      .int()
+      .min(MIN_DELIVERY_RUN_BUDGET_MS)
+      .max(MAX_EMAIL_RUN_BUDGET_MS)
+      .default(DEFAULT_EMAIL_RUN_BUDGET_MS),
+    EMAIL_MAX_ATTEMPTS: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(MAX_MAX_ATTEMPTS)
+      .default(DEFAULT_EMAIL_MAX_ATTEMPTS),
+    EMAIL_RETRY_BASE_SECONDS: seconds(1, DEFAULT_RETRY_BASE_SECONDS),
     RECONCILE_PAYMENT_STALE_SECONDS: seconds(1, DEFAULT_PAYMENT_STALE_SECONDS),
     RECONCILE_ORPHAN_AFTER_SECONDS: seconds(MIN_ORPHAN_AFTER_SECONDS, DEFAULT_ORPHAN_AFTER_SECONDS),
     RECONCILE_REFUND_AFTER_SECONDS: seconds(MIN_REFUND_AFTER_SECONDS, DEFAULT_REFUND_AFTER_SECONDS),
