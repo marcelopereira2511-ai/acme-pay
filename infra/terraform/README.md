@@ -62,7 +62,7 @@ GOOGLE_OAUTH_ACCESS_TOKEN=placeholder terraform plan -var-file=example.tfvars
 - Budget alert from the first apply. Set `budget_currency` to the billing account's own currency (the API answers 400 otherwise). It is an alert, not a cap; the hard stop is the free trial closing on its own.
 - `max_instances` on every Cloud Run service, zero minimum instances by default.
 - The smallest Cloud SQL tier by default. Raise `sql_tier` only for the load test and record the value used.
-- Four Cloud Scheduler jobs: three are free per billing account, the fourth costs about 0.10 USD a month.
+- Cloud Scheduler jobs: five today (the worker's `inbox`, `outbox`, `reconcile` and `retention`, and the dbt trigger) and seven once `deliveries` and `emails` are applied. Three jobs are free per billing account and each other job costs 0.10 USD per 31 days, whatever its frequency (Google's pricing page, read 2026-12-10), so the two new ones add about 0.20 USD per 31 days. Jobs in other projects on the same billing account count towards the three.
 
 ## Known gaps
 
