@@ -124,6 +124,7 @@ describe("disputeTone", () => {
     ["under_review", "info"],
     ["warning_closed", "neutral"],
     ["something_new", "neutral"],
+    ["constructor", "neutral"],
   ])("%s is %s", (status, tone) => {
     expect(disputeTone(status)).toBe(tone);
   });

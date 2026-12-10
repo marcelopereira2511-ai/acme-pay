@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Announcer } from "../../../components/ui/Announcer";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { EmptyState } from "../../../components/ui/EmptyState";
@@ -33,7 +34,7 @@ export default async function BalancePage({
   ]);
 
   return (
-    <>
+    <Announcer>
       <PageHeader
         title="Balance"
         description="What this merchant is owed, read from the ledger. Payouts are simulated: nothing is paid anywhere, the ledger and the balance move as they would."
@@ -67,6 +68,6 @@ export default async function BalancePage({
           </div>
         )}
       </div>
-    </>
+    </Announcer>
   );
 }

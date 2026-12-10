@@ -6,6 +6,7 @@ const action = vi.hoisted(() => ({ createPayout: vi.fn() }));
 vi.mock("../lib/payout-actions", () => action);
 
 import { PayoutDialog } from "../app/(app)/balance/payout-dialog";
+import { Announcer } from "../components/ui/Announcer";
 
 const MERCHANT = "00000000-0000-4000-8000-000000000001";
 const KEY = "11111111-1111-4111-8111-111111111111";
@@ -128,9 +129,50 @@ describe("PayoutDialog", () => {
     await fillAndSubmit();
 
     expect(amountField().readOnly).toBe(true);
-    expect(submitButton().disabled).toBe(true);
+    // Busy, not off: an off button would drop the keyboard focus.
+    expect(submitButton().getAttribute("aria-disabled")).toBe("true");
+    expect(submitButton().disabled).toBe(false);
     expect(submitButton().textContent).toMatch(/Paying out/);
+
+    await act(async () => {
+      fireEvent.click(submitButton());
+    });
     await act(async () => finish({}));
+    // A second press is turned away, not queued behind the first: React would send it afterwards.
+    expect(action.createPayout).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the focus on the button that was pressed while the request is out", async () => {
+    let finish: (state: object) => void = () => {};
+    action.createPayout.mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await openDialog();
+    submitButton().focus();
+
+    await fillAndSubmit();
+
+    expect(document.activeElement).toBe(submitButton());
+    // A request left pending would hang the transitions of the tests that follow.
+    await act(async () => finish({}));
+  });
+
+  it("says in the page's live region that the payout was made", async () => {
+    action.createPayout.mockResolvedValue({ done: true });
+    render(
+      <Announcer>
+        <PayoutDialog merchantId={MERCHANT} idempotencyKey={KEY} />
+      </Announcer>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Pay out" }));
+    await screen.findByRole("dialog");
+
+    await fillAndSubmit();
+
+    // Outside the dialog, which hides the page while it is open and has just gone.
+    expect(document.querySelector('[role="status"]')?.textContent).toMatch(/Payout made/);
   });
 
   it("starts from a clean form each time it is opened", async () => {

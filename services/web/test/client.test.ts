@@ -1331,6 +1331,28 @@ describe("the balance, payout and dispute calls", () => {
     expect(calls[0]?.url).toBe("http://api.test/v1/disputes?limit=25");
   });
 
+  it("will not take a dispute whose payment is not an id, which would make a link of it", async () => {
+    capture({
+      data: [
+        {
+          id: "e3c9f5a2-8d74-4a0c-9f36-9b2d4c7e0a33",
+          payment_id: "../../account",
+          provider_dispute_id: "dp_1",
+          amount_minor: 5000,
+          currency: "EUR",
+          reason: "fraudulent",
+          status: "needs_response",
+          evidence_due_by: null,
+          created_at: "2026-12-10T10:00:00.000Z",
+          updated_at: "2026-12-10T10:00:00.000Z",
+        },
+      ],
+      next_cursor: null,
+    });
+
+    await expect(listDisputes(MERCHANT_ID)).rejects.toThrow();
+  });
+
   it("asks for a payout with the amount, the merchant and the key, and says only whether it was made", async () => {
     const calls = capture({ data: { id: "x" } }, 201);
 

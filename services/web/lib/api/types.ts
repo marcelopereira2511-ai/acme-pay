@@ -269,7 +269,8 @@ export type Payout = z.infer<typeof payoutSchema>;
 // The provider's own eight words for where a dispute stands. A word added later is shown as it is.
 export const disputeSchema = z.object({
   id: z.string(),
-  payment_id: z.string(),
+  // Made into a link to the payment: only what is an id may be one.
+  payment_id: z.uuid(),
   provider_dispute_id: z.string(),
   amount_minor: z.number().int(),
   currency: z.string(),

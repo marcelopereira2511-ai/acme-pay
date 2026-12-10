@@ -25,4 +25,6 @@ The API of ADR 0044 reads the balance from the ledger, makes simulated payouts a
 
 ## Consequences
 
+**What the key does not cover.** A retry cannot pay out twice or pay out something else _within the dialog_. Two things lie outside it, as they do for refunds: if the answer to a payout never came, the form is locked to that request, and the person's retry then needs a recent second factor that has lapsed, the API answers with the step-up before it looks at the key, the person goes to the code screen, and the dialog (the key and the lock) is gone; the page they come back to has a new key, and the payouts list, refreshed, shows the earlier payout if it exists. And a person who closes the dialog after an unconfirmed answer gets a new key when they open it again. Neither is closed here: carrying "a payout may exist" through the step-up round trip is the fix, and is not built.
+
 The screens were checked by component and page tests and by the accessibility job (axe, both themes, on both pages), not with a real sign-in and not with a screen reader. The payout dialog was not opened in a real browser against a running API: its answer handling is tested against the server action's contract, and the server action against a stub of the client. Disputes on these screens come from the simulator until the owner makes a test-mode dispute at Stripe.

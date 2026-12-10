@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useAnnounce } from "../../../components/ui/Announcer";
 import { Button } from "../../../components/ui/Button";
 import form from "../../../components/ui/form.module.css";
 import { PAYOUT_CURRENCY } from "../../../lib/balance-rules";
@@ -51,6 +52,7 @@ function PayoutContent({
   onDone,
 }: Props & { readonly onDone: () => void }) {
   const id = useId();
+  const announce = useAnnounce();
   // The field lives here and the request is built from it: React 19 resets a form that is given an
   // `action` after every run, a refused one included, and what was typed would be gone.
   const [amount, setAmount] = useState("");
@@ -70,6 +72,11 @@ function PayoutContent({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    // The button is busy, not off, while the request is out (an off button drops the keyboard
+    // focus), so a second press is turned away here.
+    if (pending) {
+      return;
+    }
     const data = new FormData();
     data.set("amount", amount);
     data.set("key", key);
@@ -78,12 +85,14 @@ function PayoutContent({
     });
   };
 
-  // A payout was made: the dialog goes, and the balance behind it is already refreshed.
+  // A payout was made: it is said in the page's live region, which outlives the dialog, and the
+  // dialog goes; the balance behind it is already refreshed.
   useEffect(() => {
     if (state.done === true) {
+      announce("Payout made. The balance and the payouts are updated.");
       onDone();
     }
-  }, [state, onDone]);
+  }, [state, onDone, announce]);
 
   // A refusal about the amount: put the cursor in it.
   useEffect(() => {
@@ -147,7 +156,7 @@ function PayoutContent({
               Cancel
             </Button>
           </Dialog.Close>
-          <Button type="submit" variant="primary" size="md" disabled={pending}>
+          <Button type="submit" variant="primary" size="md" aria-disabled={pending}>
             {pending ? "Paying out…" : "Pay out"}
           </Button>
         </div>

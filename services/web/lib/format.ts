@@ -116,7 +116,8 @@ const DISPUTE_TONES: Record<string, StatusTone> = {
 
 /** Green for a dispute the merchant won, red for one lost, amber for one waiting for an answer. */
 export function disputeTone(status: string): StatusTone {
-  return DISPUTE_TONES[status] ?? "neutral";
+  // hasOwn: a word such as "constructor" must not find something on the prototype.
+  return Object.hasOwn(DISPUTE_TONES, status) ? (DISPUTE_TONES[status] ?? "neutral") : "neutral";
 }
 
 export function paymentTone(status: string): StatusTone {
