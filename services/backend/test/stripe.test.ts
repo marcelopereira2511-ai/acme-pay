@@ -308,3 +308,103 @@ describe("Stripe client: how it reads a failure", () => {
     expect((error as ProviderUnavailableError).needsNewIdempotencyKey).toBe(false);
   });
 });
+
+function dispute(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: "dp_abc123",
+    object: "dispute",
+    status: "needs_response",
+    amount: 1050,
+    currency: "eur",
+    reason: "fraudulent",
+    payment_intent: "pi_abc123",
+    evidence_details: { due_by: 1_800_000_000 },
+    evidence: { customer_name: "A Customer" },
+    ...overrides,
+  };
+}
+
+function sessionList(...sessions: Array<Record<string, unknown>>): Record<string, unknown> {
+  return { object: "list", url: "/v1/checkout/sessions", has_more: false, data: sessions };
+}
+
+describe("Stripe client: how it reads a dispute", () => {
+  test("reads the dispute and finds our payment through its payment intent", async () => {
+    const { fetch: fake, requests } = scriptedFetch([
+      json(dispute()),
+      json(sessionList(session({ id: "cs_test_ours", payment_intent: "pi_abc123" }))),
+    ]);
+
+    const read = await providerWith(fake).getDispute("dp_abc123");
+
+    expect(read).toEqual({
+      id: "dp_abc123",
+      status: "needs_response",
+      amountMinor: 1050,
+      currency: "EUR",
+      reason: "fraudulent",
+      providerPaymentId: "cs_test_ours",
+      evidenceDueBy: new Date(1_800_000_000 * 1000),
+    });
+    expect(requests[1]?.url).toContain("/v1/checkout/sessions");
+    expect(requests[1]?.url).toContain("payment_intent=pi_abc123");
+  });
+
+  test("a dispute whose payment intent has no session of ours has no payment", async () => {
+    const { fetch: fake } = scriptedFetch([json(dispute()), json(sessionList())]);
+
+    const read = await providerWith(fake).getDispute("dp_abc123");
+
+    expect(read.providerPaymentId).toBeUndefined();
+  });
+
+  test("a dispute with no payment intent is not looked up in the sessions", async () => {
+    const { fetch: fake, requests } = scriptedFetch([json(dispute({ payment_intent: null }))]);
+
+    const read = await providerWith(fake).getDispute("dp_abc123");
+
+    expect(read.providerPaymentId).toBeUndefined();
+    expect(requests).toHaveLength(1);
+  });
+
+  test("an id that is not a dispute's is refused before anything is sent", async () => {
+    const { fetch: fake, requests } = scriptedFetch([]);
+
+    const error = await providerWith(fake)
+      .getDispute("re_abc123")
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderRejectedError);
+    expect(requests).toHaveLength(0);
+  });
+
+  test("an unknown dispute is a rejection, not an outage", async () => {
+    const { fetch: fake } = scriptedFetch([stripeError(404, "invalid_request_error")]);
+
+    const error = await providerWith(fake)
+      .getDispute("dp_missing")
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderRejectedError);
+  });
+
+  test("a dispute in a shape we do not know is an outage, never a guess", async () => {
+    const { fetch: fake } = scriptedFetch([json(dispute({ status: "something_new" }))]);
+
+    const error = await providerWith(fake)
+      .getDispute("dp_abc123")
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+  });
+
+  test("a dispute in another currency is not one of ours to book", async () => {
+    const { fetch: fake } = scriptedFetch([json(dispute({ currency: "usd" }))]);
+
+    const error = await providerWith(fake)
+      .getDispute("dp_abc123")
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderUnavailableError);
+  });
+});

@@ -141,6 +141,25 @@ describe("the export", () => {
     expect(refund.statusCode).toBeLessThan(300);
     const otherPayment = await createPaidPayment(env, other);
     const otherRefund = await requestRefund(env, other, otherPayment.id, { amount_minor: 100 });
+    const payout = await env.app.inject({
+      method: "POST",
+      url: "/v1/payouts",
+      headers: {
+        ...(await me.headers({ aal: "aal2", totpAt: new Date() })),
+        "idempotency-key": randomUUID(),
+      },
+      payload: { amount_minor: 200 },
+    });
+    expect(payout.statusCode).toBe(201);
+    const otherPayout = await env.app.inject({
+      method: "POST",
+      url: "/v1/payouts",
+      headers: {
+        ...(await other.headers({ aal: "aal2", totpAt: new Date() })),
+        "idempotency-key": randomUUID(),
+      },
+      payload: { amount_minor: 50 },
+    });
     await env.addMember(otherShop, me, "analyst");
     await addConsent(me.id);
     await addConsent(other.id);
@@ -176,10 +195,13 @@ describe("the export", () => {
     expect(data.refunds_requested).toHaveLength(1);
     expect(data.refunds_requested[0].id).toBe(refund.json().data.id);
     expect(data.refunds_requested[0].amount_minor).toBe(500);
+    expect(data.payouts_requested).toHaveLength(1);
+    expect(data.payouts_requested[0].id).toBe(payout.json().data.id);
     expect(data.truncated).toEqual({
       actions: false,
       actions_about_you: false,
       refunds_requested: false,
+      payouts_requested: false,
       notifications: false,
     });
     expect(data.notes.join(" ")).toMatch(/supabase/i);
@@ -187,6 +209,7 @@ describe("the export", () => {
     const everything = JSON.stringify(data);
     expect(everything).not.toContain(other.id);
     expect(everything).not.toContain(otherRefund.json().data.id);
+    expect(everything).not.toContain(otherPayout.json().data.id);
   });
 
   test("lists the person's actions newest first", async () => {

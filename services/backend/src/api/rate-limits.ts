@@ -65,6 +65,8 @@ export const API_RATE_LIMITS: ApiRateLimits = {
     "DELETE /v1/webhook-endpoints/:id": 10,
     "POST /v1/webhook-endpoints/:id/test": 10,
     "POST /v1/webhook-deliveries/:id/resend": 20,
+    // Sending money out of the balance, by hand and one at a time.
+    "POST /v1/payouts": 10,
     // A person marks what they were told of as read, by hand.
     "POST /v1/notifications/read-all": 20,
     "POST /v1/notifications/:id/read": 60,

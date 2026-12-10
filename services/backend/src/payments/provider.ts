@@ -31,6 +31,36 @@ export interface ProviderRefund {
   readonly ourRefundId?: string | undefined;
 }
 
+/**
+ * Where a dispute stands at the provider. `warning_*` is an inquiry that no money has followed;
+ * the others are disputes proper, and the funds are withdrawn from the first of them on.
+ * `charge_refunded` ends a dispute in the merchant's favour, as `won` does.
+ */
+export const PROVIDER_DISPUTE_STATUSES = [
+  "warning_needs_response",
+  "warning_under_review",
+  "warning_closed",
+  "needs_response",
+  "under_review",
+  "won",
+  "lost",
+  "charge_refunded",
+] as const;
+
+export type ProviderDisputeStatus = (typeof PROVIDER_DISPUTE_STATUSES)[number];
+
+/** A dispute as the provider sees it, reduced to what this system acts on. */
+export interface ProviderDispute {
+  readonly id: string;
+  readonly status: ProviderDisputeStatus;
+  readonly amountMinor: number;
+  readonly currency: Currency;
+  readonly reason: string;
+  /** The provider's id of the payment disputed (its checkout session); unknown to us if absent. */
+  readonly providerPaymentId: string | undefined;
+  readonly evidenceDueBy: Date | undefined;
+}
+
 export interface CreateProviderRefund {
   /** Sent as the provider's idempotency key: retrying never refunds twice. */
   readonly idempotencyKey: string;
@@ -75,6 +105,8 @@ export interface PaymentProvider {
    * never received it.
    */
   findRefund(providerPaymentId: string, refundId: string): Promise<ProviderRefund | undefined>;
+  /** A dispute as the provider holds it now, with the payment it is about. */
+  getDispute(providerDisputeId: string): Promise<ProviderDispute>;
 }
 
 /** The provider could not be reached or failed on its side. Trying again later may work. */

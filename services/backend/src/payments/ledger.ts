@@ -94,6 +94,100 @@ export async function postPaymentRefunded(
   );
 }
 
+interface Movement {
+  readonly merchantId: string;
+  readonly paymentId: string | null;
+  readonly payoutId: string | null;
+  readonly disputeId: string | null;
+  readonly kind: "payout_paid" | "dispute_withdrawn" | "dispute_reinstated";
+  readonly currency: string;
+  readonly amountMinor: number;
+  /** The account debited; the other one is credited. */
+  readonly debit: AccountType;
+}
+
+async function postMovement(client: pg.PoolClient, movement: Movement): Promise<void> {
+  const credit: AccountType =
+    movement.debit === "merchant_balance" ? "provider_receivable" : "merchant_balance";
+  const debitId = await accountId(client, movement.merchantId, movement.debit);
+  const creditId = await accountId(client, movement.merchantId, credit);
+
+  const transaction = await client.query<{ id: string }>(
+    `INSERT INTO ledger_transactions (merchant_id, payment_id, payout_id, dispute_id, kind, currency)
+     VALUES ($1, $2, $3, $4, $5, $6)
+     RETURNING id`,
+    [
+      movement.merchantId,
+      movement.paymentId,
+      movement.payoutId,
+      movement.disputeId,
+      movement.kind,
+      movement.currency,
+    ],
+  );
+  const transactionId = transaction.rows[0]?.id;
+  if (transactionId === undefined) {
+    throw new Error("ledger transaction missing after insert");
+  }
+  await client.query(
+    `INSERT INTO ledger_entries (transaction_id, merchant_id, account_id, direction, amount_minor)
+     VALUES ($1, $2, $3, 'debit', $5), ($1, $2, $4, 'credit', $5)`,
+    [transactionId, movement.merchantId, debitId, creditId, movement.amountMinor],
+  );
+}
+
+/**
+ * Books a simulated payout: we owe the merchant less (debit merchant_balance) and the provider
+ * owes us less (credit provider_receivable). Written in the caller's transaction, after the payout
+ * row; the database refuses a payout that is not booked, one booked for another amount, and one
+ * that is more than the balance (ADR 0044).
+ */
+export async function postPayoutPaid(
+  client: pg.PoolClient,
+  payout: { id: string; merchant_id: string; amount_minor: number; currency: string },
+): Promise<void> {
+  await postMovement(client, {
+    merchantId: payout.merchant_id,
+    paymentId: null,
+    payoutId: payout.id,
+    disputeId: null,
+    kind: "payout_paid",
+    currency: payout.currency,
+    amountMinor: payout.amount_minor,
+    debit: "merchant_balance",
+  });
+}
+
+export interface BookedDispute {
+  readonly id: string;
+  readonly merchant_id: string;
+  readonly payment_id: string;
+  readonly amount_minor: number;
+  readonly currency: string;
+}
+
+/**
+ * Books a dispute's funds: taken from the merchant when the dispute stops being a warning (debit
+ * merchant_balance, credit provider_receivable), and given back, turned round, when it ends in the
+ * merchant's favour. Once each: the database allows one transaction of each kind a dispute.
+ */
+export async function postDisputeFunds(
+  client: pg.PoolClient,
+  dispute: BookedDispute,
+  kind: "dispute_withdrawn" | "dispute_reinstated",
+): Promise<void> {
+  await postMovement(client, {
+    merchantId: dispute.merchant_id,
+    paymentId: dispute.payment_id,
+    payoutId: null,
+    disputeId: dispute.id,
+    kind,
+    currency: dispute.currency,
+    amountMinor: dispute.amount_minor,
+    debit: kind === "dispute_withdrawn" ? "merchant_balance" : "provider_receivable",
+  });
+}
+
 export interface LedgerEntryResponse {
   readonly transaction_id: string;
   readonly kind: string;

@@ -1,6 +1,12 @@
 import { z } from "zod";
 import type { Currency } from "./money.ts";
-import type { ProviderPayment, ProviderRefund, ProviderRefundStatus } from "./provider.ts";
+import {
+  PROVIDER_DISPUTE_STATUSES,
+  type ProviderDispute,
+  type ProviderPayment,
+  type ProviderRefund,
+  type ProviderRefundStatus,
+} from "./provider.ts";
 import type { ProviderStatus } from "./state.ts";
 
 // What Stripe sends, reduced to the fields this system acts on, and the only
@@ -12,6 +18,7 @@ import type { ProviderStatus } from "./state.ts";
 // the provider, and a second barrier against live mode.
 export const TEST_SESSION_ID = /^cs_test_[A-Za-z0-9]+$/;
 export const REFUND_ID = /^re_[A-Za-z0-9_]+$/;
+export const DISPUTE_ID = /^dp_[A-Za-z0-9_]{1,250}$/;
 const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9_]+$/;
 const MAX_METADATA_LENGTH = 100;
 
@@ -43,9 +50,27 @@ const refundSchema = z.object({
 
 export type StripeRefund = z.infer<typeof refundSchema>;
 
+const disputeSchema = z.object({
+  id: z.string().regex(DISPUTE_ID),
+  object: z.literal("dispute"),
+  status: z.enum(PROVIDER_DISPUTE_STATUSES),
+  amount: z.number().int().positive(),
+  currency: z.literal("eur"),
+  reason: z.string().regex(/^[a-z_]{1,50}$/),
+  payment_intent: z.string().regex(PAYMENT_INTENT_ID).nullish(),
+  evidence_details: z.object({ due_by: z.number().int().positive().nullish() }).nullish(),
+});
+
+export type StripeDispute = z.infer<typeof disputeSchema>;
+
 /** `undefined` when the value is not a test-mode session in the expected shape. */
 export function readSession(body: unknown): StripeSession | undefined {
   const parsed = sessionSchema.safeParse(body);
+  return parsed.success ? parsed.data : undefined;
+}
+
+export function readDispute(body: unknown): StripeDispute | undefined {
+  const parsed = disputeSchema.safeParse(body);
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -106,5 +131,25 @@ export function refundToProviderRefund(refund: StripeRefund): ProviderRefund {
     amountMinor: refund.amount,
     currency: EUR,
     ourRefundId: refund.metadata?.refund_id ?? undefined,
+  };
+}
+
+const MS_PER_SECOND = 1000;
+
+/** The dispute, with the payment it is about when the caller has found it. */
+export function disputeToProviderDispute(
+  dispute: StripeDispute,
+  providerPaymentId: string | undefined,
+): ProviderDispute {
+  const dueBy = dispute.evidence_details?.due_by;
+  return {
+    id: dispute.id,
+    status: dispute.status,
+    amountMinor: dispute.amount,
+    currency: EUR,
+    reason: dispute.reason,
+    providerPaymentId,
+    evidenceDueBy:
+      dueBy === null || dueBy === undefined ? undefined : new Date(dueBy * MS_PER_SECOND),
   };
 }

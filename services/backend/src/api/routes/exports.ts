@@ -109,9 +109,12 @@ async function buildPayments(
 interface LedgerExportRow {
   entry_id: string;
   transaction_id: string;
-  payment_id: string;
+  /** Empty for a payout, which is about no payment. */
+  payment_id: string | null;
   kind: string;
   refund_id: string | null;
+  payout_id: string | null;
+  dispute_id: string | null;
   account: string;
   direction: string;
   amount_minor: number;
@@ -130,7 +133,8 @@ async function buildLedger(
             ledger_transactions.payment_id, ledger_transactions.kind,
             ledger_transactions.refund_id, ledger_accounts.type AS account,
             ledger_entries.direction, ledger_entries.amount_minor,
-            ledger_transactions.currency, ledger_entries.created_at
+            ledger_transactions.currency, ledger_entries.created_at,
+            ledger_transactions.payout_id, ledger_transactions.dispute_id
      FROM ledger_entries
      JOIN ledger_transactions ON ledger_transactions.id = ledger_entries.transaction_id
      JOIN ledger_accounts ON ledger_accounts.id = ledger_entries.account_id
@@ -153,6 +157,8 @@ async function buildLedger(
       "amount_minor",
       "currency",
       "created_at",
+      "payout_id",
+      "dispute_id",
     ],
     rows: result.rows.map((row) => [
       row.entry_id,
@@ -165,6 +171,8 @@ async function buildLedger(
       row.amount_minor,
       row.currency,
       iso(row.created_at),
+      row.payout_id,
+      row.dispute_id,
     ]),
   };
 }

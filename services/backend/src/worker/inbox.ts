@@ -1,13 +1,16 @@
 import type pg from "pg";
 import { z } from "zod";
 import { setMerchantScope, withTransaction } from "../db/tenant.ts";
+import { applyDisputeStatus } from "../disputes/sync.ts";
 import {
   type PaymentProvider,
+  type ProviderDispute,
   type ProviderPayment,
   type ProviderRefund,
   ProviderRejectedError,
 } from "../payments/provider.ts";
 import {
+  readDispute,
   readRefund,
   readSession,
   refundToProviderRefund,
@@ -28,6 +31,13 @@ const SESSION_EVENTS = [
 ];
 const ASYNC_FAILED = "checkout.session.async_payment_failed";
 const REFUND_EVENTS = ["refund.created", "refund.updated", "refund.failed"];
+const DISPUTE_EVENTS = [
+  "charge.dispute.created",
+  "charge.dispute.updated",
+  "charge.dispute.closed",
+  "charge.dispute.funds_withdrawn",
+  "charge.dispute.funds_reinstated",
+];
 
 export interface InboxOptions {
   /** Most events handled in one run. */
@@ -171,6 +181,62 @@ async function confirmRefund(
     throw providerMismatch();
   }
   return fetched;
+}
+
+/**
+ * The provider's own copy of a dispute an event names, with the payment it is about. As for a
+ * capture, the row is the receiver's and could be forged: the event only says *which* dispute, and
+ * what it is, how much and where it stands is what the provider answers now, never what the event
+ * carried. `undefined`: the provider does not know the dispute.
+ */
+async function confirmDispute(
+  provider: PaymentProvider,
+  disputeId: string,
+): Promise<ProviderDispute | undefined> {
+  return provider.getDispute(disputeId).catch((error: unknown) => {
+    if (error instanceof ProviderRejectedError) {
+      return undefined;
+    }
+    throw error;
+  });
+}
+
+async function handleDispute(
+  client: pg.PoolClient,
+  provider: PaymentProvider,
+  event: InboxRow,
+): Promise<Handled> {
+  const named = readDispute(event.payload.object);
+  if (named === undefined) {
+    return { status: "ignored", outcome: "unreadable_object" };
+  }
+  const confirmed = await confirmDispute(provider, named.id);
+  if (confirmed === undefined) {
+    return { status: "ignored", outcome: NOT_CONFIRMED };
+  }
+  const found =
+    confirmed.providerPaymentId === undefined
+      ? undefined
+      : await client.query<{ id: string; merchant_id: string }>(
+          "SELECT id, merchant_id FROM payments WHERE provider_payment_id = $1",
+          [confirmed.providerPaymentId],
+        );
+  const payment = found?.rows[0];
+  if (payment === undefined) {
+    return { status: "ignored", outcome: "no_matching_payment" };
+  }
+
+  const ids = { merchantId: payment.merchant_id, paymentId: payment.id };
+  return locating(ids, async () => {
+    // From here on every write is confined to this payment's merchant.
+    await setMerchantScope(client, ids.merchantId);
+    const synced = await applyDisputeStatus(
+      client,
+      { id: ids.paymentId, merchantId: ids.merchantId },
+      confirmed,
+    );
+    return { status: "processed", outcome: synced.changed ? "applied" : "no_change", ...ids };
+  });
 }
 
 function asUuid(value: unknown): string | undefined {
@@ -348,6 +414,9 @@ async function handle(
   }
   if (REFUND_EVENTS.includes(event.event_type)) {
     return handleRefund(client, provider, event);
+  }
+  if (DISPUTE_EVENTS.includes(event.event_type)) {
+    return handleDispute(client, provider, event);
   }
   return { status: "ignored", outcome: "unhandled_type" };
 }
