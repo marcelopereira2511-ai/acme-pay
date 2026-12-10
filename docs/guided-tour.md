@@ -24,6 +24,9 @@ em português. Não é o vídeo: o vídeo tem especificações próprias, que o 
 - **Se uma ação pedir segundo fator** (reembolso, _payout_, criar ou rodar um endpoint, ver os dados pessoais), o dashboard leva
   para a página do código; é normal. Depois do código, volta sozinho.
 - **O perfil conta.** O dono vê tudo. Cada separador indica quem o vê.
+- **O comerciante demo é só de leitura** para convites, equipa e endpoints (a API responde `demo_read_only`). Localmente a sessão
+  está no "Demo Merchant", por isso nesses dois separadores só se pode **mostrar**; o teste completo faz-se na nuvem, no comerciante
+  que o dono cria em `/no-merchant`.
 
 ## Antes de começar (local)
 
@@ -94,6 +97,7 @@ em português. Não é o vídeo: o vídeo tem especificações próprias, que o 
 - **Deve ver:** os endereços que recebem os eventos do comerciante, assinados (esquema Standard Webhooks). O segredo vê-se **uma
   só vez**, ao criar ou rodar.
 - **Ações:** _Add endpoint_, _Send test_, _History_ (entregas) e _Resend_, rodar o segredo, remover. Pede segundo fator.
+- **No comerciante demo (local) as ações de escrita são recusadas**; testar na nuvem.
 - **Teste:** o endereço tem de ser **público e HTTPS** (a aplicação recusa endereços privados). Só com a vontade expressa do dono
   se usa um recetor de teste externo; os eventos enviados são só de teste. Criar, _Send test_, abrir a história.
 - **Resultado esperado:** uma entrega aparece com o estado e o código HTTP da resposta. Remover o endpoint no fim.
@@ -123,6 +127,7 @@ em português. Não é o vídeo: o vídeo tem especificações próprias, que o 
 
 - **Deve ver:** quem pode agir por este comerciante e com que perfil (ids pseudónimos, sem nomes nem e-mails), e os convites pendentes.
 - **Ações:** convidar, mudar perfil, remover, revogar convite.
+- **No comerciante demo (local) convidar, mudar perfil e remover são recusados**; testar na nuvem.
 - **Teste:** abrir o formulário de convite. **Convidar só funciona com a chave de administração do Supabase**: na nuvem está desligada
   por decisão, por isso mostra a recusa esperada. Não remover membros reais.
 
