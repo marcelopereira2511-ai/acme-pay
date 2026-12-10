@@ -11,6 +11,10 @@ ALTER TABLE disputes ADD CONSTRAINT disputes_provider_dispute_id_check
 
 -- Down Migration
 
+-- Forward-only in practice: this fails while any row holds a `du_` id (the provider's real prefix),
+-- because the old pattern refuses it. Rewriting or deleting accounting rows to make it pass would
+-- be worse than keeping the failure.
+
 ALTER TABLE disputes DROP CONSTRAINT disputes_provider_dispute_id_check;
 ALTER TABLE disputes ADD CONSTRAINT disputes_provider_dispute_id_check
   CHECK (provider_dispute_id ~ '^dp_[A-Za-z0-9_]{1,250}$');
