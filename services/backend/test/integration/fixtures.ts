@@ -20,6 +20,7 @@ import { buildSimulatorServer } from "../../src/simulator/server.ts";
 import type { Delivery } from "../../src/simulator/webhooks.ts";
 import { buildWebhooksServer } from "../../src/webhooks/server.ts";
 import type { DeliverySummary } from "../../src/worker/deliveries.ts";
+import { createLogSender, type EmailSender, type EmailSummary } from "../../src/worker/emails.ts";
 import type { InboxSummary } from "../../src/worker/inbox.ts";
 import type { OutboxEvent, OutboxSummary } from "../../src/worker/outbox.ts";
 import type { ReconcileSummary } from "../../src/worker/reconcile.ts";
@@ -202,6 +203,9 @@ export interface EventsEnvironment extends TestEnvironment {
   runReconcile: () => Promise<ReconcileSummary>;
   runRetention: () => Promise<RetentionSummary>;
   runDeliveries: () => Promise<DeliverySummary>;
+  runEmails: () => Promise<EmailSummary>;
+  /** What the e-mail sender is asked to send. Tests replace it to make it fail or to read what it was given. */
+  setEmailSender: (sender: EmailSender) => void;
 }
 
 export interface EnvironmentOptions {
@@ -442,6 +446,7 @@ async function build(
 
   const published: OutboxEvent[] = [];
   let publishFailuresLeft = 0;
+  let emailSender: EmailSender = createLogSender();
   const worker = buildWorkerServer(testConfig, {
     // A pool of its own, as the worker is its own process.
     pool: createPool({
@@ -473,6 +478,16 @@ async function build(
       concurrency: 1,
       signingKey: WEBHOOK_SIGNING_KEY,
       sender: { timeoutMs: 2000, allowInsecureLocal: true },
+    },
+    emails: {
+      limit: 100,
+      maxAttempts: DELIVERY_MAX_ATTEMPTS,
+      retryBaseSeconds: 0,
+      runBudgetMs: 60_000,
+      sendTimeoutMs: 2000,
+      sender: {
+        send: (message, log) => emailSender.send(message, log),
+      },
     },
     retention: { limit: RETENTION_TEST_LIMIT },
     reconcile: {
@@ -512,6 +527,10 @@ async function build(
     runReconcile: () => runTask<ReconcileSummary>("reconcile"),
     runRetention: () => runTask<RetentionSummary>("retention"),
     runDeliveries: () => runTask<DeliverySummary>("deliveries"),
+    runEmails: () => runTask<EmailSummary>("emails"),
+    setEmailSender: (sender) => {
+      emailSender = sender;
+    },
     close: async () => {
       await worker.close();
       // Closing the receiver also ends the webhook pool.

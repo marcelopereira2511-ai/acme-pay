@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Button } from "../../../components/ui/Button";
+import { useAction } from "../../../components/ui/use-action";
 import type { WebhookEndpoint } from "../../../lib/api/types";
 import {
   removeEndpoint,
@@ -14,7 +15,6 @@ import { ConfirmAction } from "./confirm-action";
 import styles from "./endpoints.module.css";
 import { ADD_ENDPOINT_INPUT_ID, ENDPOINTS_TABLE_ID } from "./endpoints-status";
 import { useRevealSecret } from "./secret-holder";
-import { useEndpointAction } from "./use-endpoint-action";
 
 type Props = {
   merchantId: string;
@@ -25,7 +25,7 @@ type Props = {
 export function EndpointActions({ merchantId, endpoint }: Props) {
   const reveal = useRevealSecret();
   const host = hostOf(endpoint.url);
-  const { run, pending, error } = useEndpointAction();
+  const { run, pending, error } = useAction();
 
   return (
     <div className={styles.cell}>

@@ -1,9 +1,9 @@
 "use client";
 
 import { Button } from "../../../../components/ui/Button";
+import { useAction } from "../../../../components/ui/use-action";
 import { resendDelivery } from "../../../../lib/webhook-endpoint-actions";
 import styles from "../endpoints.module.css";
-import { useEndpointAction } from "../use-endpoint-action";
 
 type Props = {
   merchantId: string;
@@ -15,7 +15,7 @@ type Props = {
 
 /** Queues a copy of a delivery to be sent again, under a new id that points at this one. */
 export function ResendButton({ merchantId, endpointId, deliveryId, eventType }: Props) {
-  const { run, pending, error } = useEndpointAction();
+  const { run, pending, error } = useAction();
   const short = deliveryId.slice(0, 8);
   return (
     <div className={styles.cell}>

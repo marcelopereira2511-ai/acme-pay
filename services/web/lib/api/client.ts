@@ -12,6 +12,7 @@ import {
   sampleInbox,
   sampleMerchant,
   sampleMyInvitations,
+  sampleNotifications,
   samplePaymentDetail,
   samplePayments,
   samplePendingInvitations,
@@ -28,6 +29,8 @@ import {
   inboxEventSchema,
   type MyInvitation,
   myInvitationSchema,
+  type Notification,
+  notificationSchema,
   type Page,
   type Payment,
   type PaymentDetail,
@@ -114,6 +117,8 @@ interface FetchOptions {
   readonly merchantId?: string;
   /** Query string already encoded, without the leading `?`. */
   readonly query?: string;
+  /** Gives up after this long. Unset: waits as long as the runtime does. */
+  readonly timeoutMs?: number;
 }
 
 /** Fetches a path and returns the parsed JSON body, throwing on any API error. */
@@ -127,7 +132,11 @@ async function apiGetBody(
     headers["x-merchant-id"] = options.merchantId;
   }
   const url = `${apiUrl}/v1${path}${options.query ? `?${options.query}` : ""}`;
-  const response = await fetch(url, { headers, cache: "no-store" });
+  const response = await fetch(url, {
+    headers,
+    cache: "no-store",
+    ...(options.timeoutMs === undefined ? {} : { signal: AbortSignal.timeout(options.timeoutMs) }),
+  });
   if (response.status === HTTP_UNAUTHORIZED) {
     throw await unauthorizedFrom(response);
   }
@@ -1002,6 +1011,53 @@ export async function listEndpointDeliveries(
     merchantId,
     cursor,
   );
+}
+
+const notificationPageSchema = z.object({
+  data: z.array(notificationSchema),
+  next_cursor: z.string().nullable(),
+});
+
+/** One page of what the signed-in person was told of for this merchant, newest first. */
+export async function listNotifications(
+  merchantId: string,
+  cursor?: string,
+): Promise<Page<Notification>> {
+  if (usePreviewFixtures) {
+    return { data: sampleNotifications, nextCursor: null };
+  }
+  return fetchPage("/notifications", notificationPageSchema, merchantId, cursor);
+}
+
+const unreadSchema = z.object({ count: z.number().int().min(0) });
+
+// Read on every full page load, for a courtesy: a slow answer is not waited for.
+const UNREAD_COUNT_TIMEOUT_MS = 1500;
+
+/** How many notifications are unread (up to a hundred). */
+export async function getUnreadCount(merchantId: string): Promise<number> {
+  if (usePreviewFixtures) {
+    return sampleNotifications.filter((item) => item.read_at === null).length;
+  }
+  const answer = await apiGet("/notifications/unread", unreadSchema, {
+    merchantId,
+    timeoutMs: UNREAD_COUNT_TIMEOUT_MS,
+  });
+  return answer.count;
+}
+
+/** Marks one notification read. The API says whether it is the person's. */
+export function postNotificationRead(merchantId: string, id: string): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: `/notifications/${encodeURIComponent(id)}/read`,
+    merchantId,
+  });
+}
+
+/** Marks every notification of the person, for this merchant, read. */
+export function postNotificationsReadAll(merchantId: string): Promise<AccountResult> {
+  return mutate({ method: "POST", path: "/notifications/read-all", merchantId });
 }
 
 /** The merchant's pending invitations, newest first. */

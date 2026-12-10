@@ -12,6 +12,7 @@ import { registerExportRoutes } from "./routes/exports.ts";
 import { registerInvitationRoutes } from "./routes/invitations.ts";
 import { registerMerchantRoutes } from "./routes/merchant.ts";
 import { registerMerchantCreationRoutes } from "./routes/merchants.ts";
+import { registerNotificationRoutes } from "./routes/notifications.ts";
 import { registerPaymentRoutes } from "./routes/payments.ts";
 import { registerRecoveryRoutes } from "./routes/recovery.ts";
 import { registerRefundRoutes } from "./routes/refunds.ts";
@@ -83,6 +84,7 @@ export function buildApiServer(config: Config, deps: ApiDependencies): FastifyIn
       registerAuditRoutes(v1, deps);
       registerExportRoutes(v1, deps);
       registerReviewRoutes(v1, deps);
+      registerNotificationRoutes(v1, deps);
       registerSupportRoutes(v1, deps);
       registerReportRoutes(v1, deps);
     },

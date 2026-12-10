@@ -38,12 +38,14 @@ describe("applyRetention", () => {
 
     const summary = await applyRetention(pool, { limit: LIMIT });
 
-    expect(deletes).toHaveLength(7);
+    expect(deletes).toHaveLength(9);
     expect(summary).toEqual({
       idempotency_keys: LIMIT - 1,
       webhook_inbox: LIMIT - 1,
       outbox_events: LIMIT - 1,
       webhook_deliveries: LIMIT - 1,
+      notifications: LIMIT - 1,
+      email_outbox: LIMIT - 1,
       audit_log: LIMIT - 1,
       unlinked_proofs: LIMIT - 1,
       erased_accounts: LIMIT - 1,
@@ -81,6 +83,8 @@ describe("applyRetention", () => {
       webhook_inbox: 3,
       outbox_events: 3,
       webhook_deliveries: 3,
+      notifications: 3,
+      email_outbox: 3,
       audit_log: 3,
       unlinked_proofs: 3,
       erased_accounts: 3,
@@ -118,6 +122,8 @@ describe("applyRetention", () => {
       webhook_inbox: 0,
       outbox_events: 0,
       webhook_deliveries: 0,
+      notifications: 0,
+      email_outbox: 0,
       audit_log: 0,
       unlinked_proofs: 0,
       erased_accounts: 0,

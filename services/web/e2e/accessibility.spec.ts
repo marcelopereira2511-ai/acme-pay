@@ -10,6 +10,7 @@ const SCREENS = [
   { name: "choose a new password", path: "/reset-password" },
   { name: "change password", path: "/account/password" },
   { name: "payments", path: "/payments" },
+  { name: "notifications", path: "/notifications" },
   { name: "payment detail", path: "/payments/pay-paid-refunded" },
   { name: "webhook inbox", path: "/inbox" },
   { name: "review queue", path: "/reviews" },

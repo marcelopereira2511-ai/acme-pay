@@ -50,6 +50,14 @@ const workerDependenciesWithoutDatabase: WorkerDependencies = {
     signingKey: "unit-test-webhook-signing-key-0123456789",
     sender: { timeoutMs: 1000, allowInsecureLocal: false },
   },
+  emails: {
+    limit: 10,
+    maxAttempts: 3,
+    retryBaseSeconds: 1,
+    runBudgetMs: 5000,
+    sendTimeoutMs: 1000,
+    sender: { send: notUsed },
+  },
   retention: { limit: 10 },
   reconcile: {
     limit: 10,

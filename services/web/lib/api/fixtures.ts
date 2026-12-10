@@ -6,6 +6,7 @@ import type {
   InboxEvent,
   Merchant,
   MyInvitation,
+  Notification,
   Payment,
   PaymentDetail,
   PendingInvitation,
@@ -532,5 +533,37 @@ export const sampleDeliveries: WebhookDelivery[] = [
     created_at: minutesAgo(5),
     delivered_at: minutesAgo(5),
     resent_from: "d0a80003-0000-4000-8000-000000000003",
+  },
+];
+
+/** What the person was told of in the preview: two unread, two read, one of a kind this build does not know. */
+export const sampleNotifications: Notification[] = [
+  {
+    id: "104",
+    kind: "review.opened",
+    ref: "5b1c0d2e-7a41-4c3b-9f10-2d6e8a4b7c01",
+    created_at: minutesAgo(12),
+    read_at: null,
+  },
+  {
+    id: "103",
+    kind: "delivery.failed",
+    ref: "c0a80001-1111-4111-8111-aaaaaaaaaa01",
+    created_at: minutesAgo(95),
+    read_at: null,
+  },
+  {
+    id: "102",
+    kind: "webhook.failed",
+    ref: "00000000-0000-4000-8000-000000000001",
+    created_at: minutesAgo(60 * 30),
+    read_at: minutesAgo(60 * 20),
+  },
+  {
+    id: "101",
+    kind: "something.new",
+    ref: "x",
+    created_at: minutesAgo(60 * 50),
+    read_at: minutesAgo(60 * 49),
   },
 ];

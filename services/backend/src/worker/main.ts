@@ -3,6 +3,7 @@ import { createStripeProvider } from "../payments/stripe.ts";
 import { describeError } from "../shared/log-error.ts";
 import { runService } from "../shared/run.ts";
 import { loadWorkerConfig, type WorkerConfig } from "./config.ts";
+import { createLogSender } from "./emails.ts";
 import { metadataAccessToken } from "./metadata-token.ts";
 import { createPubSubPublisher, PUBSUB_CLOUD_URL } from "./pubsub.ts";
 import { buildWorkerServer } from "./server.ts";
@@ -78,6 +79,15 @@ await runService(loadWorkerConfig, (config) => {
         timeoutMs: config.WEBHOOK_DELIVERY_TIMEOUT_MS,
         allowInsecureLocal: config.RUNTIME === "local",
       },
+    },
+    emails: {
+      limit: config.EMAIL_BATCH_SIZE,
+      maxAttempts: config.EMAIL_MAX_ATTEMPTS,
+      retryBaseSeconds: config.EMAIL_RETRY_BASE_SECONDS,
+      runBudgetMs: config.EMAIL_RUN_BUDGET_MS,
+      sendTimeoutMs: config.EMAIL_SEND_TIMEOUT_MS,
+      // No mail provider is configured (ADR 0042): the e-mails are written to the log.
+      sender: createLogSender(),
     },
     retention: { limit: config.RETENTION_BATCH_SIZE },
     reconcile: {
