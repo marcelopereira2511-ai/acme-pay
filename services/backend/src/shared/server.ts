@@ -86,6 +86,9 @@ export function buildServer(serviceName: ServiceName, config: Config): FastifyIn
   app.setErrorHandler((error: FastifyError, request, reply) => {
     if (error instanceof HttpError) {
       // Raised on purpose, with a message meant for the client, whatever the status.
+      if (error.retryAfterSeconds !== undefined) {
+        reply.header("retry-after", String(error.retryAfterSeconds));
+      }
       reply.code(error.statusCode).send(errorBody(error.code, error.message, request.id));
       return;
     }

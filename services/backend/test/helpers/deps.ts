@@ -1,5 +1,6 @@
 import type { Redis } from "ioredis";
 import type pg from "pg";
+import { type AiLimits, memoryAiBudget } from "../../src/api/ai-budget.ts";
 import type { ApiDependencies } from "../../src/api/dependencies.ts";
 import type { PaymentProvider } from "../../src/payments/provider.ts";
 import { type Config, loadConfig } from "../../src/shared/config.ts";
@@ -27,8 +28,16 @@ export function testConfig(env: Record<string, string> = {}): Config {
   return loadConfig({ NODE_ENV: "test", ...env });
 }
 
+/** A daily allowance no test reaches by accident: the tests of the budget itself pass small ones. */
+export const GENEROUS_AI_LIMITS: AiLimits = {
+  perUserPerDay: 1_000_000,
+  perMerchantPerDay: 1_000_000,
+  inFlightSeconds: 60,
+};
+
 export function testApiDeps(overrides: Partial<ApiDependencies> = {}): ApiDependencies {
   return {
+    aiBudget: memoryAiBudget(GENEROUS_AI_LIMITS),
     pool: closablePool,
     verifyToken: testVerifier,
     now: () => new Date(),

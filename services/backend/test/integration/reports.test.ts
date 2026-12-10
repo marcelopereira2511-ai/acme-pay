@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { SqlProposal, SupportAgent } from "../../src/api/agents-client.ts";
+import { memoryAiBudget, unavailableAiBudget } from "../../src/api/ai-budget.ts";
 import { setMerchantScope, withTransaction } from "../../src/db/tenant.ts";
 import { runReportQuery } from "../../src/reports/run-query.ts";
 import {
@@ -189,5 +190,108 @@ describe("behind the guard: what the database alone allows the reports role", ()
       "created_at",
       "updated_at",
     ]);
+  });
+});
+
+// R1 of the final audit (ADR 0046): the reports route spends on the model like the support route,
+// and had no guard of its own: no daily allowance, and nothing to stop one person running many
+// questions at once.
+describe("the daily allowance of report questions", () => {
+  const limits = { perUserPerDay: 2, perMerchantPerDay: 10, inFlightSeconds: 60 };
+  let limited: TestEnvironment;
+  let paused: TestEnvironment;
+  let firm: TestMerchant;
+  let person: TestUser;
+  let proposals = 0;
+  let hold: Promise<void> | undefined;
+  const counted: SupportAgent = {
+    ask: async () => {
+      throw new Error("not used here");
+    },
+    proposeSql: async () => {
+      proposals += 1;
+      if (hold !== undefined) {
+        await hold;
+      }
+      return { sql: null, reason: "not a report", model: "gemini-test", prompt_version: "t" };
+    },
+  };
+
+  beforeAll(async () => {
+    limited = await createTestEnvironment({
+      supportAgent: counted,
+      aiBudget: memoryAiBudget(limits, () => new Date("2026-12-10T22:00:00Z")),
+    });
+    paused = await createTestEnvironment({
+      supportAgent: counted,
+      aiBudget: unavailableAiBudget(),
+    });
+    firm = await limited.createMerchant();
+    person = await limited.createUser();
+    await limited.addMember(firm, person, "analyst");
+  });
+
+  afterAll(async () => {
+    await paused.close();
+    await limited.close();
+  });
+
+  async function askFrom(target: TestEnvironment, merchant: TestMerchant, user: TestUser) {
+    return target.app.inject({
+      method: "POST",
+      url: "/v1/reports/questions",
+      headers: { ...(await user.headers()), "x-merchant-id": merchant.id },
+      payload: { question: "how much?" },
+    });
+  }
+
+  test("refuses a question over the person's day with 429, when to retry, and no call to the model", async () => {
+    proposals = 0;
+    expect((await askFrom(limited, firm, person)).statusCode).toBe(200);
+    expect((await askFrom(limited, firm, person)).statusCode).toBe(200);
+
+    const refused = await askFrom(limited, firm, person);
+
+    expect(refused.statusCode).toBe(429);
+    expect(refused.json().error.code).toBe("ai_daily_limit");
+    expect(refused.headers["retry-after"]).toBe(String(2 * 3600));
+    expect(proposals).toBe(2);
+  });
+
+  test("runs one question at a time for a person, as the support route does", async () => {
+    const other = await limited.createUser();
+    await limited.addMember(firm, other, "analyst");
+    proposals = 0;
+    let release: () => void = () => {};
+    hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = askFrom(limited, firm, other);
+    const deadline = Date.now() + 5000;
+    while (proposals === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(proposals).toBe(1);
+
+    const second = await askFrom(limited, firm, other);
+    release();
+    hold = undefined;
+
+    expect(second.statusCode).toBe(429);
+    expect(second.json().error.code).toBe("question_in_progress");
+    expect((await running).statusCode).toBe(200);
+  });
+
+  test("answers 503 and never calls the model when the counters cannot be reached", async () => {
+    const pausedFirm = await paused.createMerchant();
+    const pausedUser = await paused.createUser();
+    await paused.addMember(pausedFirm, pausedUser, "analyst");
+    proposals = 0;
+
+    const refused = await askFrom(paused, pausedFirm, pausedUser);
+
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe("ai_budget_unavailable");
+    expect(proposals).toBe(0);
   });
 });

@@ -7,6 +7,7 @@ import type { PaymentProvider } from "../payments/provider.ts";
 import { createStripeProvider } from "../payments/stripe.ts";
 import { createRateLimitRedis } from "../shared/rate-limit.ts";
 import { createAgentsClient, type SupportAgent } from "./agents-client.ts";
+import { AI_LIMITS, type AiBudget, redisAiBudget } from "./ai-budget.ts";
 import type { ApiConfig } from "./config.ts";
 import type { ApiRateLimits } from "./rate-limits.ts";
 
@@ -36,6 +37,8 @@ export interface ApiDependencies {
   readonly exportMaxRows?: number;
   /** The support assistant. Unset when no agents service is configured. */
   readonly supportAgent?: SupportAgent;
+  /** What a question to a model may cost (ADR 0046): required, so no route can forget it. */
+  readonly aiBudget: AiBudget;
   /** Outbound webhooks (ADR 0041): what an endpoint's secret is derived from, and where it may point. */
   readonly webhooks: WebhookSettings;
 }
@@ -78,8 +81,10 @@ export function createApiDependencies(
   onRateLimitStoreError: (error: Error) => void,
 ): ApiDependencies {
   const supportAgent = supportAgentFor(config);
+  const rateLimitRedis = createRateLimitRedis(config.REDIS_URL, onRateLimitStoreError);
   return {
-    rateLimitRedis: createRateLimitRedis(config.REDIS_URL, onRateLimitStoreError),
+    rateLimitRedis,
+    aiBudget: redisAiBudget(rateLimitRedis, AI_LIMITS),
     pool: createPool({
       databaseUrl: config.DATABASE_URL,
       maxConnections: config.DATABASE_POOL_MAX,

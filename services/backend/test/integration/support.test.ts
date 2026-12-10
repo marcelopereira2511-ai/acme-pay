@@ -1,11 +1,12 @@
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from "vitest";
 import {
   AgentsFailedError,
   AgentsUnavailableError,
   type SupportAgent,
   type SupportQuestion,
 } from "../../src/api/agents-client.ts";
+import { memoryAiBudget, unavailableAiBudget } from "../../src/api/ai-budget.ts";
 import {
   createTestEnvironment,
   type TestEnvironment,
@@ -254,5 +255,128 @@ describe("evaluation runs", () => {
     await expect(env.appPool.query("UPDATE agent_eval_runs SET model = 'm'")).rejects.toMatchObject(
       { code: "42501" },
     );
+  });
+});
+
+// R1 of the final audit (ADR 0046): a question costs money, so a person and a merchant have a daily
+// allowance, one question runs at a time, and if the counters cannot be reached nothing is asked.
+// Every test makes its own merchant and people, so each can run alone and in any order.
+describe("the daily allowance of questions", () => {
+  const limits = { perUserPerDay: 2, perMerchantPerDay: 3, inFlightSeconds: 60 };
+  const budgetClock = { now: new Date("2026-12-10T22:00:00Z") };
+  let limited: TestEnvironment;
+  let paused: TestEnvironment;
+  let calls = 0;
+  let behaviour: () => Promise<Awaited<ReturnType<SupportAgent["ask"]>>>;
+  const answer = async () => ({
+    answer: "Paid.",
+    handed_off: false,
+    handoff_reason: null,
+    model: "gemini-test",
+    prompt_version: "support-2026-12-03.2",
+  });
+  const counted: SupportAgent = {
+    ask: async () => {
+      calls += 1;
+      return behaviour();
+    },
+    proposeSql: async () => {
+      throw new Error("not used here");
+    },
+  };
+
+  beforeAll(async () => {
+    limited = await createTestEnvironment({
+      supportAgent: counted,
+      aiBudget: memoryAiBudget(limits, () => budgetClock.now),
+    });
+    paused = await createTestEnvironment({
+      supportAgent: counted,
+      aiBudget: unavailableAiBudget(),
+    });
+  });
+
+  afterAll(async () => {
+    await paused.close();
+    await limited.close();
+  });
+
+  beforeEach(() => {
+    behaviour = answer;
+    calls = 0;
+  });
+
+  /** A merchant of its own and two analysts in it. */
+  async function team(target: TestEnvironment) {
+    const firm = await target.createMerchant();
+    const first = await target.createUser();
+    const second = await target.createUser();
+    await target.addMember(firm, first, "analyst");
+    await target.addMember(firm, second, "analyst");
+    return { firm, first, second };
+  }
+
+  async function askAs(target: TestEnvironment, firm: TestMerchant, user: TestUser) {
+    return target.app.inject({
+      method: "POST",
+      url: "/v1/support/questions",
+      headers: { ...(await user.headers()), "x-merchant-id": firm.id },
+      payload: { question: "status?" },
+    });
+  }
+
+  test("refuses a question over the person's day with 429, when to retry, and no call to the model", async () => {
+    const { firm, first } = await team(limited);
+    expect((await askAs(limited, firm, first)).statusCode).toBe(200);
+    expect((await askAs(limited, firm, first)).statusCode).toBe(200);
+
+    const refused = await askAs(limited, firm, first);
+
+    expect(refused.statusCode).toBe(429);
+    expect(refused.json().error.code).toBe("ai_daily_limit");
+    expect(refused.headers["retry-after"]).toBe(String(2 * 3600));
+    expect(calls).toBe(2);
+  });
+
+  test("stops a second person when the merchant's day is used up, though they are under their own", async () => {
+    const { firm, first, second } = await team(limited);
+    // The first person uses two of the merchant's three, so one is left for the second.
+    await askAs(limited, firm, first);
+    await askAs(limited, firm, first);
+    expect((await askAs(limited, firm, second)).statusCode).toBe(200);
+
+    const refused = await askAs(limited, firm, second);
+
+    expect(refused.statusCode).toBe(429);
+    expect(refused.json().error.code).toBe("ai_daily_limit");
+    expect(calls).toBe(3);
+  });
+
+  test("does not give a question back when the model fails, and frees the person to ask again", async () => {
+    const { firm, first } = await team(limited);
+    behaviour = async () => {
+      throw new AgentsFailedError("the agents service answered 500");
+    };
+    const failed = await askAs(limited, firm, first);
+    expect(failed.statusCode).toBe(502);
+
+    // The failure freed the lock, so this one is let through; the one after is refused for the day
+    // (two allowed: the failed call counted as the first), and not for being in progress.
+    behaviour = answer;
+    expect((await askAs(limited, firm, first)).statusCode).toBe(200);
+    const refused = await askAs(limited, firm, first);
+
+    expect(refused.json().error.code).toBe("ai_daily_limit");
+    expect(calls).toBe(2);
+  });
+
+  test("answers 503 and never calls the model when the counters cannot be reached", async () => {
+    const { firm, first } = await team(paused);
+
+    const refused = await askAs(paused, firm, first);
+
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.code).toBe("ai_budget_unavailable");
+    expect(calls).toBe(0);
   });
 });

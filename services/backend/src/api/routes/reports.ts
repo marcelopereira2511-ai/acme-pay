@@ -6,7 +6,8 @@ import { ALERT_MESSAGES } from "../../shared/alert-messages.ts";
 import { HttpError } from "../../shared/errors.ts";
 import { parseInput } from "../../shared/validation.ts";
 import { AgentsFailedError, AgentsUnavailableError } from "../agents-client.ts";
-import { withMerchantContext } from "../context.ts";
+import { budgetRefusal } from "../ai-budget.ts";
+import { requireIdentity, withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
 
 const MAX_QUESTION_CHARS = 500;
@@ -36,9 +37,23 @@ export function registerReportRoutes(app: FastifyInstance, deps: ApiDependencies
   app.post("/reports/questions", async (request) => {
     const body = parseInput(questionSchema, request.body);
     // Who may ask is decided before the model is called.
-    await withMerchantContext(deps.pool, request, "payments:read", async () => undefined);
+    const merchantId = await withMerchantContext(
+      deps.pool,
+      request,
+      "payments:read",
+      async (context) => context.merchantId,
+    );
     if (deps.supportAgent === undefined) {
       throw unavailable();
+    }
+    // A question costs money (ADR 0046), as on the support route: the day's allowance and the
+    // person's lock are taken before the model is called, and a failed call is still counted.
+    const reservation = await deps.aiBudget.reserve({
+      userId: requireIdentity(request).userId,
+      merchantId,
+    });
+    if (!reservation.ok) {
+      throw budgetRefusal(reservation);
     }
     let proposal: Awaited<ReturnType<typeof deps.supportAgent.proposeSql>>;
     try {
@@ -51,6 +66,9 @@ export function registerReportRoutes(app: FastifyInstance, deps: ApiDependencies
         throw new HttpError(HTTP_BAD_GATEWAY, "reports_failed", "The reports assistant failed");
       }
       throw error;
+    } finally {
+      // The model has answered or failed; running the query below costs the database, not money.
+      await reservation.release();
     }
     const about = { model: proposal.model, prompt_version: proposal.prompt_version };
     if (proposal.sql === null) {

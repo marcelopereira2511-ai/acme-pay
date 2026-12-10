@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import pg from "pg";
 import { inject } from "vitest";
 import type { SupportAgent } from "../../src/api/agents-client.ts";
+import { type AiBudget, memoryAiBudget } from "../../src/api/ai-budget.ts";
 import { CURRENT_TERMS_VERSION } from "../../src/api/legal.ts";
 import { buildApiServer } from "../../src/api/server.ts";
 import {
@@ -31,6 +32,7 @@ import type { ReconcileSummary } from "../../src/worker/reconcile.ts";
 import type { RetentionSummary } from "../../src/worker/retention.ts";
 import { buildWorkerServer } from "../../src/worker/server.ts";
 import { sharedTokenAuth } from "../../src/worker/task-auth.ts";
+import { GENEROUS_AI_LIMITS } from "../helpers/deps.ts";
 import { bearer, issueToken, type TokenOptions, testVerifier } from "../helpers/tokens.ts";
 
 export const STEP_UP_MAX_AGE_SECONDS = 300;
@@ -229,6 +231,8 @@ export interface EnvironmentOptions {
   exportMaxRows?: number;
   /** The support assistant the API talks to. Unset: none is configured. */
   supportAgent?: SupportAgent;
+  /** What a question to a model may cost. Unset: an allowance no test reaches by accident. */
+  aiBudget?: AiBudget;
   /** Whether an address of the machine itself may be a webhook address, as on a laptop. Default: yes. */
   allowInsecureLocalWebhooks?: boolean;
 }
@@ -405,6 +409,7 @@ async function build(
     now,
     stepUpMaxAgeSeconds: STEP_UP_MAX_AGE_SECONDS,
     rateLimits: { userPerMinute: UNLIMITED, sensitive: {} },
+    aiBudget: options.aiBudget ?? memoryAiBudget(GENEROUS_AI_LIMITS),
     ...(options.supportAgent === undefined ? {} : { supportAgent: options.supportAgent }),
     ...(options.exportMaxRows === undefined ? {} : { exportMaxRows: options.exportMaxRows }),
   });

@@ -12,6 +12,9 @@ with a fake transport.
 
 from __future__ import annotations
 
+import json
+import logging
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -19,7 +22,7 @@ from typing import Any
 
 import httpx
 
-from agents.model import ModelError, Reply, ToolCall, ToolSpec, Turn
+from agents.model import ModelError, Reply, ToolCall, ToolSpec, Turn, Usage
 
 # An address, not a password.
 METADATA_TOKEN_URL = (
@@ -27,6 +30,42 @@ METADATA_TOKEN_URL = (
 )
 TIMEOUT_SECONDS = 30
 REFRESH_MARGIN_SECONDS = 60
+# The most the model may write in one call, its reasoning included (that is paid as output too).
+# What one call can cost is then bounded: the longest answer a question needs is well under this
+# (ADR 0046). An answer that reaches it is cut off and is refused, not used.
+MAX_OUTPUT_TOKENS = 4096
+
+usage_log = logging.getLogger("agents.usage")
+
+
+def configure_usage_log() -> None:
+    """Writes the usage lines to standard output, where Cloud Run collects them.
+
+    Safe to call again. If something has already given the root logger a handler, that handler
+    prints them and no second one is added, so a line is never written twice.
+    """
+    usage_log.setLevel(logging.INFO)
+    if usage_log.handlers or logging.getLogger().handlers:
+        return
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    usage_log.addHandler(handler)
+
+
+def _count(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def _usage(body: dict[str, Any]) -> Usage | None:
+    meta = body.get("usageMetadata")
+    if not isinstance(meta, dict):
+        return None
+    return Usage(
+        prompt_tokens=_count(meta.get("promptTokenCount")),
+        output_tokens=_count(meta.get("candidatesTokenCount")),
+        thought_tokens=_count(meta.get("thoughtsTokenCount")),
+        total_tokens=_count(meta.get("totalTokenCount")),
+    )
 
 
 def metadata_token(client: httpx.Client) -> Callable[[], str]:
@@ -86,10 +125,13 @@ def _contents(turns: list[Turn]) -> list[dict[str, Any]]:
     return contents
 
 
-def _reply(body: dict[str, Any]) -> Reply:
+def _reply(body: dict[str, Any], usage: Usage | None) -> Reply:
     candidates = body.get("candidates") or []
     if not candidates:
         raise ModelError("the model returned no candidate")
+    if candidates[0].get("finishReason") == "MAX_TOKENS":
+        # Cut off at the limit: half an answer, or half a query. Nothing of it is quoted.
+        raise ModelError("the model's answer reached the output limit and was cut off")
     parts = (candidates[0].get("content") or {}).get("parts") or []
     texts = [part["text"] for part in parts if isinstance(part.get("text"), str)]
     calls = tuple(
@@ -106,7 +148,7 @@ def _reply(body: dict[str, Any]) -> Reply:
     text = "".join(texts).strip() or None
     if text is None and not calls:
         raise ModelError("the model returned neither text nor a tool call")
-    return Reply(text=text, tool_calls=calls)
+    return Reply(text=text, tool_calls=calls, usage=usage)
 
 
 class VertexGemini:
@@ -137,7 +179,7 @@ class VertexGemini:
         body: dict[str, Any] = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": _contents(turns),
-            "generationConfig": {"temperature": 0},
+            "generationConfig": {"temperature": 0, "maxOutputTokens": MAX_OUTPUT_TOKENS},
         }
         if tools:
             body["tools"] = [
@@ -163,7 +205,23 @@ class VertexGemini:
             # The body can echo the request; only the status is kept.
             raise ModelError(f"Vertex AI answered {response.status_code}")
         try:
-            return _reply(response.json())
+            body = response.json()
+            usage = _usage(body)
+            if usage is not None:
+                # Written before the answer is judged: a call that is refused was still charged.
+                usage_log.info(
+                    json.dumps(
+                        {
+                            "event": "model_usage",
+                            "model": self._model,
+                            "prompt_tokens": usage.prompt_tokens,
+                            "output_tokens": usage.output_tokens,
+                            "thought_tokens": usage.thought_tokens,
+                            "total_tokens": usage.total_tokens,
+                        }
+                    )
+                )
+            return _reply(body, usage)
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             # A 200 whose body is not Vertex AI's documented shape: one more way for the
             # model to be unusable, not a crash of the caller. The body is never quoted.

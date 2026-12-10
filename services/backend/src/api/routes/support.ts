@@ -3,7 +3,8 @@ import { z } from "zod";
 import { HttpError } from "../../shared/errors.ts";
 import { parseInput } from "../../shared/validation.ts";
 import { AgentsFailedError, AgentsUnavailableError } from "../agents-client.ts";
-import { withMerchantContext } from "../context.ts";
+import { budgetRefusal } from "../ai-budget.ts";
+import { requireIdentity, withMerchantContext } from "../context.ts";
 import type { ApiDependencies } from "../dependencies.ts";
 
 const MAX_QUESTION_CHARS = 500;
@@ -11,7 +12,6 @@ const MAX_RUNS_SHOWN = 20;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_SERVICE_UNAVAILABLE = 503;
 const BEARER_PREFIX = "Bearer ";
-const HTTP_TOO_MANY_REQUESTS = 429;
 
 const questionSchema = z.strictObject({
   question: z.string().trim().min(1).max(MAX_QUESTION_CHARS),
@@ -51,11 +51,6 @@ function unavailable(): HttpError {
  * assistant can do with it, and it reads as the person asking.
  */
 export function registerSupportRoutes(app: FastifyInstance, deps: ApiDependencies): void {
-  // People with a question being answered, in this instance. One at a time each: a
-  // question can be several model calls, and the per-minute budget alone would let
-  // one person keep many running at once.
-  const inFlight = new Set<string>();
-
   app.post("/support/questions", async (request) => {
     const body = parseInput(questionSchema, request.body);
     // A short transaction decides who may ask; the slow call to the model is
@@ -69,17 +64,17 @@ export function registerSupportRoutes(app: FastifyInstance, deps: ApiDependencie
     if (deps.supportAgent === undefined) {
       throw unavailable();
     }
-    const asker = request.identity?.userId ?? "";
-    if (inFlight.has(asker)) {
-      throw new HttpError(
-        HTTP_TOO_MANY_REQUESTS,
-        "question_in_progress",
-        "Wait for the answer to your last question",
-      );
+    // A question costs money (ADR 0046): the day's allowance and the person's lock are taken
+    // before the model is called, and a failed call does not give the question back.
+    const reservation = await deps.aiBudget.reserve({
+      userId: requireIdentity(request).userId,
+      merchantId,
+    });
+    if (!reservation.ok) {
+      throw budgetRefusal(reservation);
     }
     // The person's own token, already verified, so the agent can read as them.
     const userToken = (request.headers.authorization ?? "").slice(BEARER_PREFIX.length);
-    inFlight.add(asker);
     try {
       const reply = await deps.supportAgent.ask({ question: body.question, userToken, merchantId });
       return {
@@ -99,7 +94,7 @@ export function registerSupportRoutes(app: FastifyInstance, deps: ApiDependencie
       }
       throw error;
     } finally {
-      inFlight.delete(asker);
+      await reservation.release();
     }
   });
 

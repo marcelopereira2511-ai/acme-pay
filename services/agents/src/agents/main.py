@@ -22,7 +22,7 @@ from agents.payments_data import UUID, ApiPayments, DataError, NotAllowedError
 from agents.support import MAX_QUESTION_CHARS, QuestionError, answer
 from agents.text2sql import QuestionError as SqlQuestionError
 from agents.text2sql import propose
-from agents.vertex import TIMEOUT_SECONDS, VertexGemini, metadata_token
+from agents.vertex import TIMEOUT_SECONDS, VertexGemini, configure_usage_log, metadata_token
 
 SERVICE_NAME = "agents"
 MIN_TOKEN_LENGTH = 24
@@ -121,6 +121,9 @@ def vertex_model(
 ) -> Model | None:
     if settings.vertex_project is None or settings.vertex_model is None:
         return None
+    # Here, where every real model is made (the service and the evals job alike), so no caller
+    # can forget it and a call's tokens are always written down.
+    configure_usage_log()
     return VertexGemini(
         project=settings.vertex_project,
         region=settings.vertex_region,
