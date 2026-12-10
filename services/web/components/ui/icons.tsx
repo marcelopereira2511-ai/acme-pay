@@ -164,3 +164,21 @@ export const TableIcon = (p: IconProps) => (
     <path d="M10 5v14" />
   </Base>
 );
+
+export const WalletIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M4 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4V7Z" />
+    <path d="M4 7V5.5A1.5 1.5 0 0 1 5.5 4H16" />
+    <path d="M16 13.5h2" />
+  </Base>
+);
+
+export const ScaleIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M12 4v16" />
+    <path d="M7 20h10" />
+    <path d="M5 8h14" />
+    <path d="m5 8-2.5 6a3 3 0 0 0 5 0L5 8Z" />
+    <path d="m19 8-2.5 6a3 3 0 0 0 5 0L19 8Z" />
+  </Base>
+);

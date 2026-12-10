@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import type { Role } from "../../lib/api/types";
 import { canSeeAudit } from "../../lib/audit";
+import { canSeeBalance, canSeeDisputes } from "../../lib/balance-rules";
 import { unreadBadge } from "../../lib/notification-rules";
 import { canSeeReviews } from "../../lib/review-rules";
 import { canReadTeam } from "../../lib/team-rules";
@@ -17,9 +18,11 @@ import {
   FlagIcon,
   InboxIcon,
   PlugIcon,
+  ScaleIcon,
   ShieldIcon,
   TableIcon,
   UsersIcon,
+  WalletIcon,
 } from "../ui/icons";
 import styles from "./Nav.module.css";
 
@@ -35,6 +38,8 @@ interface NavItem {
 
 const ITEMS: readonly NavItem[] = [
   { href: "/payments", label: "Payments", icon: <CardIcon /> },
+  { href: "/balance", label: "Balance", icon: <WalletIcon />, visibleTo: canSeeBalance },
+  { href: "/disputes", label: "Disputes", icon: <ScaleIcon />, visibleTo: canSeeDisputes },
   { href: "/notifications", label: "Notifications", icon: <BellIcon />, badge: true },
   { href: "/inbox", label: "Webhooks", icon: <InboxIcon /> },
   { href: "/endpoints", label: "Endpoints", icon: <PlugIcon />, visibleTo: canManageEndpoints },

@@ -34,6 +34,7 @@ describe("naming an action", () => {
     expect(actionLabel("export.reconciliation")).toBe("Reconciliation exported");
     expect(actionLabel("webhook.retried")).toBe("Webhook sent back");
     expect(actionLabel("review.acknowledged")).toBe("Finding acknowledged");
+    expect(actionLabel("payout.created")).toBe("Payout made");
     expect(actionLabel("webhook_endpoint.created")).toBe("Webhook endpoint added");
     expect(actionLabel("webhook_endpoint.updated")).toBe("Webhook endpoint changed");
     expect(actionLabel("webhook_endpoint.secret_rotated")).toBe("Webhook secret rotated");
@@ -61,6 +62,7 @@ describe("naming an action", () => {
       "export.reconciliation",
       "webhook.retried",
       "review.acknowledged",
+      "payout.created",
       "webhook_endpoint.created",
       "webhook_endpoint.updated",
       "webhook_endpoint.secret_rotated",
@@ -129,6 +131,13 @@ describe("describing what an entry says", () => {
       "evt_123, after 5 attempts",
     );
     expect(describeDetail("webhook.retried", { event_id: "evt_123" })).toBe("event_id: evt_123");
+  });
+
+  it("a payout says its amount in euros, and nothing it was not given", () => {
+    expect(describeDetail("payout.created", { amount_minor: 60000 })).toMatch(/600\.00/);
+    // What it was not given as a number is shown as plain text, not read as an amount.
+    expect(describeDetail("payout.created", { amount_minor: "60000" })).toBe("amount_minor: 60000");
+    expect(describeDetail("payout.created", {})).toBe("");
   });
 
   it("an acknowledged finding says how long the note is, never the note", () => {

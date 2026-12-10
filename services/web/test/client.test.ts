@@ -16,13 +16,16 @@ import {
   deleteInvitation,
   deleteTeamMember,
   deleteWebhookEndpoint,
+  getBalance,
   getExport,
   getMe,
   getRecoveryCodeStatus,
   getUnreadCount,
+  listDisputes,
   listEndpointDeliveries,
   listNotifications,
   listPayments,
+  listPayouts,
   listWebhookEndpoints,
   patchTeamRole,
   patchWebhookEndpoint,
@@ -36,6 +39,7 @@ import {
   postNotificationRead,
   postNotificationsReadAll,
   postPayment,
+  postPayout,
   postRecoveryCodes,
   postRefund,
   postReportQuestion,
@@ -1244,5 +1248,131 @@ describe("the questions to the assistants", () => {
       status: 0,
       code: "unreadable",
     });
+  });
+});
+
+describe("the balance, payout and dispute calls", () => {
+  const KEY = "11111111-1111-4111-8111-111111111111";
+
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function capture(body: unknown, status = 200) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify(body), { status });
+      }),
+    );
+    return calls;
+  }
+
+  const balance = {
+    currency: "EUR",
+    available_minor: 1000,
+    captured_minor: 1500,
+    refunded_minor: 200,
+    disputed_minor: 200,
+    paid_out_minor: 100,
+  };
+
+  it("reads the balance for the merchant", async () => {
+    const calls = capture({ data: balance });
+
+    expect(await getBalance(MERCHANT_ID)).toEqual(balance);
+    expect(calls[0]?.url).toBe("http://api.test/v1/balance");
+    expect(new Headers(calls[0]?.init.headers).get("x-merchant-id")).toBe(MERCHANT_ID);
+  });
+
+  it("will not take a balance that is not whole numbers", async () => {
+    capture({ data: { ...balance, available_minor: 10.5 } });
+
+    await expect(getBalance(MERCHANT_ID)).rejects.toThrow();
+  });
+
+  it("reads a page of payouts, with the cursor it was given and the one it gets", async () => {
+    const payout = {
+      id: "c1a7d3e0-6b52-4e8a-9d14-7f0b2a5c8e11",
+      amount_minor: 4000,
+      currency: "EUR",
+      created_at: "2026-12-10T10:00:00.000Z",
+    };
+    const calls = capture({ data: [payout], next_cursor: "abc" });
+
+    const page = await listPayouts(MERCHANT_ID, "prev");
+
+    expect(page).toEqual({ data: [payout], nextCursor: "abc" });
+    expect(calls[0]?.url).toContain("/v1/payouts");
+    expect(calls[0]?.url).toContain("cursor=prev");
+  });
+
+  it("reads a page of disputes", async () => {
+    const dispute = {
+      id: "e3c9f5a2-8d74-4a0c-9f36-9b2d4c7e0a33",
+      payment_id: "5b1c0d2e-7a41-4c3b-9f10-2d6e8a4b7c01",
+      provider_dispute_id: "dp_1",
+      amount_minor: 5000,
+      currency: "EUR",
+      reason: "fraudulent",
+      status: "needs_response",
+      evidence_due_by: null,
+      created_at: "2026-12-10T10:00:00.000Z",
+      updated_at: "2026-12-10T10:00:00.000Z",
+    };
+    const calls = capture({ data: [dispute], next_cursor: null });
+
+    expect(await listDisputes(MERCHANT_ID)).toEqual({ data: [dispute], nextCursor: null });
+    expect(calls[0]?.url).toBe("http://api.test/v1/disputes?limit=25");
+  });
+
+  it("asks for a payout with the amount, the merchant and the key, and says only whether it was made", async () => {
+    const calls = capture({ data: { id: "x" } }, 201);
+
+    expect(await postPayout(MERCHANT_ID, 1050, KEY)).toEqual({ ok: true });
+
+    expect(calls[0]?.url).toBe("http://api.test/v1/payouts");
+    expect(calls[0]?.init.method).toBe("POST");
+    expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ amount_minor: 1050 });
+    const headers = new Headers(calls[0]?.init.headers);
+    expect(headers.get("idempotency-key")).toBe(KEY);
+    expect(headers.get("x-merchant-id")).toBe(MERCHANT_ID);
+    expect(headers.get("authorization")).toBe("Bearer test-token");
+  });
+
+  it("reports a refusal by its status and code alone", async () => {
+    capture({ error: { code: "insufficient_balance", message: "<b>no</b>" } }, 422);
+
+    expect(await postPayout(MERCHANT_ID, 1050, KEY)).toEqual({
+      ok: false,
+      status: 422,
+      code: "insufficient_balance",
+    });
+  });
+
+  it("reports an answer that never came as status 0, because the payout may exist", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new Error("reset");
+      }),
+    );
+
+    expect(await postPayout(MERCHANT_ID, 1050, KEY)).toEqual({
+      ok: false,
+      status: 0,
+      code: "network",
+    });
+  });
+
+  it("sends an expired session to sign-in", async () => {
+    capture({ error: { code: "unauthenticated", message: "no" } }, 401);
+
+    await expect(postPayout(MERCHANT_ID, 1050, KEY)).rejects.toBeInstanceOf(UnauthorizedError);
   });
 });

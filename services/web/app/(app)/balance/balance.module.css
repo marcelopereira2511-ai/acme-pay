@@ -1,0 +1,43 @@
+.figures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.figure dt {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.figure dd {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+
+.available dd {
+  font-size: var(--text-2xl, 1.75rem);
+  font-weight: 600;
+}
+
+.negative dd {
+  color: var(--status-danger-fg);
+}
+
+.section {
+  margin-top: var(--space-6);
+}
+
+.note {
+  margin: var(--space-3) 0 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  max-width: 70ch;
+}
