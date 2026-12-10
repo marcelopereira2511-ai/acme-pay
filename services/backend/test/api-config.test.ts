@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { loadApiConfig } from "../src/api/config.ts";
 import { tokenVerifierOptionsOf, webhookSettingsOf } from "../src/api/dependencies.ts";
@@ -249,5 +250,23 @@ describe("the longest a session may last", () => {
     expect(limited.maxSessionAgeSeconds).toBe(43_200);
     expect(unlimited.maxSessionAgeSeconds).toBeUndefined();
     expect("maxSessionAgeSeconds" in unlimited).toBe(false);
+  });
+});
+
+describe("the Terraform variable for the longest session", () => {
+  test("has the same bounds and default the API enforces", () => {
+    const text = readFileSync(
+      new URL("../../../infra/terraform/variables.tf", import.meta.url),
+      "utf8",
+    );
+    const block = text.slice(text.indexOf('variable "session_max_age_seconds"'));
+    const variable = block.slice(0, block.indexOf('variable "vertex_region"'));
+
+    expect(variable).toContain(">= 900");
+    expect(variable).toContain("<= 2592000");
+    expect(variable).toContain("default     = 43200");
+    expect(() => loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: "899" })).toThrow();
+    expect(loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: "900" })).toBeDefined();
+    expect(loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: "2592000" })).toBeDefined();
   });
 });

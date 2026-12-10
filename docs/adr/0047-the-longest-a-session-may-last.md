@@ -56,6 +56,16 @@ redirect, so there is no loop: the old cookie is still there, the form replaces 
 the middle of a task is sent to the form at the next request. A page that was rendered keeps its data; the next navigation or action is
 the one refused, and the server actions that call the API treat the error like any other `UnauthorizedError` (they send to sign-in).
 
+**A dialog that was open loses what it held.** A refund or payout dialog open when the session ends gets the redirect to sign-in on
+submit, as it does for any `UnauthorizedError`: what was typed and the dialog's idempotency key are gone, and the step-up screens return
+to the form without a `next` path. A person erasing their account whose session ends goes to sign-in and comes back to `/account`. No
+special handling was added.
+
+**A start the clock cannot place is refused.** An `amr` time that is not a valid date, or that is more than the clock tolerance (5
+seconds) in the future, counts as too old: the control fails closed. Only the issuer can mint such a token, since the signature is
+checked first. An erased account whose old token has also outlived the limit gets `session_expired` and not `account_erased`, so the
+login page shows the "session ended" notice and not the redirect to `/account`; it lands there after signing in again.
+
 **A thief is bounded, not stopped.** A stolen session still works until the limit; the limit shortens it from "as long as it is
 refreshed" to the limit. It does not revoke on sign-out (threat model A2) and it does not help against a thief who also has the password.
 

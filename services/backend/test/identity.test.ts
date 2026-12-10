@@ -284,6 +284,29 @@ describe("the longest a session may last", () => {
     expect((error as HttpError).code).toBe("unauthenticated");
   });
 
+  test.each([
+    ["a time too large to be a date", 1e13],
+    ["a time in the future", Math.floor(NOW.getTime() / 1000) + 3600],
+  ])("refuses a session that began at %s", async (_label, timestamp) => {
+    await expectExpired(
+      await issueToken({
+        claims: { amr: [{ method: "password", timestamp }] },
+        expiresAt: new Date(NOW.getTime() + 600_000),
+      }),
+    );
+  });
+
+  test("a start a few seconds ahead of this clock is within the clock's tolerance", async () => {
+    const identity = await verifier(
+      await issueToken({
+        claims: { amr: [{ method: "password", timestamp: Math.floor(NOW.getTime() / 1000) + 3 }] },
+        expiresAt: new Date(NOW.getTime() + 600_000),
+      }),
+    );
+
+    expect(identity.userId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
   test("with no limit configured, an old session and one with no methods both pass", async () => {
     const old = await issueToken({
       claims: { amr: [{ method: "password", timestamp: 1_000_000_000 }] },

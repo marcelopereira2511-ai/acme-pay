@@ -80,6 +80,8 @@ function earliestVerification(amr: z.infer<typeof claimsSchema>["amr"]): Date | 
 export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifier {
   const now = options.now ?? (() => new Date());
   return async (token) => {
+    // One reading of the clock per token, so the expiry check and the age check agree.
+    const verifiedAt = now();
     let identity: Identity;
     try {
       const { payload } = await jwtVerify(token, options.keys, {
@@ -87,7 +89,7 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
         audience: options.audience,
         algorithms: ALLOWED_ALGORITHMS,
         clockTolerance: CLOCK_TOLERANCE_SECONDS,
-        currentDate: now(),
+        currentDate: verifiedAt,
         requiredClaims: ["exp", "sub"],
       });
       const claims = claimsSchema.parse(payload);
@@ -105,19 +107,26 @@ export function createTokenVerifier(options: TokenVerifierOptions): TokenVerifie
     }
     // Decided after the signature is proven, and outside the catch above, so that a forged token
     // learns nothing and this answer is not turned into the generic one.
-    if (options.maxSessionAgeSeconds !== undefined && sessionIsTooOld(identity, options, now())) {
+    if (
+      options.maxSessionAgeSeconds !== undefined &&
+      sessionIsTooOld(identity, options.maxSessionAgeSeconds, verifiedAt)
+    ) {
       throw sessionExpired();
     }
     return identity;
   };
 }
 
-function sessionIsTooOld(identity: Identity, options: TokenVerifierOptions, at: Date): boolean {
+/**
+ * Fails closed: a start the clock cannot place (an invalid date) or one in the future beyond the
+ * clock's tolerance is refused, not read as a young session.
+ */
+function sessionIsTooOld(identity: Identity, maxSeconds: number, at: Date): boolean {
   if (identity.sessionStartedAt === undefined) {
     return true;
   }
   const ageSeconds = (at.getTime() - identity.sessionStartedAt.getTime()) / MILLISECONDS_PER_SECOND;
-  return ageSeconds > (options.maxSessionAgeSeconds ?? Number.POSITIVE_INFINITY);
+  return !(ageSeconds >= -CLOCK_TOLERANCE_SECONDS && ageSeconds <= maxSeconds);
 }
 
 export function remoteKeys(jwksUrl: string): JWTVerifyGetKey {
