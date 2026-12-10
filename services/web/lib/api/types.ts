@@ -160,6 +160,30 @@ export const notificationSchema = z.object({
 });
 export type Notification = z.infer<typeof notificationSchema>;
 
+// What the support assistant answered (ADR 0024): text, whether it handed the question to a person,
+// and which model and prompt wrote it. The text is shown as text and never as markup.
+export const supportAnswerSchema = z.object({
+  answer: z.string().min(1).max(4000),
+  handed_off: z.boolean(),
+  model: z.string().max(200),
+  prompt_version: z.string().max(200),
+});
+export type SupportAnswer = z.infer<typeof supportAnswerSchema>;
+
+// What a question to the data came to (ADR 0025): the query that was run and its rows, or why none
+// was. A cell is any JSON value; the page shows it as text.
+export const reportAnswerSchema = z.object({
+  model: z.string().max(200),
+  prompt_version: z.string().max(200),
+  sql: z.string().max(10_000).nullable(),
+  declined: z.boolean(),
+  reason: z.string().max(500).nullable().optional(),
+  columns: z.array(z.string().max(200)).max(50),
+  rows: z.array(z.array(z.unknown()).max(50)).max(1000),
+  truncated: z.boolean().optional(),
+});
+export type ReportAnswer = z.infer<typeof reportAnswerSchema>;
+
 // Agent evaluations. The agents service is a later phase; the dashboard screen
 // and this shape exist now, fed by seed data until the agents run.
 export const evalRunSchema = z.object({

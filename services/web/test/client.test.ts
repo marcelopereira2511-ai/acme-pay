@@ -38,7 +38,9 @@ import {
   postPayment,
   postRecoveryCodes,
   postRefund,
+  postReportQuestion,
   postReviewAcknowledge,
+  postSupportQuestion,
   postWebhookEndpoint,
   postWebhookRetry,
   UnauthorizedError,
@@ -1123,5 +1125,85 @@ describe("the notification calls", () => {
       "POST /notifications/read-all",
       "POST /notifications/..%2F..%2Fteam/read",
     ]);
+  });
+});
+
+describe("the questions to the assistants", () => {
+  beforeEach(() => {
+    vi.unstubAllGlobals();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function capture(body: unknown, status = 200) {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        calls.push({ url, init });
+        return new Response(JSON.stringify(body), { status });
+      }),
+    );
+    return calls;
+  }
+
+  const SUPPORT = { answer: "Done.", handed_off: false, model: "m", prompt_version: "p" };
+
+  it("puts a support question for the merchant and reads the answer against its shape", async () => {
+    const calls = capture({ data: SUPPORT });
+
+    const result = await postSupportQuestion(MERCHANT_ID, "Why?");
+
+    expect(result).toEqual({ ok: true, answer: SUPPORT });
+    expect(calls[0]?.url).toBe("http://api.test/v1/support/questions");
+    expect(calls[0]?.init.body).toBe(JSON.stringify({ question: "Why?" }));
+    const headers = calls[0]?.init.headers as Record<string, string>;
+    expect(headers["x-merchant-id"]).toBe(MERCHANT_ID);
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it("puts a question to the data, with the query and the rows", async () => {
+    const report = {
+      model: "m",
+      prompt_version: "p",
+      sql: "SELECT 1",
+      declined: false,
+      columns: ["n"],
+      rows: [[1]],
+      truncated: false,
+    };
+    const calls = capture({ data: report });
+
+    expect(await postReportQuestion(MERCHANT_ID, "How many?")).toEqual({
+      ok: true,
+      answer: report,
+    });
+    expect(calls[0]?.url).toBe("http://api.test/v1/reports/questions");
+  });
+
+  it.each([
+    ["no answer", { data: {} }],
+    ["an answer that is not text", { data: { ...SUPPORT, answer: 5 } }],
+    ["an empty answer", { data: { ...SUPPORT, answer: "" } }],
+    ["not an envelope", null],
+  ])("does not hand out %s as an answer", async (_label, body) => {
+    capture(body);
+
+    expect(await postSupportQuestion(MERCHANT_ID, "x")).toEqual({
+      ok: false,
+      status: 0,
+      code: "unreadable",
+    });
+  });
+
+  it("keeps only the status and the code of a refusal", async () => {
+    capture({ error: { code: "support_unavailable", message: "words" } }, 503);
+
+    expect(await postSupportQuestion(MERCHANT_ID, "x")).toEqual({
+      ok: false,
+      status: 503,
+      code: "support_unavailable",
+    });
   });
 });
