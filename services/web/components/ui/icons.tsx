@@ -52,13 +52,6 @@ export const ExternalIcon = (p: IconProps) => (
   </Base>
 );
 
-export const SearchIcon = (p: IconProps) => (
-  <Base {...p}>
-    <circle cx="11" cy="11" r="7" />
-    <path d="m21 21-4.3-4.3" />
-  </Base>
-);
-
 export const CardIcon = (p: IconProps) => (
   <Base {...p}>
     <rect x="2" y="5" width="20" height="14" rx="2" />
@@ -82,27 +75,11 @@ export const ChartIcon = (p: IconProps) => (
   </Base>
 );
 
-export const ReceiptIcon = (p: IconProps) => (
-  <Base {...p}>
-    <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z" />
-    <path d="M8 7h8M8 11h8M8 15h5" />
-  </Base>
-);
-
 export const UsersIcon = (p: IconProps) => (
   <Base {...p}>
     <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
     <circle cx="9" cy="7" r="4" />
     <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-  </Base>
-);
-
-export const RefreshIcon = (p: IconProps) => (
-  <Base {...p}>
-    <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
-    <path d="M21 3v5h-5" />
-    <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
-    <path d="M3 21v-5h5" />
   </Base>
 );
 
