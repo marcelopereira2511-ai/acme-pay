@@ -112,6 +112,20 @@ describe("asking the support assistant", () => {
     expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
   });
 
+  it("takes an old answer off the page when the next question is refused", async () => {
+    renderBox("support");
+    ask("First?");
+    await screen.findByRole("region", { name: "Answer" });
+    actions.askSupport.mockResolvedValue({
+      error: "The assistant is not available in this environment.",
+    });
+
+    ask("Second?");
+
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("region", { name: "Answer" })).toBeNull();
+  });
+
   it.each(["", "   ", "a\nb"])("asks the model nothing for %j", (text) => {
     renderBox("support");
 

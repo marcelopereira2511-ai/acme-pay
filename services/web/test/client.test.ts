@@ -1206,4 +1206,43 @@ describe("the questions to the assistants", () => {
       code: "support_unavailable",
     });
   });
+
+  it("waits 45 seconds for a model, not the usual 15", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    capture({ data: SUPPORT });
+
+    await postSupportQuestion(MERCHANT_ID, "x");
+
+    expect(spy).toHaveBeenCalledWith(45_000);
+    spy.mockRestore();
+  });
+
+  it.each([
+    [
+      "no columns",
+      { data: { model: "m", prompt_version: "p", sql: "x", declined: false, rows: [] } },
+    ],
+    [
+      "rows that are not lists",
+      {
+        data: {
+          model: "m",
+          prompt_version: "p",
+          sql: "x",
+          declined: false,
+          columns: [],
+          rows: [1],
+        },
+      },
+    ],
+    ["not an envelope", []],
+  ])("does not hand out %s as a report", async (_label, body) => {
+    capture(body);
+
+    expect(await postReportQuestion(MERCHANT_ID, "x")).toEqual({
+      ok: false,
+      status: 0,
+      code: "unreadable",
+    });
+  });
 });

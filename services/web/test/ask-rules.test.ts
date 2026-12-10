@@ -35,6 +35,7 @@ describe("what a refused question means for the person", () => {
     [422, "query_failed", /could not run/i],
     [400, "validation_error", /1 to 500 characters/],
     [0, "preview_unavailable", /preview/i],
+    [0, "network", /may still be working/i],
     [0, "unreadable", /try again/i],
     [500, "internal", /try again/i],
   ])("%i %s", (status, code, pattern) => {

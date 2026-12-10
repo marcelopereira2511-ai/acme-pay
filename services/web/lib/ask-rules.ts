@@ -51,6 +51,9 @@ export function askMessage(status: number, code: string): string {
   if (status === HTTP_BAD_REQUEST) {
     return QUESTION_RULE;
   }
+  if (code === "network") {
+    return "No answer came in time. The assistant may still be working on it: wait half a minute before you ask again.";
+  }
   if (code === "preview_unavailable") {
     return "This is not available in the preview build.";
   }

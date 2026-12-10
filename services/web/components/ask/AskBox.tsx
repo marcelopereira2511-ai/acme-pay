@@ -74,6 +74,8 @@ export function AskBox({ merchantId, kind, label, placeholder }: Props) {
             );
             setError(undefined);
           } else {
+            // The old answer is of an older question: it does not stay under a refusal.
+            setShown(undefined);
             setError(state.error);
           }
         });
@@ -98,6 +100,13 @@ export function AskBox({ merchantId, kind, label, placeholder }: Props) {
           value={question}
           maxLength={MAX_QUESTION_LENGTH}
           placeholder={placeholder}
+          onKeyDown={(event) => {
+            // Enter asks (a question is one line); Shift+Enter is not a line break either.
+            if (event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
           onChange={(event) => {
             setQuestion(event.target.value);
             setError(undefined);
