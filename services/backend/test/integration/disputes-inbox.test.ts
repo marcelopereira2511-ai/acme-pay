@@ -303,6 +303,25 @@ describe("a dispute event that the provider does not back up", () => {
     expect(record.rows[0]?.merchant_id).toBe(shop.merchant.id);
   });
 
+  test("a dispute event in a shape we cannot read fails where it can be seen, and books nothing", async () => {
+    const shop = await paidShop(1000);
+    const { eventId } = await postEvent(env, "charge.dispute.created", {
+      id: "dp_unreadable00000000000000",
+      object: "dispute",
+      status: "a_status_added_later",
+      amount: 1000,
+      currency: "eur",
+      reason: "fraudulent",
+      payment_intent: "pi_handmade",
+    });
+
+    await env.runInbox();
+
+    expect(await inboxRecord(env, eventId)).toMatchObject({ status: "received", attempts: 1 });
+    expect((await inboxRecord(env, eventId))?.last_error).toMatch(/does not read/);
+    expect(await merchantBalance(env, shop.merchant.id)).toBe(1000);
+  });
+
   test("one for a payment that is not ours is ignored", async () => {
     const strange = await env.provider.createPayment({
       idempotencyKey: "dispute-test-strange",

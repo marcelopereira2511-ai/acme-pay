@@ -69,36 +69,37 @@ export async function applyDisputeStatus(
   payment: { readonly id: string; readonly merchantId: string },
   reported: ProviderDispute,
 ): Promise<DisputeSyncResult> {
-  // Locked: of two events for one dispute handled at once, the second reads what the first left.
-  const found = await client.query<DisputeRow>(
-    `SELECT ${COLUMNS} FROM disputes WHERE provider_dispute_id = $1 FOR UPDATE`,
-    [reported.id],
+  // Made if new, in one statement: of two events for one new dispute handled at once, the second
+  // waits for the first's commit and finds the row, instead of failing on the unique key and
+  // spending an attempt.
+  const inserted = await client.query<DisputeRow>(
+    `INSERT INTO disputes (merchant_id, payment_id, provider_dispute_id, amount_minor, currency,
+                           reason, status, evidence_due_by)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (provider_dispute_id) DO NOTHING
+     RETURNING ${COLUMNS}`,
+    [
+      payment.merchantId,
+      payment.id,
+      reported.id,
+      reported.amountMinor,
+      reported.currency,
+      reported.reason,
+      reported.status,
+      reported.evidenceDueBy ?? null,
+    ],
   );
-  const existing = found.rows[0];
-  let dispute: DisputeRow;
-  if (existing === undefined) {
-    const inserted = await client.query<DisputeRow>(
-      `INSERT INTO disputes (merchant_id, payment_id, provider_dispute_id, amount_minor, currency,
-                             reason, status, evidence_due_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING ${COLUMNS}`,
-      [
-        payment.merchantId,
-        payment.id,
-        reported.id,
-        reported.amountMinor,
-        reported.currency,
-        reported.reason,
-        reported.status,
-        reported.evidenceDueBy ?? null,
-      ],
+  let dispute = inserted.rows[0];
+  if (dispute === undefined) {
+    // Known already. Locked, so of two events for one dispute the second reads what the first left.
+    const found = await client.query<DisputeRow>(
+      `SELECT ${COLUMNS} FROM disputes WHERE provider_dispute_id = $1 FOR UPDATE`,
+      [reported.id],
     );
-    const row = inserted.rows[0];
-    if (row === undefined) {
-      throw new Error("dispute missing after insert");
+    const existing = found.rows[0];
+    if (existing === undefined) {
+      throw new Error("dispute missing after conflict");
     }
-    dispute = row;
-  } else {
     if (
       existing.payment_id !== payment.id ||
       existing.amount_minor !== reported.amountMinor ||
@@ -117,11 +118,10 @@ export async function applyDisputeStatus(
        RETURNING ${COLUMNS}`,
       [existing.id, reported.status, reported.evidenceDueBy ?? null],
     );
-    const row = updated.rows[0];
-    if (row === undefined) {
+    dispute = updated.rows[0];
+    if (dispute === undefined) {
       throw new Error("dispute missing after update");
     }
-    dispute = row;
   }
 
   await bookFunds(client, dispute);

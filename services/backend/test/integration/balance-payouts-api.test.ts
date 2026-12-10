@@ -230,6 +230,21 @@ describe("POST /v1/payouts", () => {
     expect(await merchantBalance(env, shop.merchant.id)).toBe(700);
   });
 
+  test("two requests with the same key at the same moment are one payout, and both are answered with it", async () => {
+    const shop = await createShop();
+    await createPaidPayment(env, shop.developer, 1000);
+    const key = randomUUID();
+
+    const results = await Promise.all([
+      makePayout(shop.owner, { amount_minor: 300 }, { key }),
+      makePayout(shop.owner, { amount_minor: 300 }, { key }),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([200, 201]);
+    expect(results[0]?.json.data.id).toBe(results[1]?.json.data.id);
+    expect(await merchantBalance(env, shop.merchant.id)).toBe(700);
+  });
+
   test("the same Idempotency-Key for another amount is refused", async () => {
     const shop = await createShop();
     await createPaidPayment(env, shop.developer, 1000);

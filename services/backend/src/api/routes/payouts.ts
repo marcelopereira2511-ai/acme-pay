@@ -120,6 +120,14 @@ export function registerPayoutRoutes(app: FastifyInstance, deps: ApiDependencies
       "payouts:create",
       async (context): Promise<Made> => {
         assertRecentSecondFactor(context.identity, deps.now(), deps.stepUpMaxAgeSeconds);
+        // The merchant's payout lock (the one the database's balance check takes, which is held to
+        // the end of the transaction) comes first, so a retry that arrives while the first request
+        // is still running waits for it and then finds its payout, instead of racing it to the
+        // unique key and being told its own request was a different one.
+        await context.client.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('payout:' || $1::text, 0))",
+          [context.merchantId],
+        );
         // The same key with the same request is the same payout, even when the balance has moved
         // since; with another amount it is a mistake.
         const known = await context.client.query<PayoutRow>(

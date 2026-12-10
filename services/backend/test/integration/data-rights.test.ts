@@ -160,6 +160,7 @@ describe("the export", () => {
       },
       payload: { amount_minor: 50 },
     });
+    expect(otherPayout.statusCode).toBe(201);
     await env.addMember(otherShop, me, "analyst");
     await addConsent(me.id);
     await addConsent(other.id);

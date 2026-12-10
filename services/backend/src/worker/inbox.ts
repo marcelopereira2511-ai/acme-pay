@@ -208,7 +208,10 @@ async function handleDispute(
 ): Promise<Handled> {
   const named = readDispute(event.payload.object);
   if (named === undefined) {
-    return { status: "ignored", outcome: "unreadable_object" };
+    // Not ignored, unlike an object of a kind we do not act on: a dispute event we cannot read
+    // (a status the provider added, another currency) means money may have moved at the provider
+    // that nothing here books, so it ends as a failed event that someone can see.
+    throw new Error("a dispute event in a shape this system does not read");
   }
   const confirmed = await confirmDispute(provider, named.id);
   if (confirmed === undefined) {

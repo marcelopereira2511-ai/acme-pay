@@ -180,6 +180,60 @@ describe("a payout", () => {
     expect(await merchantBalance(env, shop.merchant.id)).toBe(400);
   });
 
+  test("a second payout waits for the first one's transaction, whichever way the requests interleave", async () => {
+    const shop = await shopWithBalance(1000);
+    const first = await env.appPool.connect();
+    try {
+      await first.query("BEGIN");
+      await first.query("SELECT set_config('app.merchant_id', $1, true)", [shop.merchant.id]);
+      // The first payout is written and not yet committed: it holds the merchant's lock.
+      await first.query(
+        `INSERT INTO payouts (merchant_id, amount_minor, currency, idempotency_key, created_by)
+         VALUES ($1, 600, 'EUR', $2, $3)`,
+        [shop.merchant.id, randomUUID(), randomUUID()],
+      );
+
+      const second = payout(shop.merchant.id, { amount: 600 }).then(
+        () => "paid",
+        (error: { code?: string }) => error.code ?? "failed",
+      );
+      // The second is seen waiting on the advisory lock, so it cannot have read the balance yet.
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt += 1) {
+        await env.admin.query("SELECT pg_stat_clear_snapshot()");
+        const seen = await env.admin.query(
+          `SELECT 1 FROM pg_stat_activity
+           WHERE wait_event = 'advisory' AND query LIKE '%INSERT INTO payouts%'`,
+        );
+        waiting = (seen.rowCount ?? 0) > 0;
+        if (!waiting) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      }
+      expect(waiting).toBe(true);
+      // The first books its entries and commits; only then does the second read the balance.
+      const { balance, receivable } = await accounts(first, shop.merchant.id);
+      const transaction = await first.query<{ id: string }>(
+        `INSERT INTO ledger_transactions (merchant_id, payout_id, kind, currency)
+         SELECT $1, id, 'payout_paid', 'EUR' FROM payouts
+         WHERE merchant_id = $1 AND amount_minor = 600 RETURNING id`,
+        [shop.merchant.id],
+      );
+      await first.query(
+        `INSERT INTO ledger_entries (transaction_id, merchant_id, account_id, direction, amount_minor)
+         VALUES ($1, $2, $3, 'debit', 600), ($1, $2, $4, 'credit', 600)`,
+        [transaction.rows[0]?.id, shop.merchant.id, balance, receivable],
+      );
+      await first.query("COMMIT");
+
+      expect(await second).toBe(CHECK_VIOLATION);
+      expect(await merchantBalance(env, shop.merchant.id)).toBe(400);
+    } finally {
+      await first.query("ROLLBACK").catch(() => undefined);
+      first.release();
+    }
+  });
+
   test("is never committed without its ledger transaction", async () => {
     const shop = await shopWithBalance(1000);
 
