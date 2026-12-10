@@ -1,6 +1,11 @@
 import type { Redis } from "ioredis";
 import type pg from "pg";
-import { createTokenVerifier, remoteKeys, type TokenVerifier } from "../auth/identity.ts";
+import {
+  createTokenVerifier,
+  remoteKeys,
+  type TokenVerifier,
+  type TokenVerifierOptions,
+} from "../auth/identity.ts";
 import { createIdentityAdmin, type IdentityAdmin } from "../auth/identity-admin.ts";
 import { createPool } from "../db/pool.ts";
 import type { PaymentProvider } from "../payments/provider.ts";
@@ -50,6 +55,23 @@ export interface WebhookSettings {
   readonly allowInsecureLocal: boolean;
 }
 
+/** What the token verifier is told: the issuer's settings, and how long a session may last (ADR 0047). */
+export function tokenVerifierOptionsOf(config: {
+  readonly AUTH_ISSUER: string;
+  readonly AUTH_AUDIENCE: string;
+  readonly AUTH_JWKS_URL: string;
+  readonly SESSION_MAX_AGE_SECONDS?: number | undefined;
+}): TokenVerifierOptions {
+  return {
+    issuer: config.AUTH_ISSUER,
+    audience: config.AUTH_AUDIENCE,
+    keys: remoteKeys(config.AUTH_JWKS_URL),
+    ...(config.SESSION_MAX_AGE_SECONDS === undefined
+      ? {}
+      : { maxSessionAgeSeconds: config.SESSION_MAX_AGE_SECONDS }),
+  };
+}
+
 /** The cloud accepts only addresses on the public internet; a laptop also its own machine. */
 export function webhookSettingsOf(config: {
   readonly RUNTIME: "local" | "cloud";
@@ -91,11 +113,7 @@ export function createApiDependencies(
       applicationName: "acme-pay-api",
       onIdleError: onDatabaseIdleError,
     }),
-    verifyToken: createTokenVerifier({
-      issuer: config.AUTH_ISSUER,
-      audience: config.AUTH_AUDIENCE,
-      keys: remoteKeys(config.AUTH_JWKS_URL),
-    }),
+    verifyToken: createTokenVerifier(tokenVerifierOptionsOf(config)),
     now: () => new Date(),
     stepUpMaxAgeSeconds: config.STEP_UP_MAX_AGE_SECONDS,
     provider: createStripeProvider({

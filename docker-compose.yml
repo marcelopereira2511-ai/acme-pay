@@ -121,6 +121,8 @@ services:
       STRIPE_API_BASE_URL: ${STRIPE_API_BASE_URL:-http://provider-simulator:8080}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3000}
       WEBHOOK_SIGNING_KEY: ${WEBHOOK_SIGNING_KEY:-local-webhook-signing-key-not-a-secret-0123456789}
+      # The longest a sign-in may last, from when it began (ADR 0047): 900 to 2592000 seconds.
+      SESSION_MAX_AGE_SECONDS: ${SESSION_MAX_AGE_SECONDS:-43200}
       AGENTS_URL: http://agents:8090
       AGENTS_TOKEN: ${AGENTS_TOKEN:-agents_token_local_only_0123456789}
     ports:

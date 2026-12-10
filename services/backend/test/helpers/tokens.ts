@@ -4,6 +4,7 @@ import {
   type AssuranceLevel,
   createTokenVerifier,
   type TokenVerifier,
+  type TokenVerifierOptions,
 } from "../../src/auth/identity.ts";
 
 export const TEST_ISSUER = "https://test-project.supabase.co/auth/v1";
@@ -13,12 +14,22 @@ const KEY_ID = "test-key";
 const { publicKey, privateKey } = await generateKeyPair("ES256");
 const publicJwk = { ...(await exportJWK(publicKey)), kid: KEY_ID, alg: "ES256" };
 
-/** A verifier that trusts only the key pair generated for this test run. */
-export const testVerifier: TokenVerifier = createTokenVerifier({
-  issuer: TEST_ISSUER,
-  audience: TEST_AUDIENCE,
-  keys: createLocalJWKSet({ keys: [publicJwk] }),
-});
+const testKeys = createLocalJWKSet({ keys: [publicJwk] });
+
+/** A verifier that trusts only the key pair generated for this test run, with the options given. */
+export function verifierWith(
+  extra: Pick<TokenVerifierOptions, "maxSessionAgeSeconds" | "now"> = {},
+): TokenVerifier {
+  return createTokenVerifier({
+    issuer: TEST_ISSUER,
+    audience: TEST_AUDIENCE,
+    keys: testKeys,
+    ...extra,
+  });
+}
+
+/** The verifier most tests use: no limit on how long a session may last. */
+export const testVerifier: TokenVerifier = verifierWith();
 
 export interface TokenOptions {
   userId?: string;

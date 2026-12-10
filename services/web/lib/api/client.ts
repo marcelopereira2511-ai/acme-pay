@@ -93,12 +93,23 @@ export class UnauthorizedError extends Error {
  */
 export class AccountErasedError extends UnauthorizedError {}
 
-/** What a 401 means, read from its code: a bad token, or an account erased half way. */
+/**
+ * The API said the session has lasted longer than it may (ADR 0047). The token was genuine, so
+ * the sign-in form is the right place to go, with a word on why. An unauthorized error too.
+ */
+export class SessionExpiredError extends UnauthorizedError {}
+
+/** What a 401 means, read from its code: a bad token, an account erased half way, or a session that ran out. */
 async function unauthorizedFrom(response: Response): Promise<UnauthorizedError> {
   const body: unknown = await response.json().catch(() => null);
-  return errorCodeOf(body) === "account_erased"
-    ? new AccountErasedError("the account was erased")
-    : new UnauthorizedError("api rejected the token");
+  const code = errorCodeOf(body);
+  if (code === "account_erased") {
+    return new AccountErasedError("the account was erased");
+  }
+  if (code === "session_expired") {
+    return new SessionExpiredError("the session has ended");
+  }
+  return new UnauthorizedError("api rejected the token");
 }
 
 export class ApiError extends Error {

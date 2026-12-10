@@ -39,6 +39,8 @@ locals {
         AUTH_ISSUER    = var.auth_issuer
         AUTH_JWKS_URL  = "${var.auth_issuer}/.well-known/jwks.json"
         PUBLIC_WEB_URL = local.run_url.web
+        # How long a sign-in may last (ADR 0047). The API refuses to start in the cloud without it.
+        SESSION_MAX_AGE_SECONDS = tostring(var.session_max_age_seconds)
         # The support assistant, reached with the API's own identity (ADR 0024).
         AGENTS_URL = local.run_url.agents
       })

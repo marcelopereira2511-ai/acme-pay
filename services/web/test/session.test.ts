@@ -13,7 +13,8 @@ vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined })
 const api = vi.hoisted(() => {
   class UnauthorizedError extends Error {}
   class AccountErasedError extends UnauthorizedError {}
-  return { getMe: vi.fn(), UnauthorizedError, AccountErasedError };
+  class SessionExpiredError extends UnauthorizedError {}
+  return { getMe: vi.fn(), UnauthorizedError, AccountErasedError, SessionExpiredError };
 });
 vi.mock("../lib/api/client", () => api);
 
@@ -136,5 +137,21 @@ describe("the dashboard for an account without an authenticator app", () => {
 
     expect((await accountState()).kind).toBe("active");
     expect(factor.authenticatorState).not.toHaveBeenCalled();
+  });
+});
+
+// A genuine token whose session has lasted too long (ADR 0047) is an unauthorized error like any
+// other: every page sends it to sign-in, where the login page says why.
+describe("a session that has lasted too long", () => {
+  it("is sent to sign-in by every page that needs a session", async () => {
+    api.getMe.mockRejectedValue(new api.SessionExpiredError("ended"));
+
+    expect(await redirectedTo(() => requireSession())).toBe("/login");
+  });
+
+  it("is sent to sign-in by the account page too", async () => {
+    api.getMe.mockRejectedValue(new api.SessionExpiredError("ended"));
+
+    expect(await redirectedTo(() => accountState())).toBe("/login");
   });
 });

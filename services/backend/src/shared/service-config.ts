@@ -177,3 +177,33 @@ export function requireWebhookSigningKeyInCloud(
     });
   }
 }
+
+const MIN_SESSION_MAX_AGE_SECONDS = 900;
+const MAX_SESSION_MAX_AGE_SECONDS = 2_592_000;
+
+/** How long a session may last (ADR 0047): 15 minutes to 30 days. An empty value is unset. */
+export const sessionMaxAgeEnv = {
+  SESSION_MAX_AGE_SECONDS: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.coerce
+      .number()
+      .int()
+      .min(MIN_SESSION_MAX_AGE_SECONDS)
+      .max(MAX_SESSION_MAX_AGE_SECONDS)
+      .optional(),
+  ),
+};
+
+/** In the cloud a session must end: a person who signed in once may not stay in for ever. */
+export function requireSessionMaxAgeInCloud(
+  env: { RUNTIME: "local" | "cloud"; SESSION_MAX_AGE_SECONDS?: number | undefined },
+  context: z.RefinementCtx,
+): void {
+  if (env.RUNTIME === "cloud" && env.SESSION_MAX_AGE_SECONDS === undefined) {
+    context.addIssue({
+      code: "custom",
+      path: ["SESSION_MAX_AGE_SECONDS"],
+      message: "in the cloud a session must have a longest age",
+    });
+  }
+}

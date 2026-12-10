@@ -23,7 +23,9 @@ Os passos marcados **(dono)** mexem na conta Google Cloud ou no Stripe/Supabase 
 
 1. Um serviço do Cloud Run que lê um segredo **sem nenhuma versão** não arranca: o segredo e o seu valor vêm primeiro.
 2. A imagem nova da `api` e do `worker` **exige** a variável `WEBHOOK_SIGNING_KEY` ao arrancar na nuvem
-   (`requireWebhookSigningKeyInCloud`, sem valor por defeito). Os serviços atuais não a têm até o Terraform a pôr. Se o workflow
+   (`requireWebhookSigningKeyInCloud`, sem valor por defeito), e a `api` exige também `SESSION_MAX_AGE_SECONDS`
+   (`requireSessionMaxAgeInCloud`, ADR 0047: a duração máxima de um início de sessão, 43200 segundos por defeito no Terraform, na
+   variável `session_max_age_seconds`). Os serviços atuais não as têm até o Terraform as pôr. Se o workflow
    `deploy` correr antes, `gcloud run deploy acme-pay-api` cria uma revisão que crasha, o ciclo pára aí com as migrações já aplicadas
    e os outros serviços por trocar. Por isso a variável é ligada **antes** do deploy (passo 3) e as tarefas agendadas **depois**
    (passo 5).
@@ -64,7 +66,8 @@ terraform plan "-var-file=prod.tfvars" '-target=module.service[\"api\"]' '-targe
 terraform apply "-var-file=prod.tfvars" '-target=module.service[\"api\"]' '-target=module.service[\"worker\"]' '-target=module.service[\"web\"]'
 ```
 
-O `plan` deve mostrar **0 a criar e 3 a alterar** (`api`, `worker`, `web`). O Terraform não toca na imagem nem no tráfego destes
+O `plan` deve mostrar **0 a criar e 3 a alterar** (`api`, `worker`, `web`). A `api` ganha duas variáveis, `WEBHOOK_SIGNING_KEY` e
+`SESSION_MAX_AGE_SECONDS`. O Terraform não toca na imagem nem no tráfego destes
 serviços (`ignore_changes` em `modules/cloud_run/main.tf`): só cria revisões novas da imagem antiga com a variável a mais, que
 ela ignora.
 
