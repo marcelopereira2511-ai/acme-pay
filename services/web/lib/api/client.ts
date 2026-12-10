@@ -6,7 +6,9 @@ import { filtersToApiQuery, type PaymentFilters } from "../payment-filters";
 import { createClient } from "../supabase/server";
 import {
   sampleAudit,
+  sampleBalance,
   sampleDeliveries,
+  sampleDisputes,
   sampleEndpoints,
   sampleEvalRuns,
   sampleInbox,
@@ -15,6 +17,7 @@ import {
   sampleNotifications,
   samplePaymentDetail,
   samplePayments,
+  samplePayouts,
   samplePendingInvitations,
   sampleRecoveryCodeStatus,
   sampleReviews,
@@ -23,6 +26,10 @@ import {
 import {
   type AuditEntry,
   auditEntrySchema,
+  type Balance,
+  balanceSchema,
+  type Dispute,
+  disputeSchema,
   type EvalRun,
   evalRunSchema,
   type InboxEvent,
@@ -34,9 +41,11 @@ import {
   type Page,
   type Payment,
   type PaymentDetail,
+  type Payout,
   type PendingInvitation,
   paymentDetailSchema,
   paymentSchema,
+  payoutSchema,
   pendingInvitationSchema,
   type RefundReason,
   type ReportAnswer,
@@ -363,6 +372,8 @@ interface Mutation {
   readonly token?: string;
   /** Gives up after this long. Unset: the usual time for a change. */
   readonly timeoutMs?: number;
+  /** For a change that moves money: sending it twice must make it once. */
+  readonly idempotencyKey?: string;
 }
 
 /**
@@ -379,6 +390,9 @@ async function exchange(request: Mutation): Promise<Response | "network"> {
       headers: {
         authorization: `Bearer ${token}`,
         ...(request.merchantId === undefined ? {} : { "x-merchant-id": request.merchantId }),
+        ...(request.idempotencyKey === undefined
+          ? {}
+          : { "idempotency-key": request.idempotencyKey }),
         ...(request.body === undefined ? {} : { "content-type": "application/json" }),
       },
       body: request.body === undefined ? undefined : JSON.stringify(request.body),
@@ -1038,6 +1052,59 @@ export async function listAudit(
   const extra: Record<string, string> =
     options.action === undefined ? {} : { action: options.action };
   return fetchPage("/audit", auditPageSchema, merchantId, options.cursor, extra);
+}
+
+/** What the merchant is owed, read from the ledger by the API (ADR 0044). */
+export async function getBalance(merchantId: string): Promise<Balance> {
+  if (usePreviewFixtures) {
+    return sampleBalance;
+  }
+  return apiGet("/balance", balanceSchema, { merchantId });
+}
+
+const payoutPageSchema = z.object({
+  data: z.array(payoutSchema),
+  next_cursor: z.string().nullable(),
+});
+
+/** One page of the merchant's simulated payouts, newest first. */
+export async function listPayouts(merchantId: string, cursor?: string): Promise<Page<Payout>> {
+  if (usePreviewFixtures) {
+    return { data: samplePayouts, nextCursor: null };
+  }
+  return fetchPage("/payouts", payoutPageSchema, merchantId, cursor);
+}
+
+const disputePageSchema = z.object({
+  data: z.array(disputeSchema),
+  next_cursor: z.string().nullable(),
+});
+
+/** One page of the provider's disputes about the merchant's payments, newest first. */
+export async function listDisputes(merchantId: string, cursor?: string): Promise<Page<Dispute>> {
+  if (usePreviewFixtures) {
+    return { data: sampleDisputes, nextCursor: null };
+  }
+  return fetchPage("/disputes", disputePageSchema, merchantId, cursor);
+}
+
+/**
+ * Asks the API for a simulated payout. The Idempotency-Key makes sending the same request again
+ * safe: the API answers it with the payout it already made. An answer that never arrives is
+ * status 0, because the payout may or may not exist.
+ */
+export function postPayout(
+  merchantId: string,
+  amountMinor: number,
+  idempotencyKey: string,
+): Promise<AccountResult> {
+  return mutate({
+    method: "POST",
+    path: "/payouts",
+    body: { amount_minor: amountMinor },
+    merchantId,
+    idempotencyKey,
+  });
 }
 
 /** The merchant's review queue: open findings first, then the acknowledged ones. */

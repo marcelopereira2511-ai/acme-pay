@@ -244,3 +244,40 @@ export const myInvitationSchema = z.object({
   expires_at: z.string(),
 });
 export type MyInvitation = z.infer<typeof myInvitationSchema>;
+
+// What the merchant is owed, read by the API from the ledger and split by where it came from
+// (ADR 0044). Whole minor units; the one currency of the system.
+export const balanceSchema = z.object({
+  currency: z.string(),
+  available_minor: z.number().int(),
+  captured_minor: z.number().int(),
+  refunded_minor: z.number().int(),
+  disputed_minor: z.number().int(),
+  paid_out_minor: z.number().int(),
+});
+export type Balance = z.infer<typeof balanceSchema>;
+
+// A simulated payout out of that balance: nothing is paid anywhere (ADR 0044).
+export const payoutSchema = z.object({
+  id: z.string(),
+  amount_minor: z.number().int(),
+  currency: z.string(),
+  created_at: z.string(),
+});
+export type Payout = z.infer<typeof payoutSchema>;
+
+// The provider's own eight words for where a dispute stands. A word added later is shown as it is.
+export const disputeSchema = z.object({
+  id: z.string(),
+  // Made into a link to the payment: only what is an id may be one.
+  payment_id: z.uuid(),
+  provider_dispute_id: z.string(),
+  amount_minor: z.number().int(),
+  currency: z.string(),
+  reason: z.string(),
+  status: z.string(),
+  evidence_due_by: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+export type Dispute = z.infer<typeof disputeSchema>;

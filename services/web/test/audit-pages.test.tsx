@@ -46,6 +46,7 @@ describe("the audit filter form", () => {
       "Reconciliation exported",
       "Webhook sent back",
       "Finding acknowledged",
+      "Payout made",
       "Webhook endpoint added",
       "Webhook endpoint changed",
       "Webhook secret rotated",

@@ -2,6 +2,8 @@ import "server-only";
 
 import type {
   AuditEntry,
+  Balance,
+  Dispute,
   EvalRun,
   InboxEvent,
   Merchant,
@@ -9,6 +11,7 @@ import type {
   Notification,
   Payment,
   PaymentDetail,
+  Payout,
   PendingInvitation,
   Refund,
   Review,
@@ -565,5 +568,56 @@ export const sampleNotifications: Notification[] = [
     ref: "x",
     created_at: minutesAgo(60 * 50),
     read_at: minutesAgo(60 * 49),
+  },
+];
+
+export const sampleBalance: Balance = {
+  currency: "EUR",
+  available_minor: 36450,
+  captured_minor: 52000,
+  refunded_minor: 4550,
+  disputed_minor: 5000,
+  paid_out_minor: 6000,
+};
+
+export const samplePayouts: Payout[] = [
+  {
+    id: "c1a7d3e0-6b52-4e8a-9d14-7f0b2a5c8e11",
+    amount_minor: 4000,
+    currency: "EUR",
+    created_at: minutesAgo(600),
+  },
+  {
+    id: "d2b8e4f1-7c63-4f9b-8e25-8a1c3b6d9f22",
+    amount_minor: 2000,
+    currency: "EUR",
+    created_at: minutesAgo(5000),
+  },
+];
+
+export const sampleDisputes: Dispute[] = [
+  {
+    id: "e3c9f5a2-8d74-4a0c-9f36-9b2d4c7e0a33",
+    payment_id: "5b1c0d2e-7a41-4c3b-9f10-2d6e8a4b7c01",
+    provider_dispute_id: "dp_1PreviewNeedsResponse",
+    amount_minor: 5000,
+    currency: "EUR",
+    reason: "fraudulent",
+    status: "needs_response",
+    evidence_due_by: minutesAgo(-9000),
+    created_at: minutesAgo(1200),
+    updated_at: minutesAgo(1200),
+  },
+  {
+    id: "f4d0a6b3-9e85-4b1d-8a47-0c3e5d8f1b44",
+    payment_id: "9e3a7f55-1c2d-4b86-a0e4-6f1d3c8b2a02",
+    provider_dispute_id: "dp_2PreviewWon",
+    amount_minor: 12000,
+    currency: "EUR",
+    reason: "product_not_received",
+    status: "won",
+    evidence_due_by: null,
+    created_at: minutesAgo(20000),
+    updated_at: minutesAgo(9000),
   },
 ];

@@ -21,6 +21,8 @@ describe("the main navigation", () => {
 
       expect(names()).toEqual([
         "Payments",
+        "Balance",
+        "Disputes",
         "Notifications",
         "Webhooks",
         "Endpoints",
@@ -34,42 +36,52 @@ describe("the main navigation", () => {
     },
   );
 
-  it.each(["analyst"] as const)(
-    "shows %s the review queue, and not the endpoints, Team or Audit log",
-    (role) => {
-      render(<Nav role={role} />);
+  it("shows an analyst the balance, the disputes and the review queue, and not the endpoints, Team or Audit log", () => {
+    render(<Nav {...navFor("analyst", 0)} />);
 
-      expect(names()).toEqual([
-        "Payments",
-        "Notifications",
-        "Webhooks",
-        "Review queue",
-        "Support assistant",
-        "Ask the data",
-        "Agent evals",
-      ]);
-    },
-  );
+    expect(names()).toEqual([
+      "Payments",
+      "Balance",
+      "Disputes",
+      "Notifications",
+      "Webhooks",
+      "Review queue",
+      "Support assistant",
+      "Ask the data",
+      "Agent evals",
+    ]);
+  });
 
-  it.each(["developer", "support"] as const)(
-    "does not offer the endpoints, the review queue, Team or Audit log to %s, whom the API would refuse",
-    (role) => {
-      render(<Nav role={role} />);
+  it("shows support the disputes alone of the money screens", () => {
+    render(<Nav {...navFor("support", 0)} />);
 
-      expect(names()).toEqual([
-        "Payments",
-        "Notifications",
-        "Webhooks",
-        "Support assistant",
-        "Ask the data",
-        "Agent evals",
-      ]);
-    },
-  );
+    expect(names()).toEqual([
+      "Payments",
+      "Disputes",
+      "Notifications",
+      "Webhooks",
+      "Support assistant",
+      "Ask the data",
+      "Agent evals",
+    ]);
+  });
+
+  it("offers a developer none of the money screens, which the API would refuse", () => {
+    render(<Nav {...navFor("developer", 0)} />);
+
+    expect(names()).toEqual([
+      "Payments",
+      "Notifications",
+      "Webhooks",
+      "Support assistant",
+      "Ask the data",
+      "Agent evals",
+    ]);
+  });
 });
 
 // The role is a prop here and not an ARIA role: spread, so the linter does not read it as one.
-function navFor(role: "owner" | "support", unread: number) {
+function navFor(role: "owner" | "analyst" | "support" | "developer", unread: number) {
   return { role, unread };
 }
 

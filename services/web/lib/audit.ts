@@ -26,6 +26,7 @@ export const AUDIT_ACTIONS: readonly { readonly value: string; readonly label: s
   { value: "export.reconciliation", label: "Reconciliation exported" },
   { value: "webhook.retried", label: "Webhook sent back" },
   { value: "review.acknowledged", label: "Finding acknowledged" },
+  { value: "payout.created", label: "Payout made" },
   { value: "webhook_endpoint.created", label: "Webhook endpoint added" },
   { value: "webhook_endpoint.updated", label: "Webhook endpoint changed" },
   { value: "webhook_endpoint.secret_rotated", label: "Webhook secret rotated" },
@@ -86,6 +87,12 @@ function knownDetail(action: string, detail: Detail): string | undefined {
   if (action === "review.acknowledged") {
     const length = detail.note_length;
     return typeof length === "number" ? `note of ${length} characters` : undefined;
+  }
+  if (action === "payout.created") {
+    const amount = detail.amount_minor;
+    return typeof amount === "number" && Number.isSafeInteger(amount)
+      ? `of ${formatMoney(amount, "EUR")}`
+      : undefined;
   }
   if (action === "webhook.retried") {
     const eventId = text(detail.event_id);

@@ -102,6 +102,24 @@ const INBOX_TONES: Record<string, StatusTone> = {
   ignored: "neutral",
 };
 
+const DISPUTE_TONES: Record<string, StatusTone> = {
+  won: "positive",
+  charge_refunded: "positive",
+  lost: "danger",
+  // A dispute that waits for the merchant is the one that needs doing something.
+  needs_response: "pending",
+  warning_needs_response: "pending",
+  under_review: "info",
+  warning_under_review: "info",
+  warning_closed: "neutral",
+};
+
+/** Green for a dispute the merchant won, red for one lost, amber for one waiting for an answer. */
+export function disputeTone(status: string): StatusTone {
+  // hasOwn: a word such as "constructor" must not find something on the prototype.
+  return Object.hasOwn(DISPUTE_TONES, status) ? (DISPUTE_TONES[status] ?? "neutral") : "neutral";
+}
+
 export function paymentTone(status: string): StatusTone {
   return PAYMENT_TONES[status] ?? "neutral";
 }
@@ -122,6 +140,10 @@ const LABELS: Record<string, string> = {
   requested_by_customer: "Requested by customer",
   duplicate: "Duplicate",
   fraudulent: "Fraudulent",
+  charge_refunded: "Charge refunded",
+  payout_paid: "Payout",
+  dispute_withdrawn: "Dispute: funds taken",
+  dispute_reinstated: "Dispute: funds returned",
 };
 
 /** Turns a snake_case domain term into a readable label, with known overrides. */
