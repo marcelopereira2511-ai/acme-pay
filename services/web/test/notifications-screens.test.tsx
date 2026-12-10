@@ -98,7 +98,9 @@ describe("the list of notifications", () => {
 
     expect(screen.getAllByRole("button", { name: /mark as read/i })).toHaveLength(1);
     fireEvent.click(
-      screen.getByRole("button", { name: /mark as read: a payment that failed here/i }),
+      screen.getByRole("button", {
+        name: /mark as read: a payment that failed here.*ago|just now/i,
+      }),
     );
 
     await waitFor(() => expect(actions.markNotificationRead).toHaveBeenCalledWith(MERCHANT, "104"));
@@ -110,7 +112,7 @@ describe("the list of notifications", () => {
     actions.markNotificationRead.mockReturnValue(answer.promise);
     renderTable();
     const button = screen.getByRole("button", {
-      name: /mark as read: a payment that failed here/i,
+      name: /mark as read: a payment that failed here.*ago|just now/i,
     });
 
     fireEvent.click(button);
@@ -129,7 +131,9 @@ describe("the list of notifications", () => {
     renderTable();
 
     fireEvent.click(
-      screen.getByRole("button", { name: /mark as read: a payment that failed here/i }),
+      screen.getByRole("button", {
+        name: /mark as read: a payment that failed here.*ago|just now/i,
+      }),
     );
 
     expect((await screen.findByRole("alert")).textContent).toMatch(/try again/i);
@@ -137,16 +141,16 @@ describe("the list of notifications", () => {
 });
 
 describe("marking all read", () => {
-  function renderAll(unread: number) {
+  function renderAll() {
     return render(
       <NotificationsStatus>
-        <MarkAllButton merchantId={MERCHANT} unread={unread} />
+        <MarkAllButton merchantId={MERCHANT} />
       </NotificationsStatus>,
     );
   }
 
   it("marks every one read and says so", async () => {
-    renderAll(2);
+    renderAll();
 
     fireEvent.click(screen.getByRole("button", { name: "Mark all as read" }));
 
@@ -154,13 +158,10 @@ describe("marking all read", () => {
     await waitFor(() => expect(liveRegion().textContent).toMatch(/all notifications marked/i));
   });
 
-  it("with nothing unread it is not available, and asks nothing", () => {
-    renderAll(0);
+  it("is always available, because the unread ones may be on an older page", async () => {
+    renderAll();
 
     const button = screen.getByRole("button", { name: "Mark all as read" });
-    expect(button.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(button);
-
-    expect(actions.markAllNotificationsRead).not.toHaveBeenCalled();
+    expect(button.getAttribute("aria-disabled")).toBe("false");
   });
 });

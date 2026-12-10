@@ -40,6 +40,7 @@ const DEFAULT_EMAIL_BATCH = 50;
 const MAX_EMAIL_RUN_BUDGET_MS = 55_000;
 const DEFAULT_EMAIL_RUN_BUDGET_MS = 15_000;
 const DEFAULT_EMAIL_MAX_ATTEMPTS = 5;
+const DEFAULT_EMAIL_SEND_TIMEOUT_MS = 10_000;
 const DEFAULT_PAYMENT_STALE_SECONDS = 120;
 // The provider keeps a checkout page open for 30 minutes; ten more for margin.
 const MIN_ORPHAN_AFTER_SECONDS = 1800;
@@ -143,6 +144,13 @@ const workerEnvSchema = baseEnvSchema
       .min(MIN_DELIVERY_RUN_BUDGET_MS)
       .max(MAX_EMAIL_RUN_BUDGET_MS)
       .default(DEFAULT_EMAIL_RUN_BUDGET_MS),
+    /** How long one e-mail may take to send; a sender that does not answer is a failed attempt. */
+    EMAIL_SEND_TIMEOUT_MS: z.coerce
+      .number()
+      .int()
+      .min(MIN_DELIVERY_TIMEOUT_MS)
+      .max(MAX_DELIVERY_TIMEOUT_MS)
+      .default(DEFAULT_EMAIL_SEND_TIMEOUT_MS),
     EMAIL_MAX_ATTEMPTS: z.coerce
       .number()
       .int()
@@ -177,6 +185,13 @@ const workerEnvSchema = baseEnvSchema
         code: "custom",
         path: ["WEBHOOK_RUN_BUDGET_MS"],
         message: `the run's budget and a delivery's timeout together must be at most ${MAX_DELIVERY_RUN_MS} ms, or the scheduler gives up on the call`,
+      });
+    }
+    if (env.EMAIL_RUN_BUDGET_MS + env.EMAIL_SEND_TIMEOUT_MS > MAX_DELIVERY_RUN_MS) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["EMAIL_RUN_BUDGET_MS"],
+        message: `the run's budget and an e-mail's timeout together must be at most ${MAX_DELIVERY_RUN_MS} ms, or the scheduler gives up on the call`,
       });
     }
     if (env.WEBHOOK_CONCURRENCY > env.DATABASE_POOL_MAX) {

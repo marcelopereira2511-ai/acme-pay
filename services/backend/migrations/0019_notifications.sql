@@ -144,8 +144,17 @@ CREATE POLICY email_outbox_definer_insert ON email_outbox FOR INSERT TO CURRENT_
   WITH CHECK (true);
 
 -- Tells the members of a merchant who hold one of the roles. A notification must never cost the
--- change that caused it its transaction: whatever fails here is a warning in the log and a
--- notification that is not made.
+-- change that caused it its transaction: an error here is a warning in the log and a notification
+-- that is not made (a statement timeout or a cancel is not caught, and ends the transaction as it
+-- would anywhere else).
+--
+-- It locks the memberships it reads (FOR KEY SHARE; migration 0006's owner policy for updates lets a
+-- non-superuser owner take it). Without the lock, a member removed at the same moment is still in
+-- the statement's snapshot, the foreign key of their notification waits for the removal and fails,
+-- and the notifications of every other member of that event are lost with it; with it, the
+-- statement waits for the removal, finds the member gone and goes on with the others. Two events
+-- of the same kind for the same thing at the same moment wait for each other on the unique index
+-- for as long as the first transaction is open, then the second adds nothing.
 CREATE FUNCTION notify_members(p_merchant uuid, p_roles text[], p_kind text, p_ref text) RETURNS void
   LANGUAGE plpgsql
   SECURITY DEFINER
@@ -158,6 +167,7 @@ BEGIN
       SELECT memberships.merchant_id, memberships.user_id, p_kind, p_ref
       FROM public.memberships AS memberships
       WHERE memberships.merchant_id = p_merchant AND memberships.role = ANY (p_roles)
+      FOR KEY SHARE OF memberships
       ON CONFLICT (user_id, merchant_id, kind, ref) WHERE read_at IS NULL DO NOTHING
       RETURNING id)
     INSERT INTO public.email_outbox (notification_id) SELECT made.id FROM made;
@@ -182,6 +192,8 @@ BEGIN
 END
 $$;
 
+REVOKE ALL ON FUNCTION notify_review_opened() FROM PUBLIC;
+
 CREATE TRIGGER payment_reviews_notify AFTER INSERT ON payment_reviews
   FOR EACH ROW EXECUTE FUNCTION notify_review_opened();
 
@@ -198,6 +210,8 @@ BEGIN
   RETURN NULL;
 END
 $$;
+
+REVOKE ALL ON FUNCTION notify_webhook_failed() FROM PUBLIC;
 
 CREATE TRIGGER webhook_inbox_notify AFTER UPDATE OF status ON webhook_inbox
   FOR EACH ROW WHEN (NEW.status = 'failed' AND OLD.status IS DISTINCT FROM 'failed'
@@ -217,6 +231,8 @@ BEGIN
   RETURN NULL;
 END
 $$;
+
+REVOKE ALL ON FUNCTION notify_delivery_failed() FROM PUBLIC;
 
 CREATE TRIGGER webhook_deliveries_notify AFTER UPDATE OF status ON webhook_deliveries
   FOR EACH ROW WHEN (NEW.status = 'failed' AND OLD.status = 'pending'

@@ -58,7 +58,11 @@ export function NotificationsTable({ notifications, merchantId }: Props) {
                 </td>
                 <td>
                   {unread ? (
-                    <MarkReadButton merchantId={merchantId} id={notification.id} summary={text} />
+                    <MarkReadButton
+                      merchantId={merchantId}
+                      id={notification.id}
+                      summary={`${text} (${formatRelative(notification.created_at, now)})`}
+                    />
                   ) : (
                     <span className={table.muted}>—</span>
                   )}

@@ -55,6 +55,7 @@ const workerDependenciesWithoutDatabase: WorkerDependencies = {
     maxAttempts: 3,
     retryBaseSeconds: 1,
     runBudgetMs: 5000,
+    sendTimeoutMs: 1000,
     sender: { send: notUsed },
   },
   retention: { limit: 10 },

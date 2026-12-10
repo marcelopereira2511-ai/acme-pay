@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import pg from "pg";
+import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import { setMerchantScope, setUserScope, withTransaction } from "../../src/db/tenant.ts";
 import {
   createLogSender,
@@ -787,6 +788,7 @@ describe("a run of e-mails, with its own options", () => {
         maxAttempts: DELIVERY_MAX_ATTEMPTS,
         retryBaseSeconds: 0,
         runBudgetMs: 60_000,
+        sendTimeoutMs: 2000,
         sender: createLogSender(),
         ...overrides,
       },
@@ -869,4 +871,139 @@ describe("a run of e-mails, with its own options", () => {
     expect(Object.keys(logged[0]?.detail ?? {})).toContain("email_id");
     await drainAll();
   });
+});
+
+describe("a sender that does not answer, or whose outcome cannot be written", () => {
+  test("is a failed attempt after the timeout, not a stalled run", async () => {
+    await drainAll();
+    const shop = await createShop();
+    await openFinding(shop);
+    const never = { send: () => new Promise<never>(() => undefined) };
+    const logged: string[] = [];
+
+    const started = Date.now();
+    const summary = await sendEmails(
+      env.systemPool,
+      {
+        limit: 100,
+        maxAttempts: DELIVERY_MAX_ATTEMPTS,
+        retryBaseSeconds: 0,
+        runBudgetMs: 60_000,
+        sendTimeoutMs: 300,
+        sender: never,
+      },
+      (_detail, message) => logged.push(message),
+    );
+
+    expect(summary).toMatchObject({ retried: 3, logged: 0, sent: 0 });
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(logged.every((message) => /could not be sent/i.test(message))).toBe(true);
+    await drainAll();
+  });
+
+  test("a failure to record a sent e-mail is not reported as a failed send, and it is sent again", async () => {
+    await drainAll();
+    const shop = await createShop();
+    await openFinding(shop);
+    await env.admin.query(
+      `CREATE FUNCTION refuse_the_outcome() RETURNS trigger LANGUAGE plpgsql AS
+       $$ BEGIN RAISE EXCEPTION 'the outcome cannot be written'; END $$`,
+    );
+    await env.admin.query(
+      `CREATE TRIGGER refuse_the_outcome BEFORE UPDATE ON email_outbox
+       FOR EACH ROW WHEN (NEW.status = 'logged') EXECUTE FUNCTION refuse_the_outcome()`,
+    );
+    const logged: string[] = [];
+    try {
+      await expect(
+        sendEmails(
+          env.systemPool,
+          {
+            limit: 100,
+            maxAttempts: DELIVERY_MAX_ATTEMPTS,
+            retryBaseSeconds: 0,
+            runBudgetMs: 60_000,
+            sendTimeoutMs: 2000,
+            sender: createLogSender(),
+          },
+          (_detail, message) => logged.push(message),
+        ),
+      ).rejects.toMatchObject({ message: expect.stringMatching(/outcome cannot be written/) });
+    } finally {
+      await env.admin.query("DROP TRIGGER refuse_the_outcome ON email_outbox");
+      await env.admin.query("DROP FUNCTION refuse_the_outcome()");
+    }
+
+    expect(logged.some((message) => /could not be sent/i.test(message))).toBe(false);
+    const stillPending = await env.admin.query(
+      `SELECT 1 FROM email_outbox o JOIN notifications n ON n.id = o.notification_id
+       WHERE n.merchant_id = $1 AND o.status = 'pending'`,
+      [shop.merchant.id],
+    );
+    expect(stillPending.rowCount).toBe(3);
+    await drainAll();
+  });
+});
+
+describe("a member removed at the moment an event is written", () => {
+  test("is waited for, and the other members are still told", async () => {
+    const shop = await createShop();
+    const payment = await createPayment(env, shop.developer);
+    const name = (await env.admin.query<{ n: string }>("SELECT current_database() AS n")).rows[0]
+      ?.n;
+    const url = new URL(inject("adminDatabaseUrl"));
+    url.pathname = `/${name}`;
+    const writer = new pg.Client({ connectionString: url.toString() });
+    await writer.connect();
+    const remover = await env.appPool.connect();
+    let outcome: unknown;
+    try {
+      await remover.query("BEGIN");
+      await setUserScope(remover, shop.owner.id);
+      await setMerchantScope(remover, shop.merchant.id);
+      await remover.query("DELETE FROM memberships WHERE merchant_id = $1 AND user_id = $2", [
+        shop.merchant.id,
+        shop.analyst.id,
+      ]);
+      const writing = writer
+        .query(
+          "INSERT INTO payment_reviews (payment_id, merchant_id, reason) VALUES ($1, $2, 'failed_but_paid')",
+          [payment.id, shop.merchant.id],
+        )
+        .then(
+          () => "written",
+          (error: unknown) => error,
+        );
+      let waiting = false;
+      for (let attempt = 0; attempt < 100 && !waiting; attempt += 1) {
+        await env.admin.query("SELECT pg_stat_clear_snapshot()");
+        const seen = await env.admin.query(
+          `SELECT 1 FROM pg_stat_activity
+           WHERE wait_event_type = 'Lock' AND datname = current_database()
+             AND query ILIKE 'INSERT INTO payment_reviews%'`,
+        );
+        waiting = (seen.rowCount ?? 0) >= 1;
+        if (!waiting) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      }
+      expect(waiting).toBe(true);
+      await remover.query("COMMIT");
+      outcome = await writing;
+    } finally {
+      remover.release();
+      await writer.end();
+    }
+
+    const told = await notificationsOf(shop.merchant, "review.opened");
+    const queued = await env.admin.query(
+      `SELECT 1 FROM email_outbox o JOIN notifications n ON n.id = o.notification_id
+       WHERE n.merchant_id = $1`,
+      [shop.merchant.id],
+    );
+    expect(outcome).toBe("written");
+    expect(recipients(told, shop)).toEqual(["admin", "owner"]);
+    expect(queued.rowCount).toBe(2);
+    await drainAll();
+  }, 20_000);
 });

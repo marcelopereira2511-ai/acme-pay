@@ -85,6 +85,7 @@ await runService(loadWorkerConfig, (config) => {
       maxAttempts: config.EMAIL_MAX_ATTEMPTS,
       retryBaseSeconds: config.EMAIL_RETRY_BASE_SECONDS,
       runBudgetMs: config.EMAIL_RUN_BUDGET_MS,
+      sendTimeoutMs: config.EMAIL_SEND_TIMEOUT_MS,
       // No mail provider is configured (ADR 0042): the e-mails are written to the log.
       sender: createLogSender(),
     },

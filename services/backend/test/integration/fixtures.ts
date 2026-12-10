@@ -484,6 +484,7 @@ async function build(
       maxAttempts: DELIVERY_MAX_ATTEMPTS,
       retryBaseSeconds: 0,
       runBudgetMs: 60_000,
+      sendTimeoutMs: 2000,
       sender: {
         send: (message, log) => emailSender.send(message, log),
       },

@@ -23,7 +23,9 @@ export type EmailLog = (detail: Record<string, unknown>, message: string) => voi
  * The seam to a mail provider (ADR 0042). None is configured: the sender that exists writes the
  * message to the log and says `logged`, so the outbox never claims an e-mail that went to nobody.
  * A real sender would resolve the address from `userId` at the identity provider and return `sent`;
- * one that throws is retried.
+ * one that throws, or does not answer within the send timeout, is retried. Delivery is at least once:
+ * a worker that dies after the provider took the message and before the outcome is committed sends
+ * it again, so a real sender passes `message.id` to the provider as an idempotency key.
  */
 export interface EmailSender {
   send(message: EmailMessage, log: EmailLog): Promise<EmailOutcome>;
@@ -51,6 +53,8 @@ export interface EmailOptions {
   readonly retryBaseSeconds: number;
   /** How long a run may go on starting new sends. */
   readonly runBudgetMs: number;
+  /** How long one send may take. The row stays locked while it does, so it is bounded. */
+  readonly sendTimeoutMs: number;
   readonly sender: EmailSender;
 }
 
@@ -102,23 +106,9 @@ async function sendNext(
     if (due === undefined) {
       return "empty";
     }
+    let outcome: EmailOutcome;
     try {
-      const outcome = await options.sender.send(
-        {
-          id: due.id,
-          kind: due.kind,
-          ref: due.ref,
-          merchantId: due.merchant_id,
-          userId: due.user_id,
-        },
-        log,
-      );
-      await client.query("UPDATE email_outbox SET status = $2, attempts = $3 WHERE id = $1", [
-        due.id,
-        outcome,
-        due.attempts + 1,
-      ]);
-      return outcome;
+      outcome = await sendWithin(options, due, log);
     } catch (error) {
       log({ email_id: due.id, ...describeError(error) }, "e-mail could not be sent");
       const attempts = due.attempts + 1;
@@ -136,7 +126,42 @@ async function sendNext(
       );
       return isLast ? "failed" : "retried";
     }
+    // Outside the try: a failure to write the outcome is the database's, not a failed send.
+    await client.query("UPDATE email_outbox SET status = $2, attempts = $3 WHERE id = $1", [
+      due.id,
+      outcome,
+      due.attempts + 1,
+    ]);
+    return outcome;
   });
+}
+
+/** The sender's answer, or a rejection if it does not give one in time. */
+async function sendWithin(options: EmailOptions, due: Due, log: EmailLog): Promise<EmailOutcome> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("the e-mail sender did not answer in time")),
+      options.sendTimeoutMs,
+    );
+  });
+  try {
+    return await Promise.race([
+      options.sender.send(
+        {
+          id: due.id,
+          kind: due.kind,
+          ref: due.ref,
+          merchantId: due.merchant_id,
+          userId: due.user_id,
+        },
+        log,
+      ),
+      timeout,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**

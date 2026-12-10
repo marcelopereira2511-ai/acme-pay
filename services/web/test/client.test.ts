@@ -1095,6 +1095,14 @@ describe("the notification calls", () => {
     expect(await getUnreadCount(MERCHANT_ID)).toBe(7);
   });
 
+  it("gives up on the count when the API is slow: the request carries a timeout", async () => {
+    const calls = capture({ data: { count: 1 } });
+
+    await getUnreadCount(MERCHANT_ID);
+
+    expect(calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
+  });
+
   it("does not accept a count that is not a number", async () => {
     capture({ data: { count: "7" } });
 

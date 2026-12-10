@@ -18,14 +18,13 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const params = await searchParams;
   const cursor = typeof params.cursor === "string" ? params.cursor : undefined;
   const page = await listNotifications(merchant.merchant_id, cursor);
-  const unread = page.data.filter((notification) => notification.read_at === null).length;
 
   return (
     <NotificationsStatus>
       <PageHeader
         title="Notifications"
         description="What needs your attention for this merchant: a payment to check, provider events or webhook deliveries that failed. Each is shown once until you read it, and kept for 90 days. An e-mail is queued for each, but no mail provider is set up yet, so none is sent: they are written to the service's log."
-        actions={<MarkAllButton merchantId={merchant.merchant_id} unread={unread} />}
+        actions={<MarkAllButton merchantId={merchant.merchant_id} />}
       />
       <Card flush>
         {page.data.length === 0 ? (

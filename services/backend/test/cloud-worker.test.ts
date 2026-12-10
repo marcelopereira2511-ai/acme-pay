@@ -446,6 +446,7 @@ describe("the limits of a run of e-mails", () => {
       EMAIL_RUN_BUDGET_MS: 15_000,
       EMAIL_MAX_ATTEMPTS: 5,
       EMAIL_RETRY_BASE_SECONDS: 30,
+      EMAIL_SEND_TIMEOUT_MS: 10_000,
     });
   });
 
@@ -454,10 +455,18 @@ describe("the limits of a run of e-mails", () => {
     ["EMAIL_BATCH_SIZE", "501"],
     ["EMAIL_RUN_BUDGET_MS", "999"],
     ["EMAIL_RUN_BUDGET_MS", "55001"],
+    ["EMAIL_SEND_TIMEOUT_MS", "499"],
+    ["EMAIL_SEND_TIMEOUT_MS", "30001"],
     ["EMAIL_MAX_ATTEMPTS", "0"],
     ["EMAIL_MAX_ATTEMPTS", "21"],
     ["EMAIL_RETRY_BASE_SECONDS", "0"],
   ])("refuse %s=%s", (name, value) => {
     expect(() => loadWorkerConfig({ ...worker, [name]: value })).toThrow(name);
+  });
+
+  test("refuse a run that could outlast the scheduler's wait", () => {
+    expect(() => loadWorkerConfig({ ...worker, EMAIL_RUN_BUDGET_MS: "50000" })).toThrow(
+      "EMAIL_RUN_BUDGET_MS",
+    );
   });
 });

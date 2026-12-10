@@ -44,12 +44,13 @@ export function MarkReadButton({ merchantId, id, summary }: RowProps) {
 
 type AllProps = {
   merchantId: string;
-  /** How many are unread on this page: the button is for when there are some. */
-  unread: number;
 };
 
-/** Marks everything the person was told of, for this merchant, read. */
-export function MarkAllButton({ merchantId, unread }: AllProps) {
+/**
+ * Marks everything the person was told of, for this merchant, read: all of it, not only the page
+ * shown, so it is always available (the unread ones may be on an older page).
+ */
+export function MarkAllButton({ merchantId }: AllProps) {
   const { run, pending, error } = useAction();
   return (
     <div className={styles.cell}>
@@ -57,14 +58,12 @@ export function MarkAllButton({ merchantId, unread }: AllProps) {
         type="button"
         variant="secondary"
         size="sm"
-        aria-disabled={pending || unread === 0}
+        aria-disabled={pending}
         onClick={() =>
-          unread === 0
-            ? undefined
-            : run(() => markAllNotificationsRead(merchantId), {
-                said: "All notifications marked as read.",
-                focusWhenGone: [NOTIFICATIONS_TABLE_ID],
-              })
+          run(() => markAllNotificationsRead(merchantId), {
+            said: "All notifications marked as read.",
+            focusWhenGone: [NOTIFICATIONS_TABLE_ID],
+          })
         }
       >
         Mark all as read
