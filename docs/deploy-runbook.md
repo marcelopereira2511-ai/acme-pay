@@ -12,14 +12,21 @@ Os passos marcados **(dono)** mexem na conta Google Cloud ou no Stripe/Supabase 
     e o alerta `member_removed` (métrica e política).
   - Alterar: `api` e `worker` ganham `WEBHOOK_SIGNING_KEY` (lida desse segredo, versão `latest`); `web` perde
     `SECRETS_REFRESHED_AT` e ganha `SITE_URL`.
-- As migrações `0001` a `0020` correram sem erro como dono **sem superutilizador** num Postgres descartável (revisão da 0021); a
-  `0021` também. No Cloud SQL o `migrator` está em `cloudsqlsuperuser`, que não é igual: a primeira aplicação lá é o teste que falta
-  para as migrações `0012`, `0013`, `0018` e `0019` (as políticas do dono).
+- Um `plan` só com os alvos do passo 3 (o segredo e os três serviços) dá **3 a criar e 3 a alterar**, e a sintaxe do PowerShell
+  abaixo foi testada nesse `plan`.
+- A revisão da migração `0021` correu as migrações `0001` a `0021` como dono **sem superutilizador** num Postgres descartável, sem
+  erro. No Cloud SQL o `migrator` está em `cloudsqlsuperuser`, que não é igual: a primeira aplicação lá é o teste que falta para as
+  migrações `0012`, `0013`, `0018` e `0019` (as políticas do dono).
 - A CI do `main` está verde; os quatro contentores são construídos pelo próprio workflow `deploy`.
 
-## A ordem importa
+## A ordem importa, por duas razões
 
-Um serviço do Cloud Run que lê um segredo **sem nenhuma versão** não arranca. Por isso o segredo e o seu valor vêm primeiro.
+1. Um serviço do Cloud Run que lê um segredo **sem nenhuma versão** não arranca: o segredo e o seu valor vêm primeiro.
+2. A imagem nova da `api` e do `worker` **exige** a variável `WEBHOOK_SIGNING_KEY` ao arrancar na nuvem
+   (`requireWebhookSigningKeyInCloud`, sem valor por defeito). Os serviços atuais não a têm até o Terraform a pôr. Se o workflow
+   `deploy` correr antes, `gcloud run deploy acme-pay-api` cria uma revisão que crasha, o ciclo pára aí com as migrações já aplicadas
+   e os outros serviços por trocar. Por isso a variável é ligada **antes** do deploy (passo 3) e as tarefas agendadas **depois**
+   (passo 5).
 
 ### 1. Criar o segredo **(dono)**
 
@@ -35,37 +42,57 @@ Deve mostrar só o segredo `webhook-signing-key` e as suas permissões a criar (
 ### 2. Dar-lhe um valor **(dono)**
 
 A chave tem de ser **base64 canónico de pelo menos 32 bytes, sem nenhum carácter a mais**. Um `\n` no fim faz o serviço recusar
-arrancar (`requireWebhookSigningKeyInCloud`). Por isso não se cria com `echo` nem com um pipe do PowerShell: gera-se, copia-se e cola-se
-na consola.
+arrancar. Por isso não se cria com `echo` nem com um pipe do PowerShell: gera-se, copia-se e cola-se na consola.
 
 ```powershell
 Set-Clipboard -Value ([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)))
 ```
 
 Depois: Google Cloud, Security, Secret Manager, `webhook-signing-key`, **New version**, colar (Ctrl+V), guardar. Não colar o valor em
-mais lado nenhum e não o mostrar no chat.
+mais lado nenhum e não o mostrar no chat. Logo a seguir, limpar a área de transferência:
 
-### 3. Correr o workflow `deploy` **(dono)**
+```powershell
+Set-Clipboard -Value $null
+```
+
+(Se o histórico do Windows, Win+V, estiver ligado, apagar também o item dessa lista.)
+
+### 3. Ligar a variável aos serviços **(dono)**
+
+```powershell
+terraform plan "-var-file=prod.tfvars" '-target=module.service[\"api\"]' '-target=module.service[\"worker\"]' '-target=module.service[\"web\"]'
+terraform apply "-var-file=prod.tfvars" '-target=module.service[\"api\"]' '-target=module.service[\"worker\"]' '-target=module.service[\"web\"]'
+```
+
+O `plan` deve mostrar **0 a criar e 3 a alterar** (`api`, `worker`, `web`). O Terraform não toca na imagem nem no tráfego destes
+serviços (`ignore_changes` em `modules/cloud_run/main.tf`): só cria revisões novas da imagem antiga com a variável a mais, que
+ela ignora.
+
+### 4. Correr o workflow `deploy` **(dono)**
 
 GitHub, o repositório, Actions, `deploy`, _Run workflow_ no `main`; depois abrir a execução, _Review deployments_ e aprovar
 `production`. O workflow constrói as quatro imagens, **corre as migrações** (`acme-pay-migrate`) e só depois troca os serviços.
 
 - Se a migração falhar, **os serviços não são trocados** e ficam como estão. Ler o registo do job `acme-pay-migrate` e parar; não
   se repete às cegas.
-- O `main` já traz as migrações `0011` a `0021`.
+- O `main` traz as migrações `0011` a `0021`.
 
-### 4. Aplicar o resto do Terraform **(dono)**
+### 5. Aplicar o resto do Terraform **(dono)**
 
 ```powershell
-terraform plan "-var-file=prod.tfvars"   # deve mostrar 4 a criar (2 tarefas, a métrica e a política do alerta) e 3 a alterar (api, web, worker)
+terraform plan "-var-file=prod.tfvars"   # deve mostrar 4 a criar (2 tarefas, a métrica e a política do alerta) e 0 a alterar
 terraform apply "-var-file=prod.tfvars"
 ```
 
 As tarefas agendadas `deliveries` e `emails` correm **todos os minutos**; só devem existir depois de o worker novo estar no ar
-(passo 3), senão chamam uma rota que a versão antiga não tem. O custo é de poucos cêntimos por mês (o Cloud Scheduler cobra
-pouco por cada tarefa acima das gratuitas; confirmar na página de preços da Google antes de contar com um número).
+(passo 4), senão chamam uma rota que a versão antiga não tem.
 
-### 5. Stripe **(dono)**
+**Custo.** O Cloud Scheduler tem um número de tarefas gratuitas por conta e cobra o resto. A nuvem já tem cinco tarefas
+(`inbox`, `outbox`, `reconcile`, `retention` e o gatilho do dbt), por isso estas duas somam-se às que já são pagas. É pouco, e sai
+do crédito de 90 dias, mas **o preço não foi confirmado**: vê-o na página de preços da Google antes de contar com um número, dada a
+regra de custo zero.
+
+### 6. Stripe **(dono)**
 
 O endpoint de webhooks que criaste no Stripe foi feito com os 7 tipos de então. O worker trata agora mais cinco, e **sem isto as
 disputas nunca chegam à nuvem**. Workbench, Webhooks, o destino "Acme", _Edit destination_, acrescentar:
@@ -80,32 +107,35 @@ A lista completa de eventos a receber é:
 
 Na nuvem `STRIPE_API_BASE_URL` **não se define** (a API usa sempre o sandbox do Stripe).
 
-### 6. Supabase **(dono)**
+### 7. Supabase e o teu comerciante **(dono)**
 
-- Authentication, URL Configuration: acrescentar o endereço do dashboard aos _Redirect URLs_
-  (o endereço do dashboard; o CLAUDE.md regista `https://acme-pay-web-58049258118.europe-west4.run.app`, e o `plan` põe o mesmo
-  endereço em `SITE_URL`: confirma que coincidem). É preciso para os links por e-mail
-  (repor a palavra-passe, convites); o login por palavra-passe não depende disto.
-- O registo na base da nuvem **não precisa de SQL**: depois de entrares, a página `/no-merchant` deixa criar o teu comerciante e
-  ficas dono dele (A5). A base está vazia.
+- Authentication, URL Configuration: acrescentar o endereço do dashboard aos _Redirect URLs_. O CLAUDE.md regista
+  `https://acme-pay-web-58049258118.europe-west4.run.app`, e o `plan` põe um endereço em `SITE_URL`: confirma que coincidem. É
+  preciso para os links por e-mail (repor a palavra-passe, convites); o login por palavra-passe não depende disto.
+- O registo na base da nuvem **não precisa de SQL**, mas tem passos: entrar com a tua conta; **aceitar os termos** (`/terms`, o
+  `/no-merchant` leva lá primeiro e a API recusa criar o comerciante antes); se a conta ainda não tem autenticador, a aplicação
+  manda configurá-lo (a tua já tem). Depois, em `/no-merchant`, criar o teu comerciante: ficas dono dele (A5). A base está vazia.
 
 ## Verificar que ficou bem
 
 1. Os serviços respondem: `/healthz` da web (200); a API sem token dá 401; o receiver com assinatura errada dá 400.
 2. No Cloud Run, a revisão mais recente de `api`, `worker` e `web` está `Ready` (se `api` ou `worker` não arrancam, ver primeiro o
-   valor do segredo do passo 2).
+   valor do segredo do passo 2 e se o passo 3 foi feito antes do deploy).
 3. O job `acme-pay-migrate` terminou com sucesso e a tabela `disputes` existe.
 4. O Cloud Scheduler mostra `deliveries` e `emails` com a última execução a 200.
-5. Fazer login, criar o comerciante, criar um pagamento de 12,00 € e pagá-lo com o cartão de teste. Deve ficar `Paid` em segundos
-   (o webhook chegou). Depois seguir `docs/guided-tour.md`.
+5. Fazer login, aceitar os termos, criar o comerciante, criar um pagamento de 12,00 € e pagá-lo com o cartão de teste. Deve ficar
+   `Paid` em segundos (o webhook chegou). Depois seguir `docs/guided-tour.md`.
 
 ## Se correr mal
 
 - **Um serviço novo não arranca:** o Cloud Run mantém a revisão anterior a servir. Ver o registo da revisão que falhou; o motivo
-  habitual é o segredo do passo 2 sem versão ou com um carácter a mais.
+  habitual é o segredo do passo 2 sem versão, com um carácter a mais, ou a variável do passo 3 por ligar.
 - **Voltar atrás num serviço:** Cloud Run, o serviço, _Revisions_, mandar 100 % do tráfego para a anterior.
 - **Migrações:** só andam para a frente. A `0021` não se desfaz depois de existirem disputas `du_`.
-- **Desfazer o segredo:** desativar a versão no Secret Manager (`gcloud secrets versions disable`); não a apagar.
+- **A chave de assinatura não se roda nem se desativa depois de existirem endpoints:** os segredos que o dashboard já mostrou
+  derivam dela (ADR 0041), e uma chave diferente invalida-os todos; desativar a única versão impede a `api` e o `worker` de
+  arrancarem na revisão seguinte. Se o valor estiver errado **antes** de haver endpoints, cria-se uma versão nova com o valor certo
+  e desativa-se a errada (`gcloud secrets versions disable <versão> --secret=webhook-signing-key`).
 
 ## No fim da vida da nuvem
 
