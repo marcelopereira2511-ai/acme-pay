@@ -3,13 +3,17 @@ import {
   type CreateProviderPayment,
   type CreateProviderRefund,
   type PaymentProvider,
+  type ProviderDispute,
   type ProviderPayment,
   type ProviderRefund,
   ProviderRejectedError,
   ProviderUnavailableError,
 } from "./provider.ts";
 import {
+  DISPUTE_ID,
+  disputeToProviderDispute,
   REFUND_ID,
+  readDispute,
   readRefund,
   readSession,
   refundToProviderRefund,
@@ -240,6 +244,33 @@ export function createStripeProvider(options: StripeOptions): PaymentProvider {
       }
       try {
         return toProviderRefund(await client.refunds.retrieve(providerRefundId));
+      } catch (error) {
+        throw toProviderError(error, [HTTP_BAD_REQUEST, HTTP_NOT_FOUND]);
+      }
+    },
+
+    async getDispute(providerDisputeId: string): Promise<ProviderDispute> {
+      if (!DISPUTE_ID.test(providerDisputeId)) {
+        throw new ProviderRejectedError("not a dispute id");
+      }
+      try {
+        const dispute = readDispute(await client.disputes.retrieve(providerDisputeId));
+        if (dispute === undefined) {
+          throw new ProviderUnavailableError(
+            "provider returned a dispute in an unexpected shape",
+            false,
+          );
+        }
+        // A dispute names a payment intent; ours are checkout sessions, so the session is looked up.
+        let providerPaymentId: string | undefined;
+        if (dispute.payment_intent !== null && dispute.payment_intent !== undefined) {
+          const sessions = await client.checkout.sessions.list({
+            payment_intent: dispute.payment_intent,
+            limit: 2,
+          });
+          providerPaymentId = sessions.data.find((session) => TEST_SESSION_ID.test(session.id))?.id;
+        }
+        return disputeToProviderDispute(dispute, providerPaymentId);
       } catch (error) {
         throw toProviderError(error, [HTTP_BAD_REQUEST, HTTP_NOT_FOUND]);
       }

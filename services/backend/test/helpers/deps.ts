@@ -20,6 +20,7 @@ export const unusedProvider: PaymentProvider = {
   createRefund: notUsed,
   getRefund: notUsed,
   findRefund: notUsed,
+  getDispute: notUsed,
 };
 
 export function testConfig(env: Record<string, string> = {}): Config {

@@ -1,5 +1,5 @@
 import type { FastifyReply } from "fastify";
-import type { ProviderRefundStatus } from "../payments/provider.ts";
+import type { ProviderDisputeStatus, ProviderRefundStatus } from "../payments/provider.ts";
 import type { ProviderStatus } from "../payments/state.ts";
 import type { WebhookEmitter } from "./webhooks.ts";
 
@@ -32,10 +32,23 @@ export interface SimulatedRefund {
   status: ProviderRefundStatus;
 }
 
+export interface SimulatedDispute {
+  readonly id: string;
+  readonly paymentIntent: string;
+  readonly amount: number;
+  readonly currency: string;
+  readonly reason: string;
+  readonly created: number;
+  /** Seconds since the epoch, as at Stripe. */
+  readonly dueBy: number;
+  status: ProviderDisputeStatus;
+}
+
 /** Everything the simulator remembers. In memory: a restart forgets it all. */
 export interface SimulatorState {
   readonly sessions: Map<string, SimulatedSession>;
   readonly refunds: Map<string, SimulatedRefund>;
+  readonly disputes: Map<string, SimulatedDispute>;
   readonly emitter: WebhookEmitter;
   /** The status the next refunds are created with. */
   nextRefundStatus: ProviderRefundStatus;
@@ -103,5 +116,21 @@ export function representRefund(refund: SimulatedRefund): unknown {
     status: refund.status,
     metadata: refund.metadata,
     created: refund.created,
+  };
+}
+
+/** A dispute as Stripe puts it in an event, with the evidence a customer's details would sit in. */
+export function representDispute(dispute: SimulatedDispute): unknown {
+  return {
+    id: dispute.id,
+    object: "dispute",
+    amount: dispute.amount,
+    currency: dispute.currency,
+    reason: dispute.reason,
+    status: dispute.status,
+    payment_intent: dispute.paymentIntent,
+    evidence: { customer_name: "A Customer", customer_email_address: "customer@example.com" },
+    evidence_details: { due_by: dispute.dueBy },
+    created: dispute.created,
   };
 }

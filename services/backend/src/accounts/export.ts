@@ -16,12 +16,14 @@ export interface AccountExport {
   /** What was done to the person (a role changed, say), without saying by whom. */
   readonly actions_about_you: readonly unknown[];
   readonly refunds_requested: readonly unknown[];
+  readonly payouts_requested: readonly unknown[];
   /** What the person was told of (a kind and what it was about), newest first. */
   readonly notifications: readonly unknown[];
   readonly truncated: {
     readonly actions: boolean;
     readonly actions_about_you: boolean;
     readonly refunds_requested: boolean;
+    readonly payouts_requested: boolean;
     readonly notifications: boolean;
   };
   readonly notes: readonly string[];
@@ -92,6 +94,11 @@ export async function collectExport(
      FROM refunds WHERE created_by = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
     [userId, EXPORT_LIST_LIMIT + 1],
   );
+  const payouts = await client.query(
+    `SELECT id, merchant_id, amount_minor, currency, created_at
+     FROM payouts WHERE created_by = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
+    [userId, EXPORT_LIST_LIMIT + 1],
+  );
   const notifications = await client.query(
     `SELECT merchant_id, kind, ref, created_at, read_at FROM notifications
      WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
@@ -100,6 +107,7 @@ export async function collectExport(
   const cutActions = bounded(actions.rows);
   const cutAboutYou = bounded(aboutYou.rows);
   const cutRefunds = bounded(refunds.rows);
+  const cutPayouts = bounded(payouts.rows);
   const cutNotifications = bounded(notifications.rows);
   return {
     user_id: userId,
@@ -111,11 +119,13 @@ export async function collectExport(
     actions: cutActions.rows,
     actions_about_you: cutAboutYou.rows,
     refunds_requested: cutRefunds.rows,
+    payouts_requested: cutPayouts.rows,
     notifications: cutNotifications.rows,
     truncated: {
       actions: cutActions.cut,
       actions_about_you: cutAboutYou.cut,
       refunds_requested: cutRefunds.cut,
+      payouts_requested: cutPayouts.cut,
       notifications: cutNotifications.cut,
     },
     notes: NOTES,

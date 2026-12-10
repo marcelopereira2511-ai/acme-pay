@@ -1,6 +1,6 @@
 import Stripe from "stripe";
 import { z } from "zod";
-import { readRefund, readSession } from "./stripe-shapes.ts";
+import { readDispute, readRefund, readSession } from "./stripe-shapes.ts";
 
 const MS_PER_SECOND = 1000;
 const MAX_TYPE_LENGTH = 100;
@@ -76,6 +76,21 @@ function minimise(object: Readonly<Record<string, unknown>>): StoredEventPayload
           refund_id: refund.metadata?.refund_id ?? null,
           payment_id: refund.metadata?.payment_id ?? null,
         },
+      },
+    };
+  }
+  // A dispute's evidence can hold the customer's name, e-mail and address: none of it is kept.
+  const dispute = readDispute(object);
+  if (dispute !== undefined) {
+    return {
+      object: {
+        id: dispute.id,
+        object: "dispute",
+        status: dispute.status,
+        amount: dispute.amount,
+        currency: dispute.currency,
+        reason: dispute.reason,
+        payment_intent: dispute.payment_intent ?? null,
       },
     };
   }

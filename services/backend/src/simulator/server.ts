@@ -4,6 +4,7 @@ import { z } from "zod";
 import { PROVIDER_STATUSES, type ProviderStatus } from "../payments/state.ts";
 import type { Config } from "../shared/config.ts";
 import { buildServer } from "../shared/server.ts";
+import { registerDisputeApi, registerDisputeSimulation } from "./disputes.ts";
 import { registerRefundApi, registerRefundSimulation } from "./refunds.ts";
 import {
   problem,
@@ -86,6 +87,7 @@ export function buildSimulatorServer(
   const state: SimulatorState = {
     sessions: new Map(),
     refunds: new Map(),
+    disputes: new Map(),
     emitter: createWebhookEmitter(options.webhook),
     nextRefundStatus: "succeeded",
   };
@@ -154,7 +156,21 @@ export function buildSimulatorServer(
         return representSession(session);
       });
 
+      // Stripe's list, filtered by payment intent: how a dispute's payment is found.
+      api.get<{ Querystring: { payment_intent?: string } }>(
+        "/checkout/sessions",
+        async (request) => ({
+          object: "list",
+          url: "/v1/checkout/sessions",
+          has_more: false,
+          data: [...state.sessions.values()]
+            .filter((session) => session.paymentIntent === request.query.payment_intent)
+            .map(representSession),
+        }),
+      );
+
       registerRefundApi(api, state);
+      registerDisputeApi(api, state);
     },
     { prefix: "/v1" },
   );
@@ -242,6 +258,7 @@ export function buildSimulatorServer(
   });
 
   registerRefundSimulation(app, state);
+  registerDisputeSimulation(app, state);
 
   app.get("/simulate/payments", async () => ({ count: state.sessions.size }));
 

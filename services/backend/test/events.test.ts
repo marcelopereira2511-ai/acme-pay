@@ -75,6 +75,38 @@ describe("webhook signature", () => {
     });
   });
 
+  test("keeps a dispute's id, status and amount and drops the evidence the customer's details sit in", () => {
+    const body = eventBody({
+      type: "charge.dispute.created",
+      data: {
+        object: {
+          id: "dp_1",
+          object: "dispute",
+          status: "needs_response",
+          amount: 1050,
+          currency: "eur",
+          reason: "fraudulent",
+          payment_intent: "pi_1",
+          evidence: { customer_name: "A Customer", customer_email_address: "customer@example.com" },
+          evidence_details: { due_by: 1_800_000_000 },
+          charge: "ch_1",
+        },
+      },
+    });
+
+    const result = verify(body, signWebhook(body, SECRET, NOW));
+
+    expect(result.kind === "verified" && result.event.payload.object).toEqual({
+      id: "dp_1",
+      object: "dispute",
+      status: "needs_response",
+      amount: 1050,
+      currency: "eur",
+      reason: "fraudulent",
+      payment_intent: "pi_1",
+    });
+  });
+
   test("keeps only id and kind of an object it does not act on", () => {
     const body = eventBody({
       type: "customer.created",

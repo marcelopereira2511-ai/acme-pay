@@ -12,7 +12,11 @@ import {
 } from "../../src/auth/identity-admin.ts";
 import type { Role } from "../../src/auth/roles.ts";
 import { createPool } from "../../src/db/pool.ts";
-import type { PaymentProvider, ProviderRefundStatus } from "../../src/payments/provider.ts";
+import type {
+  PaymentProvider,
+  ProviderDisputeStatus,
+  ProviderRefundStatus,
+} from "../../src/payments/provider.ts";
 import type { ProviderStatus } from "../../src/payments/state.ts";
 import { createStripeProvider } from "../../src/payments/stripe.ts";
 import { loadConfig } from "../../src/shared/config.ts";
@@ -77,6 +81,13 @@ export interface TestSimulator {
   setNextRefundStatus: (status: ProviderRefundStatus) => Promise<void>;
   /** What later became of a refund. */
   setRefundStatus: (providerRefundId: string, status: ProviderRefundStatus) => Promise<void>;
+  /** The customer's bank disputes a paid payment; answers with the provider's dispute id. */
+  openDispute: (
+    providerPaymentId: string,
+    options?: { amount?: number; status?: ProviderDisputeStatus },
+  ) => Promise<string>;
+  /** What later became of a dispute. */
+  setDisputeStatus: (providerDisputeId: string, status: ProviderDisputeStatus) => Promise<void>;
   /** Holds notifications back, or sends each more than once. */
   setDelivery: (delivery: {
     mode: "immediate" | "held" | "dropped";
@@ -296,6 +307,11 @@ function simulatorClient(simulatorUrl: string): TestSimulator {
     },
     setRefundStatus: async (id, status) => {
       await call(`/simulate/refunds/${id}/status`, { status });
+    },
+    openDispute: async (id, options = {}) =>
+      ((await call(`/simulate/payments/${id}/dispute`, options)) as { id: string }).id,
+    setDisputeStatus: async (id, status) => {
+      await call(`/simulate/disputes/${id}/status`, { status });
     },
     setDelivery: async ({ mode, duplicates = 0 }) => {
       await call("/simulate/webhooks/delivery", { mode, duplicates });

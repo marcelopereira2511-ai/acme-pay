@@ -25,6 +25,7 @@ const provider: PaymentProvider = {
   createRefund: notUsed,
   getRefund: notUsed,
   findRefund: notUsed,
+  getDispute: notUsed,
 };
 
 const webhooksDependenciesWithoutDatabase: WebhooksDependencies = {
