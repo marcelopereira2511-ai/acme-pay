@@ -13,10 +13,12 @@ import {
   BellIcon,
   CardIcon,
   ChartIcon,
+  ChatIcon,
   FlagIcon,
   InboxIcon,
   PlugIcon,
   ShieldIcon,
+  TableIcon,
   UsersIcon,
 } from "../ui/icons";
 import styles from "./Nav.module.css";
@@ -37,6 +39,8 @@ const ITEMS: readonly NavItem[] = [
   { href: "/inbox", label: "Webhooks", icon: <InboxIcon /> },
   { href: "/endpoints", label: "Endpoints", icon: <PlugIcon />, visibleTo: canManageEndpoints },
   { href: "/reviews", label: "Review queue", icon: <FlagIcon />, visibleTo: canSeeReviews },
+  { href: "/support", label: "Support assistant", icon: <ChatIcon /> },
+  { href: "/reports", label: "Ask the data", icon: <TableIcon /> },
   { href: "/evals", label: "Agent evals", icon: <ChartIcon /> },
   { href: "/team", label: "Team", icon: <UsersIcon />, visibleTo: canReadTeam },
   { href: "/audit", label: "Audit log", icon: <ShieldIcon />, visibleTo: canSeeAudit },

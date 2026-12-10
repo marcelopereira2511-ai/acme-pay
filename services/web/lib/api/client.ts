@@ -39,10 +39,14 @@ import {
   paymentSchema,
   pendingInvitationSchema,
   type RefundReason,
+  type ReportAnswer,
   type Review,
   ROLES,
   type Role,
+  reportAnswerSchema,
   reviewSchema,
+  type SupportAnswer,
+  supportAnswerSchema,
   type TeamMember,
   teamMemberSchema,
   type WebhookDelivery,
@@ -357,6 +361,8 @@ interface Mutation {
   readonly merchantId?: string;
   /** Use this access token instead of reading the session's cookies (see postAuthenticatorRecovery). */
   readonly token?: string;
+  /** Gives up after this long. Unset: the usual time for a change. */
+  readonly timeoutMs?: number;
 }
 
 /**
@@ -377,7 +383,7 @@ async function exchange(request: Mutation): Promise<Response | "network"> {
       },
       body: request.body === undefined ? undefined : JSON.stringify(request.body),
       cache: "no-store",
-      signal: AbortSignal.timeout(MUTATION_TIMEOUT_MS),
+      signal: AbortSignal.timeout(request.timeoutMs ?? MUTATION_TIMEOUT_MS),
     });
   } catch {
     return "network";
@@ -448,6 +454,65 @@ async function mutateForSecret(request: Mutation): Promise<SecretResult> {
         secretVersion: parsed.data.data.secret_version,
       }
     : { ok: false, status: 0, code: "unreadable" };
+}
+
+/** What the API said to a question for an assistant. Only the status and the code are kept on a refusal. */
+export type AskResult<Answer> =
+  | { readonly ok: true; readonly answer: Answer }
+  | { readonly ok: false; readonly status: number; readonly code: string };
+
+// A model can take a while (the API itself waits 30 s for the agents service).
+const ASK_TIMEOUT_MS = 45_000;
+
+const answerEnvelope = <Answer>(schema: z.ZodType<Answer>) => z.object({ data: schema });
+
+/**
+ * Puts a question to an assistant as the signed-in person, for a merchant. The answer is read against
+ * its shape and handed on only if it is one; nothing the API wrote on a refusal is kept but its code.
+ */
+async function ask<Answer>(
+  path: string,
+  merchantId: string,
+  question: string,
+  schema: z.ZodType<Answer>,
+): Promise<AskResult<Answer>> {
+  if (usePreviewFixtures) {
+    return { ok: false, status: 0, code: "preview_unavailable" };
+  }
+  const response = await exchange({
+    method: "POST",
+    path,
+    body: { question },
+    merchantId,
+    timeoutMs: ASK_TIMEOUT_MS,
+  });
+  if (response === "network") {
+    return { ok: false, status: 0, code: "network" };
+  }
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    return { ok: false, status: response.status, code: errorCodeOf(body) };
+  }
+  const parsed = answerEnvelope(schema).safeParse(body);
+  return parsed.success
+    ? { ok: true, answer: parsed.data.data }
+    : { ok: false, status: 0, code: "unreadable" };
+}
+
+/** Asks the support assistant. It reads payments as the person asking. */
+export function postSupportQuestion(
+  merchantId: string,
+  question: string,
+): Promise<AskResult<SupportAnswer>> {
+  return ask("/support/questions", merchantId, question, supportAnswerSchema);
+}
+
+/** Asks the data a question in words: the API checks and runs the query the model proposes. */
+export function postReportQuestion(
+  merchantId: string,
+  question: string,
+): Promise<AskResult<ReportAnswer>> {
+  return ask("/reports/questions", merchantId, question, reportAnswerSchema);
 }
 
 /** Makes a merchant for the signed-in person. The API decides everything but the name. */

@@ -25,6 +25,8 @@ describe("the main navigation", () => {
         "Webhooks",
         "Endpoints",
         "Review queue",
+        "Support assistant",
+        "Ask the data",
         "Agent evals",
         "Team",
         "Audit log",
@@ -42,6 +44,8 @@ describe("the main navigation", () => {
         "Notifications",
         "Webhooks",
         "Review queue",
+        "Support assistant",
+        "Ask the data",
         "Agent evals",
       ]);
     },
@@ -52,7 +56,14 @@ describe("the main navigation", () => {
     (role) => {
       render(<Nav role={role} />);
 
-      expect(names()).toEqual(["Payments", "Notifications", "Webhooks", "Agent evals"]);
+      expect(names()).toEqual([
+        "Payments",
+        "Notifications",
+        "Webhooks",
+        "Support assistant",
+        "Ask the data",
+        "Agent evals",
+      ]);
     },
   );
 });

@@ -150,3 +150,17 @@ export const BellIcon = (p: IconProps) => (
     <path d="M10 21h4" />
   </Base>
 );
+
+export const ChatIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M4 5h16v11H9l-5 4V5Z" />
+  </Base>
+);
+
+export const TableIcon = (p: IconProps) => (
+  <Base {...p}>
+    <path d="M4 5h16v14H4V5Z" />
+    <path d="M4 10h16" />
+    <path d="M10 5v14" />
+  </Base>
+);

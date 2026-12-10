@@ -755,7 +755,7 @@ describe("an address that is long only once it is normalised", () => {
   test("is a 422 on create and on change, never a 500", async () => {
     const shop = await createShop();
     const made = (await create(shop.owner)).body.data as EndpointBody;
-    const long = `https://hooks.example.com/${"é".repeat(1000)}`;
+    const long = `https://hooks.example.com/${"\u00e9".repeat(1000)}`;
 
     const creating = await create(shop.owner, long);
     const changing = await env.app.inject({
@@ -838,7 +838,11 @@ describe("every change is refused without a recent factor and for the demo merch
     [
       "a rotation",
       (id, headers) =>
-        env.app.inject({ method: "POST", url: `/v1/webhook-endpoints/${id}/rotate-secret`, headers }),
+        env.app.inject({
+          method: "POST",
+          url: `/v1/webhook-endpoints/${id}/rotate-secret`,
+          headers,
+        }),
     ],
     [
       "a deletion",

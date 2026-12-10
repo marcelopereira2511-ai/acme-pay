@@ -16,6 +16,8 @@ const SCREENS = [
   { name: "review queue", path: "/reviews" },
   { name: "webhook endpoints", path: "/endpoints" },
   { name: "webhook endpoint history", path: "/endpoints/c0a80001-1111-4111-8111-aaaaaaaaaa01" },
+  { name: "support assistant", path: "/support" },
+  { name: "ask the data", path: "/reports" },
   { name: "agent evals", path: "/evals" },
   { name: "team", path: "/team" },
   { name: "invitations", path: "/invitations" },
