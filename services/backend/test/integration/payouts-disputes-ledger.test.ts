@@ -409,6 +409,8 @@ describe("a payout's ledger transaction is not tied to a payment, and a capture 
 interface DisputeOptions {
   readonly amount?: number;
   readonly status?: string;
+  /** The provider id's prefix: Stripe's real ones are `du_`, the first draft read `dp_`. */
+  readonly prefix?: string;
 }
 
 /** What the inbox does for a dispute, as the worker's role. */
@@ -421,7 +423,7 @@ async function openDispute(shop: Awaited<ReturnType<typeof shopWithBalance>>, o:
       [
         shop.merchant.id,
         shop.payment.id,
-        `dp_${randomUUID().replaceAll("-", "")}`,
+        `${o.prefix ?? "dp_"}${randomUUID().replaceAll("-", "")}`,
         o.amount ?? shop.payment.amount_minor,
         o.status ?? "needs_response",
       ],
@@ -574,6 +576,18 @@ describe("a dispute", () => {
 
     expect(tooMuch.code).toBe(CHECK_VIOLATION);
     expect(notPaid.code).toBe(CHECK_VIOLATION);
+  });
+
+  test("takes the id Stripe really sends (du_) and still refuses one that is not a dispute's", async () => {
+    const shop = await shopWithBalance(1000);
+
+    const real = await openDispute(shop, { prefix: "du_", status: "warning_needs_response" });
+    const foreign = await refusal(
+      openDispute(shop, { prefix: "pi_", status: "warning_needs_response" }),
+    );
+
+    expect(real).toMatch(/^[0-9a-f-]{36}$/);
+    expect(foreign.code).toBe(CHECK_VIOLATION);
   });
 
   test("a closed one is final: not even a transaction that would book what the move needs", async () => {

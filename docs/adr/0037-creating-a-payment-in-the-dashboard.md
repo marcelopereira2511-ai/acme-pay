@@ -29,4 +29,4 @@ Pressing Create again cannot create the payment twice. Closing the dialog and st
 
 A person can try the whole path (create, pay at the provider's test page, see the webhook book it) from the dashboard, which is what the demonstration needs. The form's limits (euros, 0.50, 255 characters, who may) are copies of the API's, which enforces them again; a drift makes the API refuse what the form sent, and the dialog says so in its own words.
 
-Creating a payment against the real provider's sandbox has not been tried from this form: in the local stack it talks to the simulator, and the real sandbox is the owner's next step (CLAUDE.md, final stretch).
+On 2026-12-10 the owner created three payments from this form against Stripe's real sandbox (the local stack with `STRIPE_API_BASE_URL=https://api.stripe.com`) and paid them with test cards; each reached `paid` through Stripe's `checkout.session.completed` webhook (two of the three with the card that is disputed on purpose). A refund from the dashboard was not tried against Stripe's real sandbox.

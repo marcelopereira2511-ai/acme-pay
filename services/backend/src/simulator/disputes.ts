@@ -57,7 +57,7 @@ export function registerDisputeSimulation(app: FastifyInstance, state: Simulator
     }
     const now = Math.floor(Date.now() / MS_PER_SECOND);
     const dispute: SimulatedDispute = {
-      id: `dp_${randomBytes(ID_BYTES).toString("hex")}`,
+      id: `du_${randomBytes(ID_BYTES).toString("hex")}`,
       paymentIntent: session.paymentIntent,
       amount: body.data.amount ?? session.amountTotal,
       currency: session.currency,

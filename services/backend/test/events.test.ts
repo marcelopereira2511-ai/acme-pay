@@ -107,6 +107,32 @@ describe("webhook signature", () => {
     });
   });
 
+  test("reads a dispute whose id begins du_, the way the real sandbox sends it", () => {
+    const body = eventBody({
+      type: "charge.dispute.created",
+      data: {
+        object: {
+          id: "du_1UlDP8PUkMwW2RO4Tdi7zFnK",
+          object: "dispute",
+          status: "needs_response",
+          amount: 2000,
+          currency: "eur",
+          reason: "fraudulent",
+          payment_intent: "pi_3UlDP7PUkMwW2RO42J9A1ZaF",
+          evidence_details: { due_by: 1_797_638_399 },
+        },
+      },
+    });
+
+    const result = verify(body, signWebhook(body, SECRET, NOW));
+
+    expect(result.kind === "verified" && result.event.payload.object).toMatchObject({
+      id: "du_1UlDP8PUkMwW2RO4Tdi7zFnK",
+      status: "needs_response",
+      amount: 2000,
+    });
+  });
+
   test("keeps only id and kind of an object it does not act on", () => {
     const body = eventBody({
       type: "customer.created",
