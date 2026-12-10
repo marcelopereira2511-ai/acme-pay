@@ -162,6 +162,16 @@ describe("secondsUntilNextUtcDay", () => {
     expect(secondsUntilNextUtcDay(new Date("2026-12-11T00:00:00Z"))).toBe(86_400);
     expect(secondsUntilNextUtcDay(new Date("2026-12-10T12:00:00Z"))).toBe(43_200);
   });
+
+  test("crosses the end of a year and a leap day", () => {
+    expect(secondsUntilNextUtcDay(new Date("2026-12-31T23:59:59Z"))).toBe(1);
+    expect(secondsUntilNextUtcDay(new Date("2028-02-28T12:00:00Z"))).toBe(43_200);
+    expect(secondsUntilNextUtcDay(new Date("2028-02-29T12:00:00Z"))).toBe(43_200);
+  });
+
+  test("rounds a part of a second up, so a retry is never early", () => {
+    expect(secondsUntilNextUtcDay(new Date("2026-12-10T23:59:59.500Z"))).toBe(1);
+  });
 });
 
 describe("a budget that cannot be reached", () => {

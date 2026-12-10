@@ -267,9 +267,11 @@ describe("the daily allowance of report questions", () => {
       release = resolve;
     });
     const running = askFrom(limited, firm, other);
-    while (proposals === 0) {
+    const deadline = Date.now() + 5000;
+    while (proposals === 0 && Date.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+    expect(proposals).toBe(1);
 
     const second = await askFrom(limited, firm, other);
     release();

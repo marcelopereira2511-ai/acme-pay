@@ -210,6 +210,29 @@ describe("when Redis cannot be reached", () => {
     expect(Date.now() - started).toBeLessThan(3000);
   });
 
+  test("a reply lost after Redis counted the question refuses it, and the lock lets go by itself", async () => {
+    randomSuffix = crypto.randomUUID();
+    const real = await client();
+    const alice = person(1);
+    // Redis runs the script, and then the answer never arrives.
+    const losing = {
+      eval: async (...args: Parameters<Redis["eval"]>) => {
+        await real.eval(...args);
+        throw new Error("command timed out");
+      },
+    } as unknown as Redis;
+
+    const lost = await redisAiBudget(losing, LIMITS, () => NOON).reserve(alice);
+    const next = await redisAiBudget(real, LIMITS, () => NOON).reserve(alice);
+
+    expect(lost).toMatchObject({ ok: false, reason: "unavailable" });
+    // Safe, and it costs the person a question and at most the lock's own time.
+    expect(next).toMatchObject({ ok: false, reason: "in_progress" });
+    const ttl = await real.ttl(`acme-pay:ai:busy:${alice.userId}`);
+    expect(ttl).toBeGreaterThan(0);
+    expect(ttl).toBeLessThanOrEqual(LIMITS.inFlightSeconds);
+  });
+
   test("a release that cannot reach Redis does not throw into the request", async () => {
     randomSuffix = crypto.randomUUID();
     const redis = await client();

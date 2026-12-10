@@ -39,13 +39,17 @@ usage_log = logging.getLogger("agents.usage")
 
 
 def configure_usage_log() -> None:
-    """Writes the usage lines to standard output, where Cloud Run collects them. Once."""
-    if usage_log.handlers:
+    """Writes the usage lines to standard output, where Cloud Run collects them.
+
+    Safe to call again. If something has already given the root logger a handler, that handler
+    prints them and no second one is added, so a line is never written twice.
+    """
+    usage_log.setLevel(logging.INFO)
+    if usage_log.handlers or logging.getLogger().handlers:
         return
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(message)s"))
     usage_log.addHandler(handler)
-    usage_log.setLevel(logging.INFO)
 
 
 def _count(value: object) -> int:
@@ -121,7 +125,7 @@ def _contents(turns: list[Turn]) -> list[dict[str, Any]]:
     return contents
 
 
-def _reply(body: dict[str, Any], usage: Usage | None = None) -> Reply:
+def _reply(body: dict[str, Any], usage: Usage | None) -> Reply:
     candidates = body.get("candidates") or []
     if not candidates:
         raise ModelError("the model returned no candidate")

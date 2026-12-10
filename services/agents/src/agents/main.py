@@ -121,6 +121,9 @@ def vertex_model(
 ) -> Model | None:
     if settings.vertex_project is None or settings.vertex_model is None:
         return None
+    # Here, where every real model is made (the service and the evals job alike), so no caller
+    # can forget it and a call's tokens are always written down.
+    configure_usage_log()
     return VertexGemini(
         project=settings.vertex_project,
         region=settings.vertex_region,
@@ -218,5 +221,4 @@ def create_app(
 
 def build() -> FastAPI:
     """The app uvicorn serves: configured from the environment."""
-    configure_usage_log()
     return create_app(Settings.from_env())

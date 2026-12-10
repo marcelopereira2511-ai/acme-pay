@@ -6,6 +6,7 @@ import type { ApiDependencies } from "../src/api/dependencies.ts";
 import { buildApiServer } from "../src/api/server.ts";
 import type { PaymentProvider } from "../src/payments/provider.ts";
 import { type Config, loadConfig } from "../src/shared/config.ts";
+import { HttpError } from "../src/shared/errors.ts";
 import { BODY_LIMIT_BYTES, buildServer } from "../src/shared/server.ts";
 import { buildWebhooksServer, type WebhooksDependencies } from "../src/webhooks/server.ts";
 import { buildWorkerServer, type WorkerDependencies } from "../src/worker/server.ts";
@@ -138,6 +139,24 @@ describe("shared error format", () => {
     const body = response.json();
     expect(body.error.code).toBe("not_found");
     expect(body.error.trace_id).toMatch(TRACE_ID_PATTERN);
+  });
+
+  test("says when to try again only for a refusal that knows it", async () => {
+    app = buildServer("api", testConfig);
+    app.get("/later", async () => {
+      throw new HttpError(429, "later", "Not today", 7200);
+    });
+    app.get("/never-says", async () => {
+      throw new HttpError(429, "plain", "Not now");
+    });
+
+    const knows = await app.inject({ method: "GET", url: "/later" });
+    const unsure = await app.inject({ method: "GET", url: "/never-says" });
+
+    expect(knows.statusCode).toBe(429);
+    expect(knows.headers["retry-after"]).toBe("7200");
+    expect(unsure.statusCode).toBe(429);
+    expect(unsure.headers["retry-after"]).toBeUndefined();
   });
 
   test("rejects a body over the size limit using the same format", async () => {

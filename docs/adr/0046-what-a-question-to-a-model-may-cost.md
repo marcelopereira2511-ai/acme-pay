@@ -29,11 +29,15 @@ never let go. Letting it go compares the lock's own token, so a question that ou
 it guards is slowness; this one guards money. A refusal for the allowance is 429 `ai_daily_limit` with `Retry-After` set to the seconds
 until 00:00 UTC.
 
-**A ceiling on what the model may write:** `maxOutputTokens` is 4096 on every call, reasoning included. An answer cut at the ceiling is
-**refused** (a half-written answer, or a half-written query, is never used); nothing of it is quoted in the error.
+**A ceiling on what the model may write:** `maxOutputTokens` is 4096 on every call. Google's documentation says the reasoning of the
+Gemini 2.5 and 3 models counts against it; **that was not verified for this model**, and the bounds below depend on it (if reasoning were
+billed outside the ceiling, they would be false). An answer cut at the ceiling is **refused** (a half-written answer, or a half-written
+query, is never used); nothing of it is quoted in the error.
 
 **What each call was charged is written down:** one line per call with the model's own token counts (`usageMetadata`: prompt, output,
-reasoning, total), numbers only, never the question or the answer, so the cost is measured and not estimated.
+reasoning, total), numbers only, never the question or the answer, so the cost is measured and not estimated. The line is set up where
+the real model is made, so the service and the evals job both write it. **The billed output is `output_tokens` plus `thought_tokens`**
+(the first alone understates it), and `total_tokens` can be more than the sum of the three when the model used tools.
 
 The budget is an interface (`AiBudget`) that `ApiDependencies` requires, with a Redis version for production, an in-memory one for
 tests, and one that always refuses. A route cannot forget it, and a test cannot reach the real counters by accident.
@@ -53,13 +57,23 @@ tests, and one that always refuses. A route cannot forget it, and a test cannot 
 
 ## Consequences
 
-**What is bounded now.** The output of one call is at most 4096 tokens, so at the price on Google's page when this was written
-(Gemini 3.5 Flash, a regional endpoint: 9.90 USD per million output tokens) at most about **0.04 USD** of output per call. A support
+**What is bounded now.** The output of one call is at most 4096 tokens, so at the price on Google's Vertex AI pricing page, read on
+2026-12-10 and not checked against anything else (Gemini 3.5 Flash, a regional endpoint: 9.90 USD per million output tokens) at most
+about **0.04 USD** of output per call, if the reasoning counts against the ceiling (above). A support
 question is at most 6 calls, so at most about 0.24 USD of output; with the allowance, one person's output is at most about 24 USD a day
 and one merchant's about 73 USD a day, **if every question used every step and every token**. These are upper bounds on the output only.
 The input of a call (the question is at most 500 characters; the rest is the instructions and what the tools return) has no measured
 bound: at an assumed 10,000 tokens a call (1.65 USD per million) it adds at most about 30 USD a day for one merchant. That assumption is
 what the usage lines are for.
+
+**One merchant's allowance is shared.** Three accounts of one merchant are enough to use up its 300 questions and block the others in
+it for the rest of the UTC day (a person is capped at 100). That is the cost of a cap per merchant; a member who wants to deny the
+assistants to their own team can.
+
+**What the lock does and does not cover.** It lasts 60 seconds if it is never let go, and the API stops waiting for the model after 30,
+so the lock always outlives the wait. The agents service may still be finishing a call the API gave up on (ADR 0024), so two calls can
+briefly overlap; both were counted. If Redis runs the reservation and the reply is lost on the way back, the question is counted and the
+lock is held, the person is refused with a 503 and can ask again after at most 60 seconds: it fails closed and costs one question.
 
 **What is not bounded.** The total across merchants and people: each merchant, and each person an owner invites, has an allowance of
 their own. A ceiling for the whole project is a quota on Vertex AI in the Google Cloud console, which only the owner can set. The budget
@@ -73,7 +87,7 @@ few hundred questions a day are nothing against 500,000 commands a month, and th
 ## Not verified
 
 - **`maxOutputTokens` against the real model.** It is the documented field and the tests prove it is sent and that a cut-off answer is
-  refused, with a fake transport. It was **not** run against Vertex AI. A model that reasons at length on a hard question could reach
+  refused, with a fake transport. It was **not** run against Vertex AI, so neither is whether the reasoning counts against it. A model that reasons at length on a hard question could reach
   4096 and be refused; the first run of the evals (the owner's, after the deploy) shows it, and the constant is the one thing to change.
 - **The token counts.** None have been measured yet; the lines now exist. Read them in Cloud Logging (`jsonPayload` or the text
   `"event": "model_usage"`) after the first real questions, and replace the assumptions above with them.

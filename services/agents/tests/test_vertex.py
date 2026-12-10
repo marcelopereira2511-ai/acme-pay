@@ -5,7 +5,13 @@ import httpx
 import pytest
 
 from agents.model import ModelError, ToolCall, ToolSpec, Turn, Usage
-from agents.vertex import MAX_OUTPUT_TOKENS, VertexGemini, metadata_token
+from agents.vertex import (
+    MAX_OUTPUT_TOKENS,
+    VertexGemini,
+    configure_usage_log,
+    metadata_token,
+    usage_log,
+)
 
 TOOLS = [ToolSpec("get_payment", "One payment.", {"type": "object", "properties": {}})]
 
@@ -409,3 +415,95 @@ def test_an_answer_without_a_usage_report_is_still_an_answer(caplog):
     assert reply.text == "ok"
     assert reply.usage is None
     assert [r for r in caplog.records if r.name == "agents.usage"] == []
+
+
+def test_a_call_cut_at_the_ceiling_was_still_charged_and_is_still_written_down(caplog):
+    caplog.set_level(logging.INFO, logger="agents.usage")
+    body = {
+        "candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": "SELECT"}]}}],
+        "usageMetadata": {
+            "promptTokenCount": 9,
+            "candidatesTokenCount": 4096,
+            "totalTokenCount": 4105,
+        },
+    }
+    model, _ = gemini(lambda _: httpx.Response(200, json=body))
+
+    with pytest.raises(ModelError):
+        model.reply("system", [Turn(role="user", text="hi")], TOOLS)
+
+    lines = [r.getMessage() for r in caplog.records if r.name == "agents.usage"]
+    assert len(lines) == 1
+    assert json.loads(lines[0])["output_tokens"] == 4096
+
+
+def test_a_tool_call_cut_at_the_ceiling_is_refused_too():
+    body = {
+        "candidates": [
+            {
+                "finishReason": "MAX_TOKENS",
+                "content": {
+                    "parts": [
+                        {"functionCall": {"name": "get_payment", "args": {"payment_id": "p"}}}
+                    ]
+                },
+            }
+        ]
+    }
+    model, _ = gemini(lambda _: httpx.Response(200, json=body))
+
+    with pytest.raises(ModelError):
+        model.reply("system", [Turn(role="user", text="hi")], TOOLS)
+
+
+def test_a_usage_report_that_is_not_an_object_is_no_report(caplog):
+    caplog.set_level(logging.INFO, logger="agents.usage")
+    body = {"candidates": [{"content": {"parts": [{"text": "ok"}]}}], "usageMetadata": "many"}
+    model, _ = gemini(lambda _: httpx.Response(200, json=body))
+
+    reply = model.reply("system", [Turn(role="user", text="hi")], TOOLS)
+
+    assert reply.usage is None
+    assert [r for r in caplog.records if r.name == "agents.usage"] == []
+
+
+@pytest.fixture
+def clean_usage_log(monkeypatch):
+    monkeypatch.setattr(usage_log, "handlers", [])
+    monkeypatch.setattr(usage_log, "level", logging.NOTSET)
+    return usage_log
+
+
+def test_the_usage_log_is_set_up_once_and_prints_to_standard_output(clean_usage_log, monkeypatch):
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+
+    configure_usage_log()
+    configure_usage_log()
+
+    assert clean_usage_log.level == logging.INFO
+    assert len(clean_usage_log.handlers) == 1
+
+
+def test_the_usage_log_adds_no_second_handler_when_the_root_logger_already_prints(
+    clean_usage_log, monkeypatch
+):
+    monkeypatch.setattr(logging.getLogger(), "handlers", [logging.NullHandler()])
+
+    configure_usage_log()
+
+    assert clean_usage_log.level == logging.INFO
+    assert clean_usage_log.handlers == []
+
+
+def test_making_the_real_model_sets_the_usage_log_up_for_every_caller(clean_usage_log, monkeypatch):
+    from agents.main import Settings, vertex_model
+
+    monkeypatch.setattr(logging.getLogger(), "handlers", [])
+    settings = Settings.from_env(
+        {"AGENTS_TOKEN": "x" * 32, "VERTEX_PROJECT": "acme-pay-demo", "VERTEX_MODEL": "gemini-test"}
+    )
+
+    vertex_model(settings, httpx.Client())
+
+    assert clean_usage_log.level == logging.INFO
+    assert len(clean_usage_log.handlers) == 1
