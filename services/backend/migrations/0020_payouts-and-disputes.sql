@@ -42,6 +42,14 @@ BEGIN
   FROM ledger_entries AS entries
   JOIN ledger_accounts AS accounts ON accounts.id = entries.account_id
   WHERE entries.merchant_id = NEW.merchant_id AND accounts.type = 'merchant_balance';
+  -- A payout of this same transaction that is not booked yet has already spent its part: its ledger
+  -- transaction is written after the row, so the entries above do not show it.
+  available := available - (
+    SELECT coalesce(sum(payouts.amount_minor), 0)
+    FROM payouts
+    WHERE payouts.merchant_id = NEW.merchant_id
+      AND NOT EXISTS (SELECT 1 FROM ledger_transactions WHERE ledger_transactions.payout_id = payouts.id)
+  );
   IF NEW.amount_minor > available THEN
     RAISE EXCEPTION 'a payout of % is more than the balance of %', NEW.amount_minor, available
       USING ERRCODE = 'check_violation';
@@ -72,7 +80,8 @@ CREATE TABLE disputes (
     'warning_needs_response', 'warning_under_review', 'warning_closed',
     'needs_response', 'under_review', 'won', 'lost', 'charge_refunded'
   )),
-  evidence_due_by     timestamptz,
+  -- A moment, never 'infinity': the worker may write this column, and the list would fail on it.
+  evidence_due_by     timestamptz CHECK (isfinite(evidence_due_by)),
   created_at          timestamptz NOT NULL DEFAULT now(),
   updated_at          timestamptz NOT NULL DEFAULT now(),
   UNIQUE (id, merchant_id),

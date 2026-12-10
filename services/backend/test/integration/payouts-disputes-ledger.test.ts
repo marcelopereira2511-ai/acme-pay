@@ -234,6 +234,26 @@ describe("a payout", () => {
     }
   });
 
+  test("two in one transaction cannot both fit either, whatever is booked between them", async () => {
+    const shop = await shopWithBalance(100);
+
+    const failure = await refusal(
+      inMerchant(env.appPool, shop.merchant.id, async (client) => {
+        for (const amount of [80, 80]) {
+          await client.query(
+            `INSERT INTO payouts (merchant_id, amount_minor, currency, idempotency_key, created_by)
+             VALUES ($1, $2, 'EUR', $3, $4)`,
+            [shop.merchant.id, amount, randomUUID(), randomUUID()],
+          );
+        }
+      }),
+    );
+
+    expect(failure.code).toBe(CHECK_VIOLATION);
+    expect(failure.message).toMatch(/balance/);
+    expect(await merchantBalance(env, shop.merchant.id)).toBe(100);
+  });
+
   test("is never committed without its ledger transaction", async () => {
     const shop = await shopWithBalance(1000);
 
@@ -498,6 +518,19 @@ describe("a dispute", () => {
     const disputeId = await openDispute(shop, { status: "warning_needs_response" });
 
     const failure = await refusal(bookDispute(shop, disputeId, "dispute_withdrawn", 1000));
+
+    expect(failure.code).toBe(CHECK_VIOLATION);
+  });
+
+  test("the evidence date is a moment, never infinity", async () => {
+    const shop = await shopWithBalance(1000);
+    const disputeId = await openDispute(shop, { status: "warning_needs_response" });
+
+    const failure = await refusal(
+      inMerchant(env.systemPool, shop.merchant.id, (client) =>
+        client.query("UPDATE disputes SET evidence_due_by = 'infinity' WHERE id = $1", [disputeId]),
+      ),
+    );
 
     expect(failure.code).toBe(CHECK_VIOLATION);
   });
