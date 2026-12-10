@@ -472,7 +472,7 @@ describe("the ledger export", () => {
     expect(payoutRows.every((row) => row[column("payout_id")] === payout.json.data.id)).toBe(true);
     expect(disputeRows).toHaveLength(2);
     expect(disputeRows.every((row) => row[column("payment_id")] === payment.id)).toBe(true);
-    expect(disputeId).toMatch(/^dp_/);
+    expect(disputeId).toMatch(/^du_/);
     expect(new Set(disputeRows.map((row) => row[column("dispute_id")])).size).toBe(1);
   });
 });

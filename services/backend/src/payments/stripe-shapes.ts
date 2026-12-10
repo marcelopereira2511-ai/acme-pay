@@ -18,7 +18,8 @@ import type { ProviderStatus } from "./state.ts";
 // the provider, and a second barrier against live mode.
 export const TEST_SESSION_ID = /^cs_test_[A-Za-z0-9]+$/;
 export const REFUND_ID = /^re_[A-Za-z0-9_]+$/;
-export const DISPUTE_ID = /^dp_[A-Za-z0-9_]{1,250}$/;
+/** Stripe gives a dispute a `du_` id (seen at the real sandbox, 2026-12-10); `dp_` is the older one. */
+export const DISPUTE_ID = /^d[pu]_[A-Za-z0-9_]{1,250}$/;
 const PAYMENT_INTENT_ID = /^pi_[A-Za-z0-9_]+$/;
 const MAX_METADATA_LENGTH = 100;
 

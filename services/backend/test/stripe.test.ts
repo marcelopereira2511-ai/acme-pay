@@ -329,6 +329,17 @@ function sessionList(...sessions: Array<Record<string, unknown>>): Record<string
 }
 
 describe("Stripe client: how it reads a dispute", () => {
+  test("reads the id Stripe really gives a dispute (du_), seen at the real sandbox on 2026-12-10", async () => {
+    const { fetch: fake } = scriptedFetch([
+      json(dispute({ id: "du_1UlDP8PUkMwW2RO4Tdi7zFnK" })),
+      json(sessionList(session({ id: "cs_test_ours", payment_intent: "pi_abc123" }))),
+    ]);
+
+    const read = await providerWith(fake).getDispute("du_1UlDP8PUkMwW2RO4Tdi7zFnK");
+
+    expect(read.id).toBe("du_1UlDP8PUkMwW2RO4Tdi7zFnK");
+  });
+
   test("reads the dispute and finds our payment through its payment intent", async () => {
     const { fetch: fake, requests } = scriptedFetch([
       json(dispute()),
