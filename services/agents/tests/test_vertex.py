@@ -1,10 +1,11 @@
 import json
+import logging
 
 import httpx
 import pytest
 
-from agents.model import ModelError, ToolCall, ToolSpec, Turn
-from agents.vertex import VertexGemini, metadata_token
+from agents.model import ModelError, ToolCall, ToolSpec, Turn, Usage
+from agents.vertex import MAX_OUTPUT_TOKENS, VertexGemini, metadata_token
 
 TOOLS = [ToolSpec("get_payment", "One payment.", {"type": "object", "properties": {}})]
 
@@ -50,7 +51,7 @@ def test_sends_the_conversation_and_tools_in_vertex_shape():
     assert request.headers["authorization"] == "Bearer ya29.token"
     body = json.loads(request.content)
     assert body["systemInstruction"] == {"parts": [{"text": "be brief"}]}
-    assert body["generationConfig"] == {"temperature": 0}
+    assert body["generationConfig"] == {"temperature": 0, "maxOutputTokens": MAX_OUTPUT_TOKENS}
     assert body["tools"][0]["functionDeclarations"][0]["name"] == "get_payment"
     assert body["contents"] == [
         {"role": "user", "parts": [{"text": "status?"}]},
@@ -308,3 +309,103 @@ def test_a_signature_travels_through_the_whole_loop_and_back_to_the_model():
         if "functionCall" in part
     )
     assert call_part["thoughtSignature"] == "sig-from-vertex"
+
+
+# R1 of the final audit (ADR 0046): what one call to the model can cost has a ceiling, and what it
+# did cost is written down, as numbers only.
+
+
+def test_every_call_has_a_ceiling_on_how_much_the_model_may_write():
+    model, seen = gemini(
+        lambda _: httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+        )
+    )
+
+    model.reply("system", [Turn(role="user", text="hi")], TOOLS)
+
+    # Reasoning is paid as output too, and counts against this limit.
+    assert json.loads(seen[0].content)["generationConfig"]["maxOutputTokens"] == MAX_OUTPUT_TOKENS
+    assert 0 < MAX_OUTPUT_TOKENS <= 8192
+
+
+def test_an_answer_cut_at_the_ceiling_is_a_model_error_and_not_a_half_answer():
+    cut = {
+        "candidates": [
+            {
+                "finishReason": "MAX_TOKENS",
+                "content": {"parts": [{"text": "SELECT count(*) FROM pay"}]},
+            }
+        ]
+    }
+    model, _ = gemini(lambda _: httpx.Response(200, json=cut))
+
+    with pytest.raises(ModelError) as error:
+        model.reply("system", [Turn(role="user", text="hi")], TOOLS)
+
+    # The half-written text is not quoted: it could be a half-written query.
+    assert "SELECT" not in str(error.value)
+    assert "limit" in str(error.value)
+
+
+def test_reads_the_tokens_the_call_was_charged_for():
+    body = {
+        "candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": "It is paid."}]}}],
+        "usageMetadata": {
+            "promptTokenCount": 120,
+            "candidatesTokenCount": 30,
+            "thoughtsTokenCount": 200,
+            "totalTokenCount": 350,
+        },
+    }
+    model, _ = gemini(lambda _: httpx.Response(200, json=body))
+
+    reply = model.reply("system", [Turn(role="user", text="hi")], TOOLS)
+
+    assert reply.usage == Usage(
+        prompt_tokens=120, output_tokens=30, thought_tokens=200, total_tokens=350
+    )
+
+
+def test_writes_down_the_tokens_of_each_call_and_nothing_that_was_said(caplog):
+    caplog.set_level(logging.INFO, logger="agents.usage")
+    body = {
+        "candidates": [{"content": {"parts": [{"text": "Your secret answer."}]}}],
+        "usageMetadata": {
+            "promptTokenCount": 7,
+            "candidatesTokenCount": 3,
+            "thoughtsTokenCount": 5,
+            "totalTokenCount": 15,
+        },
+    }
+    model, _ = gemini(lambda _: httpx.Response(200, json=body))
+
+    model.reply("system secret", [Turn(role="user", text="my private question")], TOOLS)
+
+    lines = [record.getMessage() for record in caplog.records if record.name == "agents.usage"]
+    assert len(lines) == 1
+    assert json.loads(lines[0]) == {
+        "event": "model_usage",
+        "model": "gemini-test",
+        "prompt_tokens": 7,
+        "output_tokens": 3,
+        "thought_tokens": 5,
+        "total_tokens": 15,
+    }
+    for text in ("secret", "private question", "Your secret answer"):
+        assert text not in lines[0]
+
+
+def test_an_answer_without_a_usage_report_is_still_an_answer(caplog):
+    caplog.set_level(logging.INFO, logger="agents.usage")
+    model, _ = gemini(
+        lambda _: httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}
+        )
+    )
+
+    reply = model.reply("system", [Turn(role="user", text="hi")], TOOLS)
+
+    assert reply.text == "ok"
+    assert reply.usage is None
+    assert [r for r in caplog.records if r.name == "agents.usage"] == []

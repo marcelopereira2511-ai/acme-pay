@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import type pg from "pg";
 import { afterEach, describe, expect, test } from "vitest";
+import { unavailableAiBudget } from "../src/api/ai-budget.ts";
 import type { ApiDependencies } from "../src/api/dependencies.ts";
 import { buildApiServer } from "../src/api/server.ts";
 import type { PaymentProvider } from "../src/payments/provider.ts";
@@ -76,6 +77,7 @@ const apiDependenciesWithoutDatabase: ApiDependencies = {
   provider,
   publicWebUrl: "https://dashboard.example.com",
   webhooks: { signingKey: "unit-test-webhook-signing-key-0123456789", allowInsecureLocal: false },
+  aiBudget: unavailableAiBudget(),
 };
 
 let app: FastifyInstance | undefined;

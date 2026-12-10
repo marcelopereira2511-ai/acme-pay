@@ -29,6 +29,8 @@ describe("what a refused question means for the person", () => {
     [503, "reports_unavailable", /not available in this environment/i],
     [502, "support_failed", /failed to answer/i],
     [429, "question_in_progress", /still being answered/i],
+    [429, "ai_daily_limit", /today's questions|tomorrow|used all/i],
+    [503, "ai_budget_unavailable", /paused|counter/i],
     [429, "rate_limited", /too many questions/i],
     [422, "query_not_allowed", /not allowed to run/i],
     [422, "query_too_slow", /too long/i],

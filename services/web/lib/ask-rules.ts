@@ -27,6 +27,12 @@ const HTTP_SERVICE_UNAVAILABLE = 503;
  * the error's code are read: the API's own message is never shown.
  */
 export function askMessage(status: number, code: string): string {
+  if (status === HTTP_TOO_MANY_REQUESTS && code === "ai_daily_limit") {
+    return "You have used all of today's questions, or your team has. The count starts again at midnight UTC. Nothing was asked.";
+  }
+  if (status === HTTP_SERVICE_UNAVAILABLE && code === "ai_budget_unavailable") {
+    return "Questions are paused for a moment: the daily counter cannot be reached. Nothing was asked. Try again in a minute.";
+  }
   if (status === HTTP_SERVICE_UNAVAILABLE) {
     return "The assistant is not available in this environment (no model is set up). Nothing was asked.";
   }

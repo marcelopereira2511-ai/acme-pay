@@ -43,9 +43,25 @@ class Turn:
 
 
 @dataclass(frozen=True)
+class Usage:
+    """The tokens one call to the model was charged for, as the provider reports them.
+
+    Only numbers: what was asked and what was answered is never part of it. `thought_tokens` is
+    the model's own reasoning, which is paid as output.
+    """
+
+    prompt_tokens: int = 0
+    output_tokens: int = 0
+    thought_tokens: int = 0
+    total_tokens: int = 0
+
+
+@dataclass(frozen=True)
 class Reply:
     text: str | None = None
     tool_calls: tuple[ToolCall, ...] = field(default_factory=tuple)
+    # None when the model reports none (the scripted model of the tests, an unusual answer).
+    usage: Usage | None = None
 
 
 @dataclass(frozen=True)
