@@ -149,6 +149,11 @@ variable "memory_by_service" {
   description = "Memory limit of a service when it needs more than the default of 512Mi, for example { api = \"1Gi\" }."
   type        = map(string)
   default     = {}
+
+  validation {
+    condition     = alltrue([for name in keys(var.memory_by_service) : contains(["api", "web", "webhooks", "worker", "agents"], name)])
+    error_message = "memory_by_service may only name api, web, webhooks, worker and agents; a misspelt name would be ignored."
+  }
 }
 
 variable "sql_tier" {

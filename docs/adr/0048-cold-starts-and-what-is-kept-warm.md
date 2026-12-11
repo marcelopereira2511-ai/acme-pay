@@ -9,9 +9,9 @@ The owner found the dashboard slow to load. The Cloud Run logs of the day (reque
 
 - **Warm, it is fast.** The dashboard answers in 0.1 s at the median (`/payments` 87 requests, `/balance` 82) and the API in 0.03 to 0.06 s.
 - **Cold, it is not.** The slowest request of each page was 11 to 13.5 s (`/payments` 13.5 s, `/team` 12 s, the sign-in 11 s) and the slowest `GET /v1/me` of the API 10.4 s. Five instances of the dashboard and eight of the API were started in those hours. Every service had `min_instance_count = 0`, so after a pause the first visit starts the dashboard and then the API, one after the other.
-- **Most of a cold start is waiting, not booting.** The log of an API start shows the server listening 3 seconds after the instance began and the startup probe succeeding on its **second** attempt, about 7 seconds later. The probe was the default one (`/healthz`, every 10 seconds), so a service that was ready waited for the next check.
+- **Most of a cold start is waiting, not booting.** The log of one API start that was read shows the server listening 3 seconds after the instance began and the startup probe succeeding on its **second** attempt, about 7 seconds later. The probe was the default one (`/healthz`, every 10 seconds), so a service that was ready waited for the next check.
 
-The same tour saw the API killed once for memory (641 MiB used of 512 MiB), not reproduced and unexplained.
+`/healthz`, which the probe calls, answers a fixed JSON and does not touch the database. The same tour saw the API killed once for memory (641 MiB used of 512 MiB), not reproduced and unexplained.
 
 ## Decision
 
@@ -31,6 +31,6 @@ The same tour saw the API killed once for memory (641 MiB used of 512 MiB), not 
 
 **A cold start does not go away, it gets shorter.** The services that are not kept warm (the worker, the receiver, the agents) still start from zero, and so does any extra instance. The expected cold start without a minimum instance is about the 3 seconds the server needs, which is **not measured yet**: it is to be read from the logs after the change.
 
-**A new revision of every service** is created by the apply (the probe changes), with the image left alone (it is under `ignore_changes`).
+**A new revision of every service** is created by the apply (the probe changes), with the image left alone (it is under `ignore_changes`) and the traffic on "latest", so the new revisions are served as soon as they are ready. After the apply, open the dashboard once and read the plan before saying yes: a misspelt service name in `warm_services` or `memory_by_service` is refused by the validation, and a valid name that does nothing shows in the plan as no change.
 
 **The unexplained memory kill stays open.** A bigger limit makes it less likely and does not explain it.

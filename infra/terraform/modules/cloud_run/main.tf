@@ -103,7 +103,7 @@ resource "google_cloud_run_v2_service" "this" {
 
       resources {
         cpu_idle = true
-        # More CPU while the container starts: a Node server boots in a third of the time.
+        # More CPU while the container starts, so it boots faster (not measured yet).
         startup_cpu_boost = true
         limits = {
           cpu    = "1"
