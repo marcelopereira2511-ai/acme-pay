@@ -328,8 +328,9 @@ module "service" {
   service_account_email = google_service_account.service[each.key].email
   network_id            = module.network.network_id
   subnetwork_id         = module.network.subnetwork_id
-  min_instances         = var.min_instances
+  min_instances         = contains(var.warm_services, each.key) ? max(1, var.min_instances) : var.min_instances
   max_instances         = var.max_instances
+  memory                = lookup(var.memory_by_service, each.key, "512Mi")
   secret_env            = { for env_name, secret in each.value.secret_env : env_name => module.secrets.secret_ids[secret] }
   env                   = each.value.env
 }
