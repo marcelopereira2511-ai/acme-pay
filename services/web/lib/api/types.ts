@@ -42,7 +42,16 @@ export type PaymentEvent = z.infer<typeof paymentEventSchema>;
 
 export const ledgerEntrySchema = z.object({
   transaction_id: z.string(),
-  kind: z.enum(["payment_captured", "payment_refunded"]),
+  // The kinds the database allows (migration 0020; test/ledger-kinds.test.ts keeps them equal).
+  // A payment's own ledger holds the capture, refunds and, if disputed, the dispute's funds; a
+  // payout belongs to the merchant and is listed here only so that the two lists cannot drift.
+  kind: z.enum([
+    "payment_captured",
+    "payment_refunded",
+    "payout_paid",
+    "dispute_withdrawn",
+    "dispute_reinstated",
+  ]),
   account: z.enum(["provider_receivable", "merchant_balance"]),
   direction: z.enum(["debit", "credit"]),
   amount_minor: z.number().int(),
