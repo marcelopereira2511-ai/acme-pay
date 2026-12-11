@@ -1,6 +1,6 @@
 # 0047. The longest a session may last
 
-- Status: accepted and built (A1 of the final audit, `docs/security-audit-2026-12-10.md`); **one assumption not yet seen against a real token** (below)
+- Status: accepted and built (A1 of the final audit, `docs/security-audit-2026-12-10.md`); the one assumption it rests on was seen against a real token on 2026-12-11 (below)
 - Date: 2026-12-10
 
 ## Context
@@ -16,7 +16,7 @@ somebody keeps it alive, and the second-factor window (ADR 0015) only protects t
 **The API refuses a session older than a limit, counted from when it began.** The token carries `amr`, a list of methods with the time
 each was verified. The session began at the **earliest** time in that list, whatever the method: a session begun by an e-mailed link has
 no `password` entry (ADR 0029, 0035), so the password's time is the wrong anchor. A refresh issues a new token but, as far as Supabase's
-documentation says, the `amr` entries keep their original times (**an assumption: see "What was not verified"**).
+documentation says, the `amr` entries keep their original times (seen with a real token on 2026-12-11: see "What was verified").
 
 `createTokenVerifier` takes `maxSessionAgeSeconds` and a clock. After the signature, issuer, audience and expiry have all been checked,
 a token whose session is older than the limit, or whose `amr` is empty, is refused with **401 `session_expired`**. The check is decided
@@ -75,14 +75,14 @@ refreshed" to the limit. It does not revoke on sign-out (threat model A2) and it
 **The check is by the clock of the API instance.** An instance with a clock minutes off changes the age by that much; the second-factor
 window has the same property (ADR 0015).
 
-## What was not verified
+## What was verified, and what was not
 
-- **That a real token's earliest `amr` time is the original sign-in and does not move when the token is refreshed.** This comes from
-  Supabase's documentation, not from a token read here. If it moves on refresh, a session would never reach the limit and the control
-  would do nothing (the tests, which build their own tokens, could not show it). **The check to make with a real sign-in:** on the local
-  stack set `SESSION_MAX_AGE_SECONDS=900` (the lowest the config accepts), rebuild, sign in, wait for the limit and reload a page: it must show the form with the notice. If it
-  does not, the anchor is wrong; say so here and choose another (for example a cookie the dashboard sets at sign-in, with the API
-  comparing it).
+- **Verified on 2026-12-11, on the local stack with a real Supabase sign-in:** the earliest `amr` time is the original sign-in and does not
+  move when the token is refreshed. A temporary log (ages in seconds, no token; removed afterwards, never committed) showed, for a session
+  signed in at 11:34:55 UTC and a limit of 900 seconds: at 11:13 an earlier session aged 959 seconds was refused and the browser showed the
+  sign-in form with the notice, without a loop; at 12:37, after the token expired and the dashboard renewed it (the new token was 1 second
+  old), the `password` time in `amr` was still the sign-in's, 3761 seconds old. One account, one browser, one refresh: it is what the
+  provider did that day, not a guarantee of how it behaves for every flow.
 - That `amr` is present in the tokens Supabase issues on every path (password, link, recovery, after the second factor). The code
   refuses a token without it when a limit is set, so a path without it would be refused rather than let through.
 - The notice and the redirect in a real browser (component tests only; the accessibility job covers the login page's markup).
