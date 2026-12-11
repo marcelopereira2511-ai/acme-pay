@@ -47,10 +47,16 @@ export default async function TeamPage() {
           <>
             <h2 className={styles.sectionTitle}>Invite someone</h2>
             <Card>
-              <InviteForm
-                merchantId={merchant.merchant_id}
-                roles={assignableRoles(merchant.role, ROLES)}
-              />
+              {me.invitations_enabled ? (
+                <InviteForm
+                  merchantId={merchant.merchant_id}
+                  roles={assignableRoles(merchant.role, ROLES)}
+                />
+              ) : (
+                <p className={styles.sectionNote}>
+                  Invitations are turned off in this deployment, so nobody can be invited from here.
+                </p>
+              )}
             </Card>
             <h2 className={styles.sectionTitle}>Pending invitations</h2>
             <Card flush>

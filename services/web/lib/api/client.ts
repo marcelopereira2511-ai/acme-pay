@@ -77,6 +77,7 @@ const meSchema = z.object({
   assurance_level: z.enum(["aal1", "aal2"]),
   terms: z.object({ current_version: z.string(), accepted: z.boolean() }),
   memberships: z.array(membershipSchema),
+  invitations_enabled: z.boolean(),
 });
 export type Me = z.infer<typeof meSchema>;
 
@@ -934,6 +935,7 @@ export async function getMe(): Promise<Me> {
           is_demo: sampleMerchant.is_demo,
         },
       ],
+      invitations_enabled: true,
     };
   }
   return apiGet("/me", meSchema);

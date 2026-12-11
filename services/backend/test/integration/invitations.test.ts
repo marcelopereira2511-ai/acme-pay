@@ -262,6 +262,25 @@ describe("inviting a person", () => {
     expect(result.body.error.code).toBe("invitations_unavailable");
   });
 
+  test("/v1/me tells the dashboard whether invitations are on", async () => {
+    const shop = await createShop();
+    const bareShop = await createShop(bare);
+
+    const withKey = await env.app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await shop.owner.headers(),
+    });
+    const withoutKey = await bare.app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: await bareShop.owner.headers(),
+    });
+
+    expect(withKey.json().data.invitations_enabled).toBe(true);
+    expect(withoutKey.json().data.invitations_enabled).toBe(false);
+  });
+
   test("an address that already has an account is refused, and nothing is written", async () => {
     const shop = await createShop();
     const address = freshAddress();

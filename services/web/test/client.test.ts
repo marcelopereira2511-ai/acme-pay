@@ -129,6 +129,7 @@ describe("API client response envelopes", () => {
         assurance_level: "aal1",
         terms: { current_version: "2026-11-15", accepted: true },
         memberships: [],
+        invitations_enabled: true,
       },
     });
 
