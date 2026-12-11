@@ -3,7 +3,7 @@
 Para o dono do projeto, em português. A nuvem já foi criada a 2026-12-04 e corre código de há uma semana; este runbook põe-na
 ao nível do `main` (PR 87). Não substitui `infra/terraform/README.md` (os dez passos do primeiro apply).
 
-Os passos marcados **(dono)** mexem na conta Google Cloud ou no Stripe/Supabase e são teus. Nada aqui foi executado.
+Os passos marcados **(dono)** mexem na conta Google Cloud ou no Stripe/Supabase e são teus. **Executado a 2026-12-11** (ver "O que aconteceu a 2026-12-11" no fim); os comandos abaixo já têm as correções que essa execução obrigou a fazer.
 
 ## O que foi verificado antes (2026-12-10)
 
@@ -36,7 +36,7 @@ O `terraform` não está no PATH: usar o caminho completo, em `%LOCALAPPDATA%\Mi
 
 ```powershell
 cd infra/terraform
-terraform apply "-var-file=prod.tfvars" -target=module.secrets
+terraform apply "-var-file=prod.tfvars" "-target=module.secrets"
 ```
 
 Deve mostrar só o segredo `webhook-signing-key` e as suas permissões a criar (3 recursos).
@@ -47,10 +47,10 @@ A chave tem de ser **base64 canónico de pelo menos 32 bytes, sem nenhum caráct
 arrancar. Por isso não se cria com `echo` nem com um pipe do PowerShell: gera-se, copia-se e cola-se na consola.
 
 ```powershell
-Set-Clipboard -Value ([Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)))
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); Set-Clipboard -Value ([Convert]::ToBase64String($b)); Remove-Variable b
 ```
 
-Depois: Google Cloud, Security, Secret Manager, `webhook-signing-key`, **New version**, colar (Ctrl+V), guardar. Não colar o valor em
+Depois: Google Cloud, Security, Secret Manager, `webhook-signing-key`, **New version**, colar (Ctrl+V), guardar, e **confirmar que a tabela de versões mostra a versão 1** (a 2026-12-11 o console não a criou e nada o avisou). O comando antigo (`GetBytes(32)` estático) não existe no PowerShell 5.1. Não colar o valor em
 mais lado nenhum e não o mostrar no chat. Logo a seguir, limpar a área de transferência:
 
 ```powershell
@@ -59,6 +59,16 @@ Set-Clipboard -Value $null
 
 (Se o histórico do Windows, Win+V, estiver ligado, apagar também o item dessa lista.)
 
+**Se o console não criar a versão**, usar o `gcloud` com um ficheiro temporário **sem quebra de linha** (um pipe do PowerShell acrescenta uma, e o serviço recusa a chave). Não imprime nada:
+
+```powershell
+$b = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); $f = Join-Path $env:TEMP "wsk.tmp"; [IO.File]::WriteAllText($f, [Convert]::ToBase64String($b)); Remove-Variable b
+& "$env:LOCALAPPDATA\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" secrets versions add webhook-signing-key --data-file=$f --project=project-72ad75dc-f22b-4415-93b
+Remove-Item $f -Force; Remove-Variable f
+```
+
+Confirmar, só com leitura, que existe a versão 1 `enabled` antes do passo 3 (`gcloud secrets versions list webhook-signing-key`).
+
 ### 3. Ligar a variável aos serviços **(dono)**
 
 ```powershell
@@ -66,10 +76,19 @@ terraform plan "-var-file=prod.tfvars" '-target=module.service[\"api\"]' '-targe
 terraform apply "-var-file=prod.tfvars" '-target=module.service[\"api\"]' '-target=module.service[\"worker\"]' '-target=module.service[\"web\"]'
 ```
 
-O `plan` deve mostrar **0 a criar e 3 a alterar** (`api`, `worker`, `web`). A `api` ganha duas variáveis, `WEBHOOK_SIGNING_KEY` e
+**Só com o segredo já com versão.** O `plan` deve mostrar **0 a criar e 3 a alterar** (`api`, `worker`, `web`). A `api` ganha duas variáveis, `WEBHOOK_SIGNING_KEY` e
 `SESSION_MAX_AGE_SECONDS`. O Terraform não toca na imagem nem no tráfego destes
 serviços (`ignore_changes` em `modules/cloud_run/main.tf`): só cria revisões novas da imagem antiga com a variável a mais, que
 ela ignora.
+
+Se o `apply` correu **antes** de o segredo ter versão, `api` e `worker` falham (`Secret ... versions/latest was not found`), mas o Terraform
+já guardou a configuração nova: o `plan` seguinte diz "No changes" e **não cria a revisão que falta**. Os serviços continuam nas revisões
+antigas (nada fica fora do ar). Depois de dar valor ao segredo, criar a revisão com a imagem atual (a imagem está em `ignore_changes`, por
+isso não há desvio no Terraform), uma de cada vez, e esperar `serving 100 percent`:
+
+```powershell
+& "$env:LOCALAPPDATA\Google\Cloud SDK\google-cloud-sdk\bin\gcloud.cmd" run services update acme-pay-api --region=europe-west4 --project=project-72ad75dc-f22b-4415-93b --image=<a imagem atual do serviço>
+```
 
 ### 4. Correr o workflow `deploy` **(dono)**
 
@@ -144,3 +163,16 @@ Na nuvem `STRIPE_API_BASE_URL` **não se define** (a API usa sempre o sandbox do
 
 `terraform destroy` não apaga o segredo `redis-url-load`, que foi criado à mão na consola, nem a segunda base do Upstash: apagam-se
 à mão. O README deve dizer que a nuvem foi aplicada, medida e desligada, com o lugar para a ligação do vídeo.
+
+## O que aconteceu a 2026-12-11
+
+Tudo executado, na ordem do runbook, com o dono a correr os comandos e o Claude a verificar só com leituras:
+
+1. `module.secrets` aplicado (3 recursos). O valor do segredo **não** foi criado pelo console (a tabela de versões ficou vazia, sem erro visível); foi criado com o `gcloud` e um ficheiro temporário, e confirmado em memória como base64 canónico de 32 bytes.
+2. O primeiro `apply` dos três serviços correu **antes** de o segredo ter versão: `web` atualizou, `api` e `worker` falharam e ficaram nas revisões antigas. Depois do valor, o `plan` dizia "No changes" e as revisões foram criadas com `gcloud run services update --image=<a atual>`.
+3. Workflow `deploy` (5 min 20 s, todos os passos verdes): as cinco imagens da `3978a79`; `acme-pay-migrate` aplicou as migrações `0011` a `0021` com o `migrator` do Cloud SQL, **a primeira vez que as políticas de dono das `0012`, `0013`, `0018` e `0019` correram numa nuvem real: sem erro** (e `POST /v1/merchants` respondeu 201, a prova de `create_first_merchant`).
+4. `terraform apply` completo (4 recursos): as tarefas `deliveries` e `emails` correm todos os minutos e o worker responde 200.
+5. Stripe: os cinco `charge.dispute.*` acrescentados (12 eventos). Supabase: o endereço do dashboard nos _Redirect URLs_. O dono aceitou os termos e criou o comerciante.
+6. Primeiro pagamento de teste na nuvem (12,00 €, cartão `4242`): ficou `Paid`; o receptor respondeu 200 ao webhook do Stripe e nenhum serviço registou erros.
+
+**Não verificado:** disputas, reembolsos e pagamentos em falha na nuvem; o URL do receptor e do worker mostram que as tarefas correm, não que o conteúdo de `/v1/webhook-endpoints` ou das notificações funcione de ponta a ponta.
