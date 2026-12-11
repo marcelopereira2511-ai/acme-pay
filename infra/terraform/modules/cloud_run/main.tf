@@ -103,13 +103,21 @@ resource "google_cloud_run_v2_service" "this" {
 
       resources {
         cpu_idle = true
+        # More CPU while the container starts, so it boots faster (not measured yet).
+        startup_cpu_boost = true
         limits = {
           cpu    = "1"
           memory = var.memory
         }
       }
 
+      # Cloud Run's default checks every 10 seconds, so a server that was ready after 3 seconds
+      # waited for the next check: a cold start of 10 to 13 seconds (measured on 2026-12-11).
+      # Checking every second, for up to 30 seconds, makes it as long as the server needs.
       startup_probe {
+        period_seconds    = 1
+        timeout_seconds   = 1
+        failure_threshold = 30
         http_get {
           path = "/healthz"
         }

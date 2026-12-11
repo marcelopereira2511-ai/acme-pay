@@ -134,6 +134,28 @@ variable "min_instances" {
   default     = 0
 }
 
+variable "warm_services" {
+  description = "Services that keep one instance running, so the first visit after a pause does not pay a cold start. Empty by default (zero cost): an idle instance of 1 vCPU and 512 MiB costs a few dollars a month, so name only what a demo needs, normally web and api."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for name in var.warm_services : contains(["api", "web", "webhooks", "worker", "agents"], name)])
+    error_message = "warm_services may only hold api, web, webhooks, worker and agents."
+  }
+}
+
+variable "memory_by_service" {
+  description = "Memory limit of a service when it needs more than the default of 512Mi, for example { api = \"1Gi\" }."
+  type        = map(string)
+  default     = {}
+
+  validation {
+    condition     = alltrue([for name in keys(var.memory_by_service) : contains(["api", "web", "webhooks", "worker", "agents"], name)])
+    error_message = "memory_by_service may only name api, web, webhooks, worker and agents; a misspelt name would be ignored."
+  }
+}
+
 variable "sql_tier" {
   description = "Cloud SQL machine tier. Raise it for the load test and record the value used."
   type        = string
