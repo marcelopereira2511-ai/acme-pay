@@ -11,7 +11,7 @@ import { BODY_LIMIT_BYTES, buildServer } from "../src/shared/server.ts";
 import { buildWebhooksServer, type WebhooksDependencies } from "../src/webhooks/server.ts";
 import { buildWorkerServer, type WorkerDependencies } from "../src/worker/server.ts";
 import { sharedTokenAuth } from "../src/worker/task-auth.ts";
-import { testVerifier } from "./helpers/tokens.ts";
+import { issueToken, testVerifier, verifierWith } from "./helpers/tokens.ts";
 
 const testConfig: Config = loadConfig({ NODE_ENV: "test" });
 const TRACE_ID_PATTERN = /^req_[0-9a-f-]{36}$/;
@@ -118,6 +118,46 @@ describe("api authentication", () => {
 
     expect(response.statusCode).toBe(401);
     expect(response.json().error.code).toBe("unauthenticated");
+  });
+
+  test("answers 401 session_expired for a signed token whose session is too old, before the database", async () => {
+    const limitSeconds = 3600;
+    app = buildApiServer(testConfig, {
+      ...apiDependenciesWithoutDatabase,
+      verifyToken: verifierWith({ maxSessionAgeSeconds: limitSeconds }),
+    });
+    const old = await issueToken({
+      claims: {
+        amr: [{ method: "password", timestamp: Math.floor(Date.now() / 1000) - limitSeconds - 5 }],
+      },
+    });
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: { authorization: `Bearer ${old}` },
+    });
+
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe("session_expired");
+  });
+
+  test("lets a fresh session past the authentication hook", async () => {
+    app = buildApiServer(testConfig, {
+      ...apiDependenciesWithoutDatabase,
+      verifyToken: verifierWith({ maxSessionAgeSeconds: 3600 }),
+    });
+    const fresh = await issueToken();
+
+    const response = await app.inject({
+      method: "GET",
+      url: "/v1/me",
+      headers: { authorization: `Bearer ${fresh}` },
+    });
+
+    // It got past the hook; what follows needs the database, which these tests do not have.
+    expect(response.json().error?.code).not.toBe("session_expired");
+    expect(response.json().error?.code).not.toBe("unauthenticated");
   });
 
   test("answers an unknown /v1 route the same way with and without a token", async () => {

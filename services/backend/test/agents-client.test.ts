@@ -126,6 +126,7 @@ describe("the API's settings for the agents service", () => {
       RUNTIME: "cloud",
       REDIS_URL: "rediss://r:6380",
       WEBHOOK_SIGNING_KEY: Buffer.alloc(32, 5).toString("base64"),
+      SESSION_MAX_AGE_SECONDS: "43200",
     };
     expect(() => loadApiConfig({ ...cloud, AGENTS_URL: "http://agents.run.app" })).toThrow(
       "AGENTS_URL",

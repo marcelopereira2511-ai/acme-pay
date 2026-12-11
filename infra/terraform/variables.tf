@@ -73,6 +73,17 @@ variable "vertex_model" {
   type        = string
 }
 
+variable "session_max_age_seconds" {
+  description = "The longest a sign-in may last, counted from when it began (ADR 0047). The API refuses to start in the cloud without it. 900 (15 minutes) to 2592000 (30 days)."
+  type        = number
+  default     = 43200
+
+  validation {
+    condition     = var.session_max_age_seconds >= 900 && var.session_max_age_seconds <= 2592000 && floor(var.session_max_age_seconds) == var.session_max_age_seconds
+    error_message = "session_max_age_seconds must be a whole number of seconds from 900 to 2592000."
+  }
+}
+
 variable "vertex_region" {
   description = "Region of the Vertex AI endpoint. Not the same as `region`: the Gemini 3.x models are not offered in europe-west4, and the global endpoint would take the data out of the EU. Checked on 2026-12-04: gemini-3.5-flash answers in europe-west3."
   type        = string

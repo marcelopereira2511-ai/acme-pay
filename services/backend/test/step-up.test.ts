@@ -17,6 +17,7 @@ function identity(overrides: Partial<Identity>): Identity {
     assuranceLevel: "aal2",
     secondFactorVerifiedAt: NOW,
     passwordVerifiedAt: NOW,
+    sessionStartedAt: NOW,
     ...overrides,
   };
 }

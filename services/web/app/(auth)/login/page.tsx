@@ -1,6 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AccountErasedError, getMe, UnauthorizedError } from "../../../lib/api/client";
+import {
+  AccountErasedError,
+  getMe,
+  SessionExpiredError,
+  UnauthorizedError,
+} from "../../../lib/api/client";
 import { usePreviewFixtures } from "../../../lib/env";
 import styles from "./login.module.css";
 import { LoginForm } from "./login-form";
@@ -18,6 +23,7 @@ export default async function LoginPage({ searchParams }: Props) {
 
   // Already signed in: skip straight to the dashboard. In a preview build auth
   // is bypassed, so the screen stays reachable with its "enter" shortcut.
+  let sessionEnded = false;
   if (!usePreviewFixtures) {
     try {
       await getMe();
@@ -28,7 +34,10 @@ export default async function LoginPage({ searchParams }: Props) {
       if (error instanceof AccountErasedError) {
         redirect("/account");
       }
-      if (!(error instanceof UnauthorizedError)) {
+      if (error instanceof SessionExpiredError) {
+        // A genuine session that has lasted too long (ADR 0047): the form, and a word on why.
+        sessionEnded = true;
+      } else if (!(error instanceof UnauthorizedError)) {
         throw error;
       }
     }
@@ -46,6 +55,11 @@ export default async function LoginPage({ searchParams }: Props) {
         {erased && (
           <p className={styles.notice} role="status">
             Your account was deleted.
+          </p>
+        )}
+        {sessionEnded && (
+          <p className={styles.notice} role="status">
+            Your session ended after a long time. Sign in again.
           </p>
         )}
         <LoginForm preview={usePreviewFixtures} />

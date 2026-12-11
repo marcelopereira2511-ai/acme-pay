@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { loadApiConfig } from "../src/api/config.ts";
-import { webhookSettingsOf } from "../src/api/dependencies.ts";
+import { tokenVerifierOptionsOf, webhookSettingsOf } from "../src/api/dependencies.ts";
 import { LOCAL_WEBHOOK_SIGNING_KEY } from "../src/shared/service-config.ts";
 
 const SECRET = "sb_secret_unit_test_key_0123456789";
@@ -127,6 +128,7 @@ describe("the API in the cloud", () => {
     RUNTIME: "cloud",
     REDIS_URL: "rediss://default:pw@redis.example:6380",
     WEBHOOK_SIGNING_KEY: CLOUD_SIGNING_KEY,
+    SESSION_MAX_AGE_SECONDS: "43200",
   };
 
   test("starts with TLS to Redis and the keys over https", () => {
@@ -152,6 +154,7 @@ describe("the key outbound webhook secrets are derived from, for the API", () =>
     ...baseEnv,
     RUNTIME: "cloud",
     REDIS_URL: "rediss://default:pw@redis.example:6380",
+    SESSION_MAX_AGE_SECONDS: "43200",
   };
 
   test("is required", () => {
@@ -182,5 +185,88 @@ describe("the key outbound webhook secrets are derived from, for the API", () =>
       signingKey: CLOUD_SIGNING_KEY,
       allowInsecureLocal: false,
     });
+  });
+});
+
+describe("the longest a session may last", () => {
+  const cloud = {
+    ...baseEnv,
+    RUNTIME: "cloud",
+    REDIS_URL: "rediss://default:pw@redis.example:6380",
+    WEBHOOK_SIGNING_KEY: CLOUD_SIGNING_KEY,
+    SESSION_MAX_AGE_SECONDS: "43200",
+  };
+
+  test("is optional on the laptop: unset means no limit", () => {
+    expect(loadApiConfig(baseEnv).SESSION_MAX_AGE_SECONDS).toBeUndefined();
+  });
+
+  test("an empty value counts as unset on the laptop, as Compose may leave it", () => {
+    expect(
+      loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: "" }).SESSION_MAX_AGE_SECONDS,
+    ).toBeUndefined();
+  });
+
+  test.each([
+    ["15 minutes, the shortest", "900", 900],
+    ["30 days, the longest", "2592000", 2_592_000],
+    ["half a day", "43200", 43_200],
+  ])("accepts %s", (_label, value, expected) => {
+    expect(
+      loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: value }).SESSION_MAX_AGE_SECONDS,
+    ).toBe(expected);
+  });
+
+  test.each([
+    ["one second under the shortest", "899"],
+    ["one second over the longest", "2592001"],
+    ["zero", "0"],
+    ["negative", "-900"],
+    ["a fraction", "900.5"],
+    ["not a number", "twelve hours"],
+  ])("refuses %s", (_label, value) => {
+    expect(() => loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: value })).toThrow(
+      "SESSION_MAX_AGE_SECONDS",
+    );
+  });
+
+  test("is required in the cloud, where a session with no end is not acceptable", () => {
+    const { SESSION_MAX_AGE_SECONDS: _unset, ...without } = cloud;
+
+    expect(() => loadApiConfig(without)).toThrow("SESSION_MAX_AGE_SECONDS");
+    expect(() => loadApiConfig({ ...cloud, SESSION_MAX_AGE_SECONDS: "" })).toThrow(
+      "SESSION_MAX_AGE_SECONDS",
+    );
+  });
+
+  test("is read in the cloud when given", () => {
+    expect(loadApiConfig(cloud).SESSION_MAX_AGE_SECONDS).toBe(43_200);
+  });
+
+  test("reaches the token verifier, and with no value it sets no limit", () => {
+    const limited = tokenVerifierOptionsOf(loadApiConfig(cloud));
+    const unlimited = tokenVerifierOptionsOf(loadApiConfig(baseEnv));
+
+    expect(limited.maxSessionAgeSeconds).toBe(43_200);
+    expect(unlimited.maxSessionAgeSeconds).toBeUndefined();
+    expect("maxSessionAgeSeconds" in unlimited).toBe(false);
+  });
+});
+
+describe("the Terraform variable for the longest session", () => {
+  test("has the same bounds and default the API enforces", () => {
+    const text = readFileSync(
+      new URL("../../../infra/terraform/variables.tf", import.meta.url),
+      "utf8",
+    );
+    const block = text.slice(text.indexOf('variable "session_max_age_seconds"'));
+    const variable = block.slice(0, block.indexOf('variable "vertex_region"'));
+
+    expect(variable).toContain(">= 900");
+    expect(variable).toContain("<= 2592000");
+    expect(variable).toContain("default     = 43200");
+    expect(() => loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: "899" })).toThrow();
+    expect(loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: "900" })).toBeDefined();
+    expect(loadApiConfig({ ...baseEnv, SESSION_MAX_AGE_SECONDS: "2592000" })).toBeDefined();
   });
 });

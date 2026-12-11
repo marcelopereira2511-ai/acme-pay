@@ -47,6 +47,7 @@ import {
   postSupportQuestion,
   postWebhookEndpoint,
   postWebhookRetry,
+  SessionExpiredError,
   UnauthorizedError,
 } from "../lib/api/client";
 import { samplePayments } from "../lib/api/fixtures";
@@ -342,6 +343,22 @@ describe("a 401 that says the account was erased", () => {
 
     expect(error).toBeInstanceOf(UnauthorizedError);
     expect(error).not.toBeInstanceOf(AccountErasedError);
+  });
+
+  it("a session that ran out is told apart, and is still an unauthorized error", async () => {
+    answer(401, { error: { code: "session_expired", message: "The session has ended" } });
+
+    const error = await getMe().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(SessionExpiredError);
+    expect(error).toBeInstanceOf(UnauthorizedError);
+    expect(error).not.toBeInstanceOf(AccountErasedError);
+  });
+
+  it("a session that ran out is told apart on the calls that do not read a page, too", async () => {
+    answer(401, { error: { code: "session_expired", message: "The session has ended" } });
+
+    await expect(getExport()).rejects.toBeInstanceOf(SessionExpiredError);
   });
 
   it("is told apart on the calls that do not read a page, too", async () => {
