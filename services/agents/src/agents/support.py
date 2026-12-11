@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from agents.model import Model, ModelError, Reply, ToolCall, ToolSpec, Turn
-from agents.payments_data import MAX_LIST, PAYMENT_STATUSES, DataError, Payments
+from agents.payments_data import MAX_LIST, PAYMENT_STATUSES, DataError, Payments, short_id_of
 
 PROMPT_VERSION = "support-2026-12-03.2"
 MAX_STEPS = 6
@@ -55,7 +55,15 @@ TOOLS = [
         ),
         parameters={
             "type": "object",
-            "properties": {"payment_id": {"type": "string", "description": "A UUID."}},
+            "properties": {
+                "payment_id": {
+                    "type": "string",
+                    "description": (
+                        "A UUID, or the first 8 characters of one as the dashboard shows it "
+                        "(found among the newest payments only)."
+                    ),
+                }
+            },
             "required": ["payment_id"],
         },
     ),
@@ -106,7 +114,15 @@ def _run_tool(call: ToolCall, payments: Payments) -> dict[str, Any]:
             if not isinstance(payment_id, str):
                 return {"error": "payment_id must be a string"}
             found = payments.get(payment_id.strip().lower())
-            return {"payment": found} if found is not None else {"error": "no such payment"}
+            if found is not None:
+                return {"payment": found}
+            if short_id_of(payment_id) is not None:
+                # Said to the model, so it does not claim the payment does not exist.
+                return {
+                    "error": "no single payment among the newest ones starts with that; "
+                    "an older one needs its full id"
+                }
+            return {"error": "no such payment"}
         if call.name == "list_payments":
             status = args.get("status")
             if status is not None and status not in PAYMENT_STATUSES:
