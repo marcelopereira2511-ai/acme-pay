@@ -55,6 +55,9 @@
 /* The primary link in a row's first cell. Underlined always, so it is told
    from plain text by more than colour or weight (WCAG 1.4.1). */
 .rowLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px; /* WCAG 2.2, 2.5.8: a target is at least 24 by 24 CSS pixels */
   font-weight: 500;
   color: var(--text);
   text-decoration: underline;

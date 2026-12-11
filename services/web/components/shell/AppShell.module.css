@@ -59,8 +59,9 @@
     position: static;
     height: auto;
     flex-direction: row;
-    /* The brand and the account share the first line; the navigation takes a line of its own
-       (see Nav.module.css). On one line it was left with 2 pixels on a phone. */
+    /* Three lines in the order of the markup and of the keyboard: the brand, the navigation, the
+       account (see Nav.module.css). The navigation on one line with the brand was left with 2
+       pixels on a phone. */
     flex-wrap: wrap;
     /* A grid item is as wide as its content unless told it may be narrower: the navigation is. */
     min-width: 0;
@@ -74,10 +75,9 @@
   }
   .account {
     margin-top: 0;
-    margin-left: auto;
     /* It may shrink, so that a long merchant name is cut with an ellipsis (AccountMenu) and does
        not stretch the page. */
-    flex: 0 1 auto;
+    flex: 1 1 100%;
     min-width: 0;
     max-width: 100%;
   }

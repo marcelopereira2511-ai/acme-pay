@@ -27,6 +27,7 @@
 .statusOption {
   display: inline-flex;
   align-items: center;
+  min-height: 24px; /* WCAG 2.2, 2.5.8: the checkbox and its label are one target */
   gap: var(--space-2);
   font-size: var(--text-sm);
   color: var(--text);
@@ -51,6 +52,12 @@
 .exportsLabel {
   margin: 0 0 var(--space-2);
   padding: 0;
+}
+
+.exportsList a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px; /* WCAG 2.2, 2.5.8: a target is at least 24 by 24 CSS pixels */
 }
 
 .exportsList {
