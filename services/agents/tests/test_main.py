@@ -176,7 +176,7 @@ def test_the_service_keeps_its_thirty_seconds_whatever_the_evals_variable_says()
 
 
 @pytest.mark.parametrize("route", ["/support/answer", "/text2sql/propose"])
-def test_a_wrong_service_token_is_refused_before_the_body_is_read(route):
+def test_a_wrong_service_token_is_refused_before_the_body_is_validated(route):
     # A caller without the token learns nothing about the shape of the body: 401, never 422.
     response = client_with(ScriptedModel([])).post(
         route, json={"unexpected": True}, headers={"authorization": "Bearer nope"}
@@ -186,7 +186,7 @@ def test_a_wrong_service_token_is_refused_before_the_body_is_read(route):
 
 
 @pytest.mark.parametrize("route", ["/support/answer", "/text2sql/propose"])
-def test_a_missing_service_token_is_refused_before_the_body_is_read(route):
+def test_a_missing_service_token_is_refused_before_the_body_is_validated(route):
     response = client_with(ScriptedModel([])).post(route, json={"unexpected": True})
 
     assert response.status_code == 401
@@ -209,3 +209,14 @@ def test_only_the_bearer_form_of_the_token_is_accepted(route, authorization):
     )
 
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize("route", ["/support/answer", "/text2sql/propose"])
+def test_malformed_json_is_still_a_422_before_the_token_is_looked_at(route):
+    # What FastAPI does: it parses the JSON before it runs the dependencies. Pinned so that nobody
+    # reads the 401 above as "the body is never read": only its shape is hidden from the caller.
+    response = client_with(ScriptedModel([])).post(
+        route, content=b"{", headers={"content-type": "application/json"}
+    )
+
+    assert response.status_code == 422
