@@ -67,23 +67,74 @@ describe("the detail of a payment that has been disputed", () => {
 });
 
 // The kinds the dashboard accepts must be the kinds the database allows: the dispute entries were
-// added to the database (migration 0020) and not to the dashboard's schema, and a paid payment
-// with a dispute could not be opened until the first real one in the cloud showed it.
+// added to the database (migration 0020) and not to the dashboard's schema, and a payment with a
+// dispute could not be opened until the first real one in the cloud showed it.
+const CONSTRAINT = "ledger_transactions_kind_check";
+const ADD_CONSTRAINT = new RegExp(
+  `ADD\\s+CONSTRAINT\\s+${CONSTRAINT}\\s+CHECK\\s*\\(\\s*kind\\s+IN\\s*\\(([^)]*)\\)`,
+  "g",
+);
+
+/**
+ * The kinds a migration's up section allows, or `undefined` when it does not touch the
+ * constraint. A migration that does touch it in a layout this does not read throws: it must
+ * never be skipped, or the comparison would go on with an older list and pass.
+ */
+export function kindsAddedByMigration(text: string): string[] | undefined {
+  const up = text.split(/^-- Down Migration\s*$/m)[0] ?? "";
+  if (!new RegExp(`ADD\\s+CONSTRAINT\\s+${CONSTRAINT}`).test(up)) {
+    return undefined;
+  }
+  const lists = [...up.matchAll(ADD_CONSTRAINT)];
+  const last = lists.at(-1)?.[1];
+  if (last === undefined) {
+    throw new Error(`a migration adds ${CONSTRAINT} in a layout this test cannot read`);
+  }
+  return [...last.matchAll(/'([a-z_]+)'/g)].flatMap((found) => (found[1] ? [found[1]] : []));
+}
+
+describe("reading the kinds out of a migration", () => {
+  it("reads the list a migration adds, and not the one of its down section", () => {
+    const text = [
+      "-- Up Migration",
+      "ALTER TABLE ledger_transactions DROP CONSTRAINT ledger_transactions_kind_check;",
+      "ALTER TABLE ledger_transactions ADD CONSTRAINT ledger_transactions_kind_check",
+      "  CHECK (kind IN ('a_kind',",
+      "                  'another_kind'));",
+      "-- Down Migration",
+      "ALTER TABLE ledger_transactions ADD CONSTRAINT ledger_transactions_kind_check",
+      "  CHECK (kind IN ('only_old'));",
+    ].join("\n");
+
+    expect(kindsAddedByMigration(text)).toEqual(["a_kind", "another_kind"]);
+  });
+
+  it("ignores a migration that does not touch the constraint", () => {
+    expect(kindsAddedByMigration("-- Up Migration\nCREATE TABLE x (id int);")).toBeUndefined();
+  });
+
+  it("refuses a layout it cannot read, instead of skipping the migration", () => {
+    const text =
+      "-- Up Migration\nALTER TABLE t ADD CONSTRAINT ledger_transactions_kind_check CHECK (kind = ANY (ARRAY['a', 'b']));";
+
+    expect(() => kindsAddedByMigration(text)).toThrow("layout this test cannot read");
+  });
+});
+
 describe("the kinds of ledger entry", () => {
   function kindsAllowedByTheLatestMigration(): string[] {
     const folder = new URL("../../backend/migrations/", import.meta.url);
     const files = readdirSync(folder)
       .filter((name) => name.endsWith(".sql"))
       .sort();
-    let latest: string[] | undefined;
+    let latest: string[] = [];
     for (const name of files) {
-      const text = readFileSync(new URL(name, folder), "utf8");
-      const found = /ledger_transactions_kind_check\s+CHECK\s*\(kind IN \(([^)]*)\)/.exec(text);
-      if (found?.[1] !== undefined) {
-        latest = [...found[1].matchAll(/'([a-z_]+)'/g)].map((match) => match[1] as string);
+      const kinds = kindsAddedByMigration(readFileSync(new URL(name, folder), "utf8"));
+      if (kinds !== undefined) {
+        latest = kinds;
       }
     }
-    return latest ?? [];
+    return latest;
   }
 
   it("are the ones the database allows", () => {
