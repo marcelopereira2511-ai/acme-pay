@@ -80,7 +80,7 @@ const ADD_CONSTRAINT = new RegExp(
  * constraint. A migration that does touch it in a layout this does not read throws: it must
  * never be skipped, or the comparison would go on with an older list and pass.
  */
-export function kindsAddedByMigration(text: string): string[] | undefined {
+function kindsAddedByMigration(text: string): string[] | undefined {
   const up = text.split(/^-- Down Migration\s*$/m)[0] ?? "";
   if (!new RegExp(`ADD\\s+CONSTRAINT\\s+${CONSTRAINT}`).test(up)) {
     return undefined;
