@@ -14,7 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from agents.model import Model, ModelError
@@ -146,21 +146,23 @@ def create_app(
     http = client or httpx.Client()
     model = model_factory(settings, http)
 
-    @app.get("/healthz")
-    def healthz() -> dict[str, str]:
-        return {"status": "ok", "service": SERVICE_NAME}
-
-    @app.post("/support/answer")
-    def support_answer(
-        body: Question,
-        authorization: str | None = Header(default=None),
-        x_user_token: str | None = Header(default=None),
-        x_merchant_id: str | None = Header(default=None),
-    ) -> SupportAnswer:
+    def require_service_token(authorization: str | None = Header(default=None)) -> None:
+        """Runs before the body is read, so a caller without the token learns nothing about it."""
         if settings.agents_token is not None and not hmac.compare_digest(
             (authorization or "").encode(), f"Bearer {settings.agents_token}".encode()
         ):
             raise HTTPException(status_code=401, detail="unauthenticated")
+
+    @app.get("/healthz")
+    def healthz() -> dict[str, str]:
+        return {"status": "ok", "service": SERVICE_NAME}
+
+    @app.post("/support/answer", dependencies=[Depends(require_service_token)])
+    def support_answer(
+        body: Question,
+        x_user_token: str | None = Header(default=None),
+        x_merchant_id: str | None = Header(default=None),
+    ) -> SupportAnswer:
         if not x_user_token or not x_merchant_id or not UUID.fullmatch(x_merchant_id):
             raise HTTPException(status_code=400, detail="the person and merchant are required")
         if model is None:
@@ -191,16 +193,10 @@ def create_app(
             prompt_version=result.prompt_version,
         )
 
-    @app.post("/text2sql/propose")
-    def text2sql_propose(
-        body: Question, authorization: str | None = Header(default=None)
-    ) -> SqlProposal:
+    @app.post("/text2sql/propose", dependencies=[Depends(require_service_token)])
+    def text2sql_propose(body: Question) -> SqlProposal:
         # No data and no token of the asker: the agent only writes a query, which the
         # API checks and runs itself (ADR 0025).
-        if settings.agents_token is not None and not hmac.compare_digest(
-            (authorization or "").encode(), f"Bearer {settings.agents_token}".encode()
-        ):
-            raise HTTPException(status_code=401, detail="unauthenticated")
         if model is None:
             raise HTTPException(status_code=503, detail="no model is configured")
         try:
