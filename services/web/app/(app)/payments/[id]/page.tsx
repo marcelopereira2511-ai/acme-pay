@@ -9,6 +9,7 @@ import { Money } from "../../../../components/ui/Money";
 import { StatusPill } from "../../../../components/ui/StatusPill";
 import { getPaymentDetail } from "../../../../lib/api/client";
 import { requireActive } from "../../../../lib/api/session";
+import { canOpenCheckout } from "../../../../lib/checkout";
 import { formatDateTime, formatMoney, paymentTone } from "../../../../lib/format";
 import { amountInputValue } from "../../../../lib/money-input";
 import { canRefund, refundableMinor } from "../../../../lib/refund";
@@ -46,7 +47,10 @@ export default async function PaymentDetailPage({ params }: { params: Params }) 
   // Nothing has been received until a payment is paid, so net is only money
   // once it is; for every other status it would misreport the full amount.
   const net = payment.status === "paid" ? payment.amount_minor - payment.refunded_minor : null;
-  const checkoutUrl = payment.checkout_url !== null ? safeHttpUrl(payment.checkout_url) : undefined;
+  const checkoutUrl =
+    payment.checkout_url !== null && canOpenCheckout(payment.status)
+      ? safeHttpUrl(payment.checkout_url)
+      : undefined;
 
   // The button is for people the API would let refund; the API still decides.
   const refundable = refundableMinor(payment);
