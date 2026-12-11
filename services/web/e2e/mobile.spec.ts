@@ -19,7 +19,29 @@ test("the navigation is as wide as the screen and reaches every screen", async (
   await last.scrollIntoViewIfNeeded();
   await expect(last).toBeInViewport();
   await last.click();
-  await expect(page).toHaveURL(/\/audit$/);
+  // `next dev` compiles a route the first time it is asked for.
+  await expect(page).toHaveURL(/\/audit$/, { timeout: 30_000 });
+});
+
+// The brand and the account share the first line and both stay on the screen, even with a
+// merchant name much longer than the one of the sample data.
+test("a long merchant name is cut and does not stretch the page", async ({ page }) => {
+  await page.goto("/payments");
+  await page.waitForLoadState("networkidle");
+  await page.evaluate(() => {
+    const name = document.querySelector("aside [class*='__name']");
+    if (name) {
+      name.textContent = "A merchant with a very long trading name that goes on and on and on";
+    }
+  });
+
+  const trigger = page.locator("aside button").first();
+  const box = await trigger.boundingBox();
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(375);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 // A table scrolls inside its own box; the page itself never scrolls sideways.

@@ -75,7 +75,11 @@
   .account {
     margin-top: 0;
     margin-left: auto;
-    flex: none;
+    /* It may shrink, so that a long merchant name is cut with an ellipsis (AccountMenu) and does
+       not stretch the page. */
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
   .content {
     padding: var(--space-4) var(--space-4) var(--space-6);
