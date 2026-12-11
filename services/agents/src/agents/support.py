@@ -19,7 +19,7 @@ from typing import Any
 from agents.model import Model, ModelError, Reply, ToolCall, ToolSpec, Turn
 from agents.payments_data import MAX_LIST, PAYMENT_STATUSES, DataError, Payments, short_id_of
 
-PROMPT_VERSION = "support-2026-12-03.2"
+PROMPT_VERSION = "support-2026-12-11.1"
 MAX_STEPS = 6
 # The API waits 30 s; the loop stops asking the model before that.
 DEADLINE_SECONDS = 25
@@ -119,8 +119,8 @@ def _run_tool(call: ToolCall, payments: Payments) -> dict[str, Any]:
             if short_id_of(payment_id) is not None:
                 # Said to the model, so it does not claim the payment does not exist.
                 return {
-                    "error": "no single payment among the newest ones starts with that; "
-                    "an older one needs its full id"
+                    "error": "not exactly one of the newest payments starts with that (none, or "
+                    "more than one); an older payment needs its full id"
                 }
             return {"error": "no such payment"}
         if call.name == "list_payments":

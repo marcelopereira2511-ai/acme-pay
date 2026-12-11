@@ -55,7 +55,7 @@ def test_reads_as_the_person_asking_and_answers():
         "handed_off": False,
         "handoff_reason": None,
         "model": "scripted",
-        "prompt_version": "support-2026-12-03.2",
+        "prompt_version": "support-2026-12-11.1",
     }
     # First a cheap read to check the person's token, then the payment itself.
     assert [request.url.path for request in seen] == ["/v1/payments", f"/v1/payments/{PAID}"]

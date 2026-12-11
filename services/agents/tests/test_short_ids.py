@@ -88,7 +88,7 @@ def test_the_api_reader_never_builds_a_path_from_anything_but_an_id_the_api_retu
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request.url.path)
-        return httpx.Response(200, json={"data": [{"id": "../../admin"}]})
+        return httpx.Response(200, json={"data": [{"id": "861510db/../../admin"}]})
 
     payments = ApiPayments(
         api_url="http://api",
