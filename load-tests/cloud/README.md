@@ -1,8 +1,8 @@
 # Load test in the cloud
 
 **Status: run once, on 2026-12-07, and torn down.** The numbers are in [../README.md](../README.md#results-in-the-cloud-2026-12-07),
-the figures behind them in [results-2026-12-07.json](results-2026-12-07.json), and the decision with its limits in
-[ADR 0028](../../docs/adr/0028-cloud-load-test-on-a-temporary-copy.md). Nothing temporary is left in the cloud except the secret `redis-url-load` (the URL of the second Redis, which the owner made earlier in the console; it has no access policy), kept until the owner deletes it with that Upstash database.
+and the figures behind them in [results-2026-12-07.json](results-2026-12-07.json).
+Nothing temporary is left in the cloud except the secret `redis-url-load` (the URL of the second Redis, which the owner made earlier in the console; it has no access policy), kept until the owner deletes it with that Upstash database.
 
 ## What it measures, and what it does not
 

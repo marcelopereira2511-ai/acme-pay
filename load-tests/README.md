@@ -46,7 +46,7 @@ pushed to their limit.
 **The rate limits are part of the result.** With 200 users, 200 read iterations a
 second (400 requests) failed 1.7% of requests, every one a `429`: 120 requests a
 minute per user is two a second, and random users sometimes go over. That is the
-per-user budget doing its job (ADR 0014), not a capacity. The runs in the table
+per-user budget doing its job, not a capacity. The runs in the table
 use 1,000 users so that the budget is not what is measured.
 
 **Not measured on the laptop.** More than one instance; the dashboard's pages; refunds; the worker's

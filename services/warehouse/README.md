@@ -1,6 +1,6 @@
 # Warehouse
 
-Payment and refund events from the outbox, modelled with dbt ([ADR 0023](../../docs/adr/0023-warehouse-from-the-outbox.md)).
+Payment and refund events from the outbox, modelled with dbt.
 
 | Piece               | Laptop                                      | Cloud                                              |
 | ------------------- | ------------------------------------------- | -------------------------------------------------- |

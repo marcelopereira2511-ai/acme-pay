@@ -2,7 +2,7 @@
 
 Everything in Google Cloud is declared here, in one project and one region (`europe-west4`). The Supabase project is created by hand and is not managed by Terraform, and neither is the Redis (Upstash, free tier).
 
-This configuration was applied once, by the owner, on 2026-12-04 (steps 1 to 8 below; the repository variables and the first deploy come after). See [ADR 0004](../../docs/adr/0004-local-first-zero-cost.md) and [ADR 0022](../../docs/adr/0022-cloud-wiring.md).
+This configuration was applied once, by the owner, on 2026-12-04 (steps 1 to 8 below; the repository variables and the first deploy come after).
 
 ## Modules and top-level resources
 

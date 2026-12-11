@@ -24,3 +24,11 @@ __pycache__/
 
 playwright-report/
 test-results/
+
+# Internal notes, briefs, handoffs and decision records: kept on the author's disk only.
+# The README is the only document published here.
+/CLAUDE.md
+/AGENTS.md
+**/AGENTS.md
+/docs/
+/private/
