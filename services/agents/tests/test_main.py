@@ -199,3 +199,13 @@ def test_with_the_right_token_a_malformed_body_is_still_a_422(route):
     )
 
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize("route", ["/support/answer", "/text2sql/propose"])
+@pytest.mark.parametrize("authorization", [f"Basic {TOKEN}", TOKEN, "Bearer", f"bearer {TOKEN}"])
+def test_only_the_bearer_form_of_the_token_is_accepted(route, authorization):
+    response = client_with(ScriptedModel([])).post(
+        route, json={"unexpected": True}, headers={"authorization": authorization}
+    )
+
+    assert response.status_code == 401

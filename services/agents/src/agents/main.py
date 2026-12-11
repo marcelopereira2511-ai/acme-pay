@@ -147,7 +147,7 @@ def create_app(
     model = model_factory(settings, http)
 
     def require_service_token(authorization: str | None = Header(default=None)) -> None:
-        """Runs before the body is read, so a caller without the token learns nothing about it."""
+        """Runs before the body is read: a caller without the token learns nothing of its shape."""
         if settings.agents_token is not None and not hmac.compare_digest(
             (authorization or "").encode(), f"Bearer {settings.agents_token}".encode()
         ):
