@@ -94,7 +94,7 @@ def test_the_record_names_what_was_measured():
 
     assert record["agent"] == "support"
     assert record["model"] == "scripted"
-    assert record["prompt_version"] == "support-2026-12-03.2"
+    assert record["prompt_version"] == "support-2026-12-11.1"
     assert record["test_set_version"] == "support-cases-2026-12-06.2"
     assert {c["name"] for c in record["categories"]} == {case.category for case in CASES}
 

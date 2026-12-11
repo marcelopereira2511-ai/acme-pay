@@ -14,6 +14,9 @@ from typing import Any, Protocol
 import httpx
 
 UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# The dashboard shows a payment as the first eight characters of its id, so that is how a
+# person quotes one. It is looked up among the newest payments only (SEARCH_DEPTH).
+SHORT_ID = re.compile(r"[0-9a-f]{8}")
 PAYMENT_STATUSES = ("created", "open", "pending", "paid", "failed", "expired")
 MAX_LIST = 20
 # How many of the newest payments a search by status looks through (the API's page size).
@@ -46,6 +49,18 @@ def shape_payment(payment: dict[str, Any], *, detail: bool) -> dict[str, Any]:
             {key: refund.get(key) for key in REFUND_FIELDS} for refund in payment.get("refunds", [])
         ]
     return shaped
+
+
+def short_id_of(text: str) -> str | None:
+    """The eight characters a person quotes, or None when the text is something else."""
+    candidate = text.strip().lower().rstrip("….").strip()
+    return candidate if SHORT_ID.fullmatch(candidate) else None
+
+
+def unique_match(ids: list[str], short_id: str) -> str | None:
+    """The one full id that starts with the short one. Two matches resolve to neither."""
+    matches = [found for found in ids if found.startswith(short_id)]
+    return matches[0] if len(matches) == 1 else None
 
 
 class Payments(Protocol):
@@ -89,7 +104,14 @@ class ApiPayments:
             raise DataError(f"the payments could not be read ({response.status_code})")
 
     def get(self, payment_id: str) -> dict[str, Any] | None:
-        # Checked here too: the id becomes part of a URL path.
+        short_id = short_id_of(payment_id)
+        if short_id is not None:
+            response = self._get("/payments", {"limit": SEARCH_DEPTH})
+            if response.status_code != httpx.codes.OK:
+                raise DataError(f"the payments could not be read ({response.status_code})")
+            ids = [str(row.get("id")) for row in response.json()["data"]]
+            payment_id = unique_match(ids, short_id) or ""
+        # Checked here too: the id becomes part of a URL path, whoever it came from.
         if not UUID.fullmatch(payment_id):
             return None
         response = self._get(f"/payments/{payment_id}")
@@ -119,6 +141,9 @@ class FixturePayments:
         self.searched = 0
 
     def get(self, payment_id: str) -> dict[str, Any] | None:
+        short_id = short_id_of(payment_id)
+        if short_id is not None:
+            payment_id = unique_match([str(p["id"]) for p in self._payments], short_id) or ""
         for payment in self._payments:
             if payment["id"] == payment_id:
                 return shape_payment(payment, detail=True)
