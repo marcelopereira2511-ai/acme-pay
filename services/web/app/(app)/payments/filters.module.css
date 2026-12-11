@@ -53,6 +53,12 @@
   padding: 0;
 }
 
+.exportsList a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px; /* WCAG 2.2, 2.5.8: a target is at least 24 by 24 CSS pixels */
+}
+
 .exportsList {
   display: flex;
   flex-wrap: wrap;

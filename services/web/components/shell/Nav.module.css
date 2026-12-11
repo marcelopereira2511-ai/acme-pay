@@ -59,11 +59,8 @@
   .nav {
     flex-direction: row;
     overflow-x: auto;
-    /* A line of its own, after the brand and the account, as wide as the screen. Seen from the
-       screen the account is above the navigation, and a keyboard reaches the navigation first
-       (the markup is brand, navigation, account): accepted under 900 px, see
-       docs/guided-tour-results-2026-12-11.md. */
-    order: 3;
+    /* A line of its own, as wide as the screen, between the brand and the account, so what a
+       keyboard reaches first is also what is first on the screen (WCAG 2.4.3). */
     flex: 1 1 100%;
     min-width: 0;
   }

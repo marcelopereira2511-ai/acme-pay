@@ -1,6 +1,7 @@
 .back {
   display: inline-flex;
   align-items: center;
+  min-height: 24px; /* WCAG 2.2, 2.5.8 */
   gap: var(--space-1);
   margin-bottom: var(--space-4);
   color: var(--text-muted);
