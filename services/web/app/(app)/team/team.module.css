@@ -73,3 +73,8 @@
   color: var(--status-danger-fg);
   font-size: var(--text-xs);
 }
+
+.sectionNote {
+  margin: 0;
+  color: var(--text-muted);
+}

@@ -38,6 +38,9 @@ export function registerAccountRoutes(app: FastifyInstance, deps: ApiDependencie
             accepted: (accepted.rowCount ?? 0) > 0,
           },
           memberships: memberships.rows,
+          // Invitations need the identity provider's admin key; without it the dashboard
+          // says so instead of offering a form that can only answer 503.
+          invitations_enabled: deps.identityAdmin !== undefined,
         },
       };
     }),
