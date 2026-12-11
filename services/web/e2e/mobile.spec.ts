@@ -159,6 +159,9 @@ test("the header's controls are reached in the order they appear on a phone", as
   for (let index = 1; index < positions.length; index += 1) {
     const before = positions[index - 1];
     const here = positions[index];
+    if (before === undefined || here === undefined) {
+      continue;
+    }
     const goesBackUp = here.top < before.top - 2;
     const goesLeftOnTheSameLine = Math.abs(here.top - before.top) <= 2 && here.left < before.left;
     expect(goesBackUp || goesLeftOnTheSameLine, `${before.name} then ${here.name}`).toBe(false);
