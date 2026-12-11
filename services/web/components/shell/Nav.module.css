@@ -2,6 +2,10 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* The text that is only for a screen reader ("unread") is absolutely positioned; without a
+     positioned parent it escapes the clipping of a scrolling navigation and the whole page
+     could be dragged sideways on a phone. */
+  position: relative;
 }
 
 .item {
@@ -55,6 +59,10 @@
   .nav {
     flex-direction: row;
     overflow-x: auto;
+    /* A line of its own, after the brand and the account, as wide as the screen. */
+    order: 3;
+    flex: 1 1 100%;
+    min-width: 0;
   }
   .item {
     white-space: nowrap;

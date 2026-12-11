@@ -217,9 +217,12 @@ a {
   outline-offset: 2px;
 }
 
-/* Visually hidden, still read by assistive tech. */
+/* Visually hidden, still read by assistive tech. `left: 0` keeps it at the edge of the screen: an
+   absolutely positioned element sits where it would have been, and inside a table or a menu that
+   scrolls sideways that is past the right edge, which stretched the whole page on a phone. */
 .sr-only {
   position: absolute;
+  left: 0;
   width: 1px;
   height: 1px;
   padding: 0;
