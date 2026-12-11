@@ -75,6 +75,8 @@ so the lock always outlives the wait. The agents service may still be finishing 
 briefly overlap; both were counted. If Redis runs the reservation and the reply is lost on the way back, the question is counted and the
 lock is held, the person is refused with a 503 and can ask again after at most 60 seconds: it fails closed and costs one question.
 
+**What was read about the ceiling for the whole project (2026-12-11).** There is no Vertex AI quota to lower for this model: the console lists every row as not adjustable and the quota API reports no per-minute request limit and a token limit of -1 for Gemini, which looks like dynamic shared quota (an inference, not confirmed by Google). The ceiling that remains is the free-trial credit of the Google Cloud account (266.21 EUR and 65 days left on that date): a trial account stops at the end of its credit and is billed only after an upgrade, which the owner will not do. That is the documented behaviour of a trial account and was not tested. It does not replace the allowance above, which is the only bound per person and per merchant.
+
 **What is not bounded.** The total across merchants and people: each merchant, and each person an owner invites, has an allowance of
 their own. A ceiling for the whole project is a quota on Vertex AI in the Google Cloud console, which only the owner can set. The budget
 alert still warns, and still does not stop.
