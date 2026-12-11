@@ -88,9 +88,16 @@ const TARGET_SCREENS = [
   "/inbox",
   "/reviews",
   "/endpoints",
+  "/endpoints/c0a80001-1111-4111-8111-aaaaaaaaaa01",
   "/team",
   "/audit",
   "/account",
+  "/account/password",
+  "/account/recovery-codes",
+  "/invitations",
+  "/support",
+  "/reports",
+  "/evals",
 ];
 const MIN_TARGET = 24;
 
@@ -102,7 +109,7 @@ for (const path of TARGET_SCREENS) {
     const small = await page.evaluate((min) => {
       const found: string[] = [];
       const candidates = document.querySelectorAll<HTMLElement>(
-        "main a[href], main button, aside button, nav a[href], main select, main summary",
+        "main a[href], main button, aside button, nav a[href], main select, main summary, main label:has(input[type=checkbox]), main label:has(input[type=radio])",
       );
       for (const element of candidates) {
         const rect = element.getBoundingClientRect();
