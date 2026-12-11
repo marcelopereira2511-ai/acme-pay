@@ -257,4 +257,4 @@ Every decision that shapes the system has a written record with the alternative 
 
 ## Infrastructure
 
-See [infra/terraform/README.md](infra/terraform/README.md). The Terraform was applied once, on 2026-12-04, in test mode, after the code had run locally first; the cloud is not kept running after the Google credit ends.
+See [infra/terraform/README.md](infra/terraform/README.md). The Terraform was applied once, on 2026-12-04, in test mode, after the code had run locally first. The deployment runs on Google Cloud's free trial, with no payment method, and stops by itself when the trial ends on 15 February 2027; nothing is kept running after that. Sign-up is off, so the deployment is for the author's own use and for the recorded demonstration: the video shows the product working, and the whole stack runs locally with `docker compose up --build --wait` (see "Run it").
