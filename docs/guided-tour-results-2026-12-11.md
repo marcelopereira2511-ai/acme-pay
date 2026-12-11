@@ -35,3 +35,13 @@ Sessão do Claude no Chrome do dono, **na nuvem** (`https://acme-pay-web-5804925
 ## O que não foi testado
 
 Retry de um webhook falhado (nenhum falhou); criar um endpoint, `Send test`, histórico e `Resend` (precisam de um receptor público HTTPS e da vontade expressa do dono); reconhecer um achado da Review queue; marcar avisos como lidos (não havia); mudar a senha; gerar códigos de recuperação; apagar a conta (de propósito); disputa ganha, perdida ou fechada; os três CSV; mudar o perfil de um membro ou remover (só há o dono).
+
+## Vista no celular (375 px), feita depois do tour
+
+O tour foi num computador. A vista do telefone foi olhada à parte, na versão de pré-visualização (dados de exemplo, sem login), com 375 × 812 no navegador embutido do app e com o Playwright (Chromium real, claro e escuro).
+
+- **Defeito 1, corrigido:** em 375 px a **navegação não aparecia**. Abaixo de 900 px a barra lateral vira uma linha com a marca, a navegação e a conta; a marca e a conta não encolhem, e a navegação ficava com **2 px** de largura (os 12 links começavam em `x=197` e iam até `x=1672`). Num telefone não dava para sair de Payments pelos botões. Funcionava a partir de uns 600 px, e por isso o tour (janela larga) não viu. Agora a navegação tem uma linha própria, com a largura da tela, que rola na horizontal.
+- **Defeito 2, corrigido:** a **página inteira rolava para o lado** (até 573 px numa tela de 375). Os textos só para leitor de tela (`.sr-only`, como o "unread" do aviso de Notificações, o "invitation as…" da equipe, o "for payment…" da fila de revisão e o de copiar id) são posicionados de forma absoluta e **escapam do corte** de uma tabela ou menu que rola, ficando fora da borda direita. `.sr-only` passa a ter `left: 0`, e a navegação é posicionada. Um teste de Playwright (`e2e/mobile.spec.ts`) guarda as duas coisas em 15 telas, nos dois temas, e **falha sem a correção**.
+- **Visto e certo:** nenhuma tela passa da largura do telefone; as tabelas rolam dentro do próprio quadro; o diálogo de novo pagamento cabe (16 a 359 px).
+- **Aberto, não corrigido:** **alvos de toque pequenos**. Os links "Payments CSV", "Reconciliation CSV" e "Ledger CSV" têm 15 px de altura, os links de pagamento nas tabelas 17 px, o link "Payments" de volta 18 px e os botões de copiar id 20 a 22 px. O mínimo do WCAG 2.2 (critério 2.5.8) é 24 × 24 px, salvo espaçamento suficiente; o teste de acessibilidade do projeto cobre o WCAG 2.1 e não vê isso.
+- **Não visto:** um telefone de verdade (só a emulação do Chromium), os diálogos de reembolso e de payout, o código do autenticador e o login na nuvem. A vista foi feita com dados de exemplo, e não com a nuvem.

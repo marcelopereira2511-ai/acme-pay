@@ -59,11 +59,15 @@
     position: static;
     height: auto;
     flex-direction: row;
+    /* The brand and the account share the first line; the navigation takes a line of its own
+       (see Nav.module.css). On one line it was left with 2 pixels on a phone. */
+    flex-wrap: wrap;
+    /* A grid item is as wide as its content unless told it may be narrower: the navigation is. */
+    min-width: 0;
     align-items: center;
-    gap: var(--space-4);
+    gap: var(--space-2) var(--space-4);
     border-right: none;
     border-bottom: 1px solid var(--border);
-    overflow-x: auto;
   }
   .brand {
     flex: none;
@@ -71,7 +75,11 @@
   .account {
     margin-top: 0;
     margin-left: auto;
-    flex: none;
+    /* It may shrink, so that a long merchant name is cut with an ellipsis (AccountMenu) and does
+       not stretch the page. */
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
   }
   .content {
     padding: var(--space-4) var(--space-4) var(--space-6);
