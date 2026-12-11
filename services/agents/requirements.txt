@@ -1,6 +1,6 @@
 fastapi==0.165.0
 uvicorn==0.54.0
-httpx==0.28.1
+httpx==0.29.0
 psycopg[binary]==3.3.9
 # Only the evals use it: they run the Text2SQL answers on an in-memory copy of the views.
-duckdb==2.0.0
+duckdb==2.0.1
