@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # One image for api, webhooks and worker (ADR 0002). Build context: repository root.
 
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS build
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
 WORKDIR /repo
 COPY package.json package-lock.json tsconfig.base.json ./
 COPY services/backend/package.json services/backend/
@@ -10,14 +10,14 @@ RUN npm ci --ignore-scripts
 COPY services/backend services/backend
 RUN npm run build --workspace @acme-pay/backend
 
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c AS deps
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS deps
 WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY services/backend/package.json services/backend/
 COPY services/web/package.json services/web/
 RUN npm ci --workspace @acme-pay/backend --omit=dev --ignore-scripts
 
-FROM node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
 ENV NODE_ENV=production
 # Pull in OS security fixes published after the base image was built. The
 # running service only needs `node`, so the package managers that ship with the
